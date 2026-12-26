@@ -31,10 +31,29 @@ export function registerTaskRoutes(routes,{tasks,catalog,board,modelSettings,int
   post('tasks/update',(body,{token})=>({
     task:withAttachments(body,token,()=>tasks.update(body.id,body.patch,actor(body)),body.id)
   }));
-  post('tasks/suggest-assignment',({target,title,notes,fields},{port})=>{
+  post('tasks/brief-target',()=>{
+    const route=localRelease&&modelSettings.reportTarget('daily');
+    return route?{target:route.target,host:route.host,label:route.label}:{};
+  });
+  post('tasks/brief',async({target,items},{port})=>{
+    if(!localRelease||!target||target!==modelSettings.reportTarget('daily')?.target)fail(409,'请重新确认日报模型');
+    if(!Array.isArray(items)||!items.length||items.length>20||items.some(t=>typeof t!=='string'||t.length>400))fail(400,'请核对简报内容');
+    const facts=items.map((text,i)=>({ref:String(i+1),text}));
+    const result=await modelSettings.assistBrief(target,port,{facts},AbortSignal.timeout(68000));
+    const approved=new Map();
+    if(Array.isArray(result))for(const r of result){
+      if(facts.some(f=>f.ref===r?.ref)&&typeof r.advice==='string'&&r.advice.trim())
+        approved.set(r.ref,{ref:r.ref,advice:r.advice.trim().slice(0,180)});
+    }
+    if(!approved.size)fail(502,'简报缺少可核对的来源');
+    return [...approved.values()].slice(0,3);
+  });
+  post('tasks/apply-reviewed',({items,remember})=>board.applyReviewed(items,remember));
+  post('tasks/forget-examples',()=>board.forgetExamples());
+  post('tasks/suggest-assignment',({target,title,notes,fields,previewProject},{port})=>{
     if(!localRelease||typeof target!=='string'||target!==projectTarget()?.target)
       fail(409,'归类模型配置已变更，请刷新工作台');
-    return board.suggestAssignment({title,notes,fields},(input,signal)=>modelSettings.assistAssignment(target,port,input,signal));
+    return board.suggestAssignment({title,notes,fields,previewProject},(input,signal)=>modelSettings.assistAssignment(target,port,input,signal));
   });
   post('tasks/deleted',body=>tasks.deletedPage(body.page));
   post('tasks/batch',body=>tasks.batch(body.items));

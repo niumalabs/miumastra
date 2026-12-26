@@ -6,6 +6,8 @@ import type {Task,MeetingRow} from '../api/types'
 import {parseDay,shiftDay} from '../composables/dates'
 import {inToday,overdueAt,paused} from '../composables/task-focus'
 import {scopeTask,taskIsOpen} from '../composables/task-views'
+import WorkBrief from '../components/WorkBrief.vue'
+import {usePreferences} from '../stores/preferences'
 import NightCompass from '../components/NightCompass.vue'
 import PageHeading from '../workbench/core/PageHeading.vue'
 import Icon from '../components/WorkspaceIcon.vue'
@@ -42,7 +44,7 @@ const metrics=computed(()=>[
  {label:'本周完成',icon:'checkcircle',color:'green',rows:completed.value}
 ])
 const current=ref(-1),more=ref(false)
-function select(i:number){current.value=current.value===i?-1:i;more.value=false}
+function select(i:number){if(!visible('今日重点'))toggle('今日重点');current.value=current.value===i?-1:i;more.value=false}
 const rank=(t:Task)=>late(t)?0:t.priority==='high'?1:t.status==='waiting'?3:2
 const focus=computed(()=>{
  const items=metrics.value[current.value]?.rows??open.value.filter(t=>late(t)||(!paused(t,store.minute)&&(t.priority==='high'||t.status==='waiting'||inToday(t,scoped(t,'today'),store.minute))))
@@ -89,6 +91,48 @@ watch(()=>store.generation,(_,__,cleanup)=>{
  api.messages({group:'pending',q:'',channel:'',page:'1'}).then(r=>{if(active)messages.value=r.total}).catch(()=>{if(active)messages.value=null})
  api.meetings({q:'',month:'',page:'1'}).then(r=>{if(active)meetings.value=r.items.slice(0,2)}).catch(()=>{if(active)meetings.value=[]})
 },{immediate:true})
+const prefs=usePreferences()
+const defaults=[['今日重点','项目动态','本周完成'],['今日安排','待整理','最近听记']]
+const layout=computed(()=>{
+ let value:any
+ try{value=JSON.parse(prefs.settings.homeLayout||'{}')}catch{}
+ const groups=defaults.map((group,i)=>{
+   const saved=value?.groups?.[i]
+   return Array.isArray(saved)?[...new Set<string>([...saved.filter(k=>group.includes(k)),...group])]:group
+ })
+ const hidden=[...defaults.flat(),'跟进与简报'].filter(k=>Array.isArray(value?.hidden)&&value.hidden.includes(k))
+ return {groups,hidden}
+})
+function visible(key:string){return !layout.value.hidden.includes(key)}
+function toggle(key:string){
+ const hidden=visible(key)?[...layout.value.hidden,key]:layout.value.hidden.filter(k=>k!==key)
+ prefs.settings.homeLayout=JSON.stringify({...layout.value,hidden})
+}
+function move(i:number,j:number,delta:number){
+ const groups=layout.value.groups.map(g=>g.slice())
+ const group=groups[i]
+ group.splice(j+delta,0,...group.splice(j,1))
+ prefs.settings.homeLayout=JSON.stringify({...layout.value,groups})
+}
+function order(i:number,key:string){return {order:layout.value.groups[i].indexOf(key)}}
+const facts=computed(()=>{
+ const now=Date.parse(day.value+'T00:00:00+08:00')
+ const last=new Map<string,number>()
+ for(const a of store.data?.taskActivities||[])if(a.kind==='progress')last.set(a.taskId,Math.max(last.get(a.taskId)||0,a.whenAt))
+ const risks=open.value.slice().sort((a,b)=>rank(a)-rank(b)||due(a).localeCompare(due(b))).flatMap(t=>{
+   const project=projects.value.get(t.projectId||'')?.name
+   const since=last.get(t.id)||t.createdAt||t.updatedAt
+   const age=since?Math.ceil((now-since)/86400000):0
+   const reason=[late(t)?'已逾期 '+t.dueDate:'',t.status==='waiting'?'等反馈':'',
+     project&&age>=7?'已有 '+age+' 天未记录进展':'',
+     t.priority==='high'&&!t.startDate&&!t.dueDate?'高优先级未安排日期':''].filter(Boolean)
+   if(!reason.length&&today.value.includes(t))reason.push('今日安排 '+(t.startTime||t.dueTime||''))
+   return reason.length?[{text:[reason.join('、'),project,'#'+t.number+' '+t.title].filter(Boolean).join(' · '),to:taskLink(t)}]:[]
+ })
+ return [...risks,...meetings.value.filter(m=>m.pending).map(m=>({text:m.title+' · '+m.pending+' 项会议待办',to:{name:'meetings',query:{id:m.id}}})),
+   ...(messages.value?[{text:messages.value+' 条待确认消息',to:'/messages?group=pending'}]:[]),
+   ...(unfiled.value?[{text:unfiled.value+' 项未归清单',to:'/inbox'}]:[])]
+})
 </script>
 
 <template>
@@ -118,9 +162,26 @@ watch(()=>store.generation,(_,__,cleanup)=>{
         <span class="metric-key">{{i===3?'周一至周日':'占未完成'}}</span>
       </button>
   </div>
-  <div class="columns">
-    <div class="stack">
-      <article>
+  <div class="extras">
+    <WorkBrief v-if="visible('跟进与简报')" :facts="facts"/>
+    <details class="layout">
+      <summary>首页布局</summary>
+      <div class="layout-panel">
+        <label><input type="checkbox" :checked="visible('跟进与简报')" @change="toggle('跟进与简报')"> 跟进与简报</label>
+        <div v-for="(group,i) in layout.groups" :key="i">
+          <div v-for="(key,j) in group" :key="key" class="setting">
+            <label><input type="checkbox" :checked="visible(key)" @change="toggle(key)"> {{key}}</label>
+            <button :disabled="!j" :aria-label="'上移'+key" @click="move(i,j,-1)">↑</button>
+            <button :disabled="j===group.length-1" :aria-label="'下移'+key" @click="move(i,j,1)">↓</button>
+          </div>
+        </div>
+        <button @click="prefs.settings.homeLayout='{}'">恢复默认</button>
+      </div>
+    </details>
+  </div>
+  <div class="columns" :class="{single:layout.groups.some(g=>!g.some(visible))}">
+    <div class="stack" v-show="layout.groups[0].some(visible)">
+      <article v-show="visible('今日重点')" :style="order(0,'今日重点')">
         <h2><Icon name="bolt"/>{{metrics[current]?.label||'今日重点'}}<button v-if="current>=0" @click="select(current)">返回重点</button><RouterLink v-else to="/tasks">全部任务 ›</RouterLink></h2>
         <RouterLink class="line" :class="{urgent:late(t)}" v-for="t in focus.slice(0,more?focus.length:5)" :key="t.id" :to="taskLink(t)">
           <em :class="{risk:late(t)}">#{{t.number}}</em>
@@ -130,7 +191,7 @@ watch(()=>store.generation,(_,__,cleanup)=>{
         <p v-if="!focus.length" class="empty">{{current<0?'当前没有需要优先处理的任务':'暂无相关任务'}}</p>
         <button class="expand" v-if="focus.length>5" @click="more=!more">{{more?'收起':'展开其余 '+(focus.length-5)+' 项'}}</button>
       </article>
-      <article v-if="projectCards.length">
+      <article v-show="visible('项目动态')" :style="order(0,'项目动态')" v-if="projectCards.length">
         <h2><Icon name="folder"/>项目动态<RouterLink to="/projects">全部项目 ›</RouterLink></h2>
         <div class="projects">
           <RouterLink v-for="p in projectCards" :key="p.id" :to="{name:'tasks',query:{project:p.id}}">
@@ -140,23 +201,23 @@ watch(()=>store.generation,(_,__,cleanup)=>{
           </RouterLink>
         </div>
       </article>
-      <article>
+      <article v-show="visible('本周完成')" :style="order(0,'本周完成')">
         <h2><Icon name="report"/>本周完成 · {{completed.length}} 项<RouterLink to="/reports">工作报告 ›</RouterLink></h2>
         <div class="chart"><div v-for="(d,i) in week" :key="d.label" :class="{now:i===weekday}">{{i>weekday?'':d.count}}<div :style="{height:(2+d.count/max*52)+'px'}"/>周{{d.label}}</div></div>
       </article>
     </div>
-    <div class="stack">
-      <article>
+    <div class="stack" v-show="layout.groups[1].some(visible)">
+      <article v-show="visible('今日安排')" :style="order(1,'今日安排')">
         <h2><Icon name="calendar"/>今日安排<RouterLink to="/calendar">日历 ›</RouterLink></h2>
         <RouterLink class="scheduled" :class="{next:t===nextTask}" v-for="t in schedule" :key="t.id" :to="taskLink(t)"><time>{{time(t)}}</time><b>{{t.title}}</b></RouterLink>
         <p v-if="!schedule.length" class="empty">今天没有定时安排</p>
       </article>
-      <article v-if="messages!==0||unfiled">
+      <article v-show="visible('待整理')" :style="order(1,'待整理')" v-if="messages!==0||unfiled">
         <h2><Icon name="inbox"/>待整理</h2>
         <RouterLink v-if="messages!==0" class="entry" to="/messages?group=pending"><Icon name="chat"/>待确认消息<span>{{messages??'查看'}} ›</span></RouterLink>
         <RouterLink v-if="unfiled" class="entry" to="/inbox"><Icon name="layers"/>待分类任务<span>{{unfiled}} ›</span></RouterLink>
       </article>
-      <article v-if="meetings.length">
+      <article v-show="visible('最近听记')" :style="order(1,'最近听记')" v-if="meetings.length">
         <h2><Icon name="mic"/>最近听记<RouterLink to="/meetings">全部 ›</RouterLink></h2>
         <RouterLink v-for="m in meetings" :key="m.id" class="note" :to="{name:'meetings',query:{id:m.id}}"><b>{{m.title}}</b><small>{{m.pending}} 项待办</small></RouterLink>
       </article>
@@ -300,4 +361,14 @@ h2 svg,.review svg,.scheduled time{color:var(--focus)}
 }
 @keyframes beacon{0%,100%{box-shadow:0 0 7px 2px #5aebff80,0 0 0 0 #62e9ff61}70%{box-shadow:0 0 13px 3px #5aebffbd,0 0 0 7px #62e9ff00}}
 @keyframes rise{from{transform:scaleY(.05)}}
+.extras{display:flex;align-items:start;gap:12px;margin:0 18px;font-size:13px}
+.extras>:first-child:not(.layout){flex:1;min-width:0}
+.layout{position:relative;margin-left:auto;color:var(--muted)}
+.layout summary{cursor:pointer}
+.layout-panel{position:absolute;right:0;top:26px;z-index:6;padding:14px;width:min(230px,72vw);border-radius:12px;background:var(--panel,#22212c);border:1px solid #9587cb55;box-shadow:0 8px 28px #0003;color:var(--text)}
+.layout-panel>div{border-block-start:1px solid #9587cb44;margin-top:8px;padding-top:6px}
+.setting{display:flex;align-items:center}.setting label{flex:1}
+.layout button{color:inherit;border:0;background:transparent;cursor:pointer;padding:6px 8px}
+.layout button:hover{background:#9686ee22;border-radius:6px}.layout button:disabled{opacity:.3}
+.columns.single{grid-template-columns:1fr}
 </style>

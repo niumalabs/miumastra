@@ -367,3 +367,23 @@ test('直接分类临时失败后复用原任务重试，不覆盖用户后续�
   assert.equal(f.tasks.get(first.id).listId,'client');
   assert.equal(f.tasks.get(second.id).listId,null);
 });
+
+test('reviewed assignments are atomic, teach only with consent and support undo',async t=>{
+  const f=setup(t);
+  f.catalog.createList({id:'client',name:'客户项目'});
+  const task=f.tasks.create({title:'示例航空演示'});
+  const item={id:task.id,revision:task.revision,listId:'client',newProject:'示例航空'};
+  assert.throws(()=>f.board.applyReviewed([item,item],true),/变化/);
+  assert.equal(f.tasks.get(task.id).listId,null);
+  const {batchId}=f.board.applyReviewed([item],true);
+  assert.equal(f.tasks.get(task.id).listId,'client');
+  const suggest=()=>f.board.suggestAssignment({title:'示例科技演示',fields:'pl',previewProject:true},async frame=>{
+    assert.equal(frame.examples?.length,1);
+    return {confidence:'high',newProject:'示例科技',evidence:'示例科技'};
+  });
+  assert.equal((await suggest()).newProject,'示例科技');
+  f.board.forgetExamples();
+  await f.board.suggestAssignment({title:'其他',fields:'l'},async frame=>{assert.equal(frame.examples,undefined);return {}});
+  assert.equal(f.board.undoAssignment(batchId).undone,1);
+  assert.equal(f.tasks.get(task.id).projectId,null);
+});

@@ -130,7 +130,7 @@ export function createBoardService(db,{tasks,catalog,clock=Date.now}){
     });
   }
   // No keyword classification here. Validate provenance, identifiers and freshness only.
-  async function suggestAssignment({title,notes='',fields},classify){
+  async function suggestAssignment({title,notes='',fields,previewProject=false},classify){
     if(typeof title!=='string'||!title.trim()||title.length>240||typeof notes!=='string'||notes.length>40000||
       !['l','p','pl'].includes(fields))fail(400,'请核对待归类内容');
     const candidates=()=>({
@@ -139,8 +139,11 @@ export function createBoardService(db,{tasks,catalog,clock=Date.now}){
         .map(({id,name,aliases,summary})=>({id,name,aliases,summary})):[]
     });
     const options=candidates();
-    if(!options.lists.length&&!options.projects.length)return {};
+    if(!previewProject&&!options.lists.length&&!options.projects.length)return {};
     const frame={title,notes,...options};
+    if(previewProject===true&&fields.includes('p'))frame.previewProject=true;
+    const examples=approvedExamples(options);
+    if(examples.length)frame.examples=examples;
     if(JSON.stringify(frame).length>64000)fail(400,'归类内容过长');
     const item=await classify(frame,AbortSignal.timeout(68000));
     if(JSON.stringify(options)!==JSON.stringify(candidates())||item?.confidence!=='high'||
@@ -148,7 +151,56 @@ export function createBoardService(db,{tasks,catalog,clock=Date.now}){
     const patch={};
     if(options.lists.some(l=>l.id===item.listId))patch.listId=item.listId;
     if(options.projects.some(p=>p.id===item.projectId))patch.projectId=item.projectId;
+    if(frame.previewProject&&!patch.projectId&&typeof item.newProject==='string'&&item.newProject.trim()&&
+       item.newProject.length<=60&&[title,notes].some(t=>t.includes(item.newProject)))patch.newProject=item.newProject.trim();
     return patch;
+  }
+  function approvedExamples(options){
+    const rows=db.prepare(`SELECT detail_json FROM audit_logs WHERE operation='board_project_assignment'
+      AND json_extract(detail_json,'$.remember')=1 AND json_extract(detail_json,'$.undone')=0 ORDER BY rowid DESC LIMIT 5`).all();
+    const examples=[];
+    for(const row of rows)for(const item of JSON.parse(row.detail_json).applied){
+      const t=tasks.get(item.id);
+      if(!t||t.deletedAt||t.revision!==item.revision)continue;
+      const example={title:t.title};
+      if(options.lists.some(l=>l.id===t.listId))example.listId=t.listId;
+      if(options.projects.some(p=>p.id===t.projectId))example.projectId=t.projectId;
+      if(example.listId||example.projectId)examples.push(example);
+      if(examples.length===5)return examples;
+    }
+    return examples;
+  }
+  function forgetExamples(){
+    db.prepare(`UPDATE audit_logs SET detail_json=json_remove(detail_json,'$.remember')
+      WHERE operation='board_project_assignment' AND json_extract(detail_json,'$.remember')=1`).run();
+    return {cleared:true};
+  }
+  function applyReviewed(items,remember){
+    if(!Array.isArray(items)||!items.length||items.length>20)fail(400,'每次请选择 1 至 20 项任务');
+    return inTransaction(db,()=>{
+      const applied=[];
+      for(const row of items){
+        const t=typeof row?.id==='string'&&tasks.get(row.id);
+        if(!t||t.deletedAt||t.revision!==row.revision||!['todo','doing','waiting'].includes(t.status))
+          fail(409,'任务已变化，请重新预览');
+        const patch={};
+        if(row.listId&&!t.listId&&catalog.listLists().some(l=>l.id===row.listId))patch.listId=row.listId;
+        if(row.projectId&&!t.projectId&&catalog.listProjects().some(p=>p.id===row.projectId&&['planned','active'].includes(p.status)))patch.projectId=row.projectId;
+        if(row.newProject&&!t.projectId&&!row.projectId&&typeof row.newProject==='string'&&row.newProject.trim()&&row.newProject.length<=60){
+          const name=row.newProject.trim();
+          const existing=catalog.listProjects().find(p=>p.name===name);
+          if(existing&&!['planned','active'].includes(existing.status))fail(409,'项目已暂停或完成');
+          patch.projectId=(existing||catalog.createProject({name})).id;
+        }
+        if(!Object.keys(patch).length||(row.listId&&!patch.listId)||((row.projectId||row.newProject)&&!patch.projectId))fail(409,'请重新核对清单和项目');
+        const saved=tasks.update(t.id,patch,{expectedRevision:t.revision,actor:'web'});
+        applied.push({id:t.id,revision:saved.revision,projectId:saved.projectId,listId:saved.listId,
+          revert:Object.fromEntries(Object.keys(patch).map(k=>[k,null]))});
+      }
+      const batchId='board-assignment:'+randomUUID();
+      put.run(batchId,clock(),JSON.stringify({applied,undone:false,remember:remember===true}));
+      return {batchId,count:applied.length};
+    });
   }
   async function directAssignment(id,fields,classify,allowed){
     const task=tasks.get(id);
@@ -192,5 +244,5 @@ export function createBoardService(db,{tasks,catalog,clock=Date.now}){
       FROM audit_logs WHERE operation='board_project_assignment' AND json_extract(detail_json,'$.undone')=0
       ORDER BY occurred_at DESC,rowid DESC LIMIT 10`).all();
   }
-  return {suggestAssignment,directAssignment,recentAssignments,quickCreate,assignUnassigned,assignUnassignedWithModel,undoAssignment};
+  return {applyReviewed,forgetExamples,suggestAssignment,directAssignment,recentAssignments,quickCreate,assignUnassigned,assignUnassignedWithModel,undoAssignment};
 }

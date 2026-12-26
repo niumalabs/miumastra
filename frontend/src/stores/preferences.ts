@@ -4,6 +4,7 @@ import type {LegacyLayout} from '../api/types'
 const key='niuma:preview:ui:v1'
 type Section='tasks'|'projects'|'knowledge'
 interface Preferences {
+  homeLayout?:string
   workspaceName:string
   taskSort:'priority'|'date'|'newest'
   taskSortTouched:boolean
@@ -19,7 +20,7 @@ const defaults:Preferences={workspaceName:'我的工作空间',taskSort:'priorit
 function initial():Preferences {
   try {
     const data=JSON.parse(localStorage.getItem(key)??'{}')
-    return {workspaceName:typeof data.workspaceName==='string'&&data.workspaceName.trim()?data.workspaceName.slice(0,60):defaults.workspaceName,
+    return {homeLayout:typeof data.homeLayout==='string'?data.homeLayout:undefined,workspaceName:typeof data.workspaceName==='string'&&data.workspaceName.trim()?data.workspaceName.slice(0,60):defaults.workspaceName,
       taskSort:['priority','date','newest'].includes(data.taskSort)?data.taskSort:'priority',taskSortTouched:data.taskSortTouched===true,
       showSidebar:data.showSidebar!==false,listsCollapsed:data.listsCollapsed!==false,
       showStats:typeof data.showStats==='boolean'?data.showStats:true,showCounts:typeof data.showCounts==='boolean'?data.showCounts:true,

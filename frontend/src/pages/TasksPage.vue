@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AssignmentReview from '../components/AssignmentReview.vue'
 import {inToday,overdueAt,paused} from '../composables/task-focus'
 import DeletedTasks from '../components/DeletedTasks.vue'
 import {useTaskDelete} from '../composables/use-task-delete'
@@ -347,6 +348,7 @@ onMounted(()=>{
         </button>
       </div>
     </div>
+    <AssignmentReview v-if="props.scope==='inbox'" :tasks="tasks" />
     <FilterManager v-if="filterMode" v-model="filterValue" />
     <div class="task-layout">
       <section class="legacy-task-list">
