@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {openDatabase} from '../database/sqlite.mjs';
 import {createTaskService} from '../database/task-service.mjs';
 import {createCloudWorkspace} from '../database/cloud-workspace.mjs';
+import {createWorkspaceServices} from '../database/workspace-services.mjs';
 import {digest} from '../database/cloud-files.mjs';
 
 function setup(t){
@@ -184,4 +185,45 @@ test('备用端显示剩余接管等待，暂停后旧心跳不再授权',t=>{
   assert.equal(b.command({action:'resume'}).active,false);
   tick(a,b);tick(a,b);
   assert.ok(a.active()&&!b.active());
+});
+
+test('R18 同源听记和待办使用各自的本地标识，离线修改保留两份历史且周报引用可回看',t=>{
+  const {a,b,pair,tick}=setup(t);
+  const day='2026-12-23',projectId='dual-project',clock=()=>Date.parse(day+'T02:00Z');
+  for(const [d,id] of [[a,'pref'],[b,'mini']]){
+    const services=createWorkspaceServices({db:d.db,workspaceDirectory:d.local,frontendDirectory:d.local,clock});
+    d.sales=services.sales;d.reports=services.reports;
+    services.catalog.createProject({id:projectId,name:'双机样例'});
+    d.db.prepare('INSERT INTO meetings VALUES(?,?,?,?,?,NULL,NULL)').run(id,'same-origin','同一会议',day+'T01:00Z','确认范围');
+    d.task=services.tasks.create({title:'首轮核对',source:{kind:'hearing',scope:'test',id:'same-origin',itemKey:'one'},projectId});
+  }
+  const hit=a.sales.sources.lookup({kind:'meeting',projectId}).items[0];
+  assert.equal(hit.id,'pref');
+  const data={topic:'decision',when:day};
+  const record=a.sales.records.write({kind:'log',title:'仅统计离线样本',projectId,taskId:a.task.id,taskRevision:1,
+    requestId:'dual-source-log',refs:[{kind:hit.kind,id:hit.id,quote:hit.excerpt,fingerprint:hit.fingerprint}],data}).record;
+  const token=a.sales.weekly({date:day}).sections.find(s=>s.key==='results').origins[0].token;
+  a.sales.saveWeek({day,kind:'weekly',expectedRevision:0,selection:[token],body:'记录双机素材'});
+  pair();tick(a,b);tick(b,a);
+  for(const [d,id] of [[a,'pref'],[b,'mini']]){
+    const view=d.sales.workspace({projectId}).items[0];
+    assert.equal(view.taskId,d.task.id);
+    assert.equal(view.refs[0].id,id);
+    assert.equal(view.refs[0].quote,'确认范围');
+    const saved=d.reports.getReport('weekly',day).items[0];
+    assert.equal(saved.taskId,d.task.id);
+    assert.equal(saved.snapshot.origin.taskId,d.task.id);
+    assert.equal(view.version,record.version);
+    d.sales.records.write({id:record.id,expectedVersion:record.version,expectedRevision:1,taskRevision:d.tasks.get(d.task.id).revision,
+      requestId:'offline-update-'+id,title:'修改-'+id,data});
+  }
+  tick(b,a);tick(a,b);
+  for(const d of [a,b]){
+    const view=d.sales.workspace({projectId}).items[0];
+    assert.equal(view.title,'修改-pref');
+    assert.equal(d.sales.records.history({id:record.id}).items.length,3);
+    assert.equal(d.rows('task_activities').filter(x=>x.actor==='sales/'+record.id).length,1);
+    assert.match(d.rows('task_activities').find(x=>x.actor==='sales/'+record.id).detail,/修改-pref/);
+    assert.equal(d.db.prepare('PRAGMA foreign_key_check').get(),undefined);
+  }
 });

@@ -53,6 +53,12 @@ fi
 /usr/bin/ditto "$bundle/Contents/Resources/workbench" "$stage/release/workbench"
 /usr/bin/install -m 600 "$project/database/local-command-entry.mjs" "$stage/release/workbench/database/local-command-entry.mjs"
 /usr/bin/install -m 600 "$bundle/Contents/Resources/Node-LICENSE.txt" "$stage/release/Node-LICENSE.txt"
+for notice in Vue PDFjs CMaps fflate; do
+  source_notice="$bundle/Contents/Resources/$notice-LICENSE.txt"
+  if [[ -f "$source_notice" ]]; then
+    /usr/bin/install -m 600 "$source_notice" "$stage/release/$notice-LICENSE.txt"
+  fi
+done
 revision="$(/usr/bin/shasum -a 256 "$project/database/local-command-entry.mjs" | /usr/bin/awk '{print $1}')"
 generation="$version-$(printf '%s%s' "$actual" "$revision" | /usr/bin/shasum -a 256 | /usr/bin/cut -c1-12)"
 NIUMA_LOCAL_GENERATION="$generation" "$stage/release/node" "$stage/release/workbench/database/local-command-entry.mjs" --self-test

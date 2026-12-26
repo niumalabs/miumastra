@@ -57,6 +57,6 @@ export const api = {
   generateReport:(token:string)=>{const c=reportCommands.generate(token);return requestWorkspaceJson<{text:string}>(c.path,c.body)},
   applyReport:(token:string)=>{const c=reportCommands.apply(token);return requestWorkspaceJson<ReportBodyResult>(c.path,c.body)},
   saveProof: (context:ReportContext,edit:ProofEdit)=> request('reports/proof',{...context,edit}),
-  saveReport: (kind: ReportKind, day: string, body: string, expectedRevision: number) =>
-    request('reports/save', { kind, day, body, expectedRevision }),
+  saveReport: (kind: ReportKind, day: string, body: string, expectedRevision: number, selection?:string[]) =>
+    request('reports/save', { kind, day, body, expectedRevision, ...(selection?.length?{selection}:{}) }),
 }

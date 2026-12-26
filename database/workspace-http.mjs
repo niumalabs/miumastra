@@ -70,8 +70,8 @@ function previewAssets(frontendDirectory, workbenchDirectory, localRelease=false
     const folder=join(frontendDirectory,'assets');
     if(!lstatSync(folder).isDirectory()) throw Error('无效的静态目录');
     for(const entry of readdirSync(folder,{withFileTypes:true})) {
-      if(!entry.isFile()||!/^[-\w.]+\.(js|css)$/.test(entry.name)) continue;
-      add('/assets/'+entry.name,join(folder,entry.name),entry.name.endsWith('.js')?'text/javascript':'text/css');
+      if(!entry.isFile()||!/^[-\w.]+\.(m?js|css|bcmap)$/.test(entry.name)) continue;
+      add('/assets/'+entry.name,join(folder,entry.name),entry.name.endsWith('.bcmap')?'application/octet-stream':entry.name.endsWith('js')?'text/javascript':'text/css');
     }
     if(![...assets.keys()].some(url=>url.endsWith('.js'))) throw Error('缺少构建脚本');
   } catch {
@@ -160,7 +160,7 @@ export function createWorkspaceHttpServer(options,compose){
       }
       if(req.method==='GET'&&assets.has(pathname)) {
         const {content,mime}=assets.get(pathname);
-        res.writeHead(200,{...assetHeaders,'Content-Type':mime+'; charset=utf-8'});return res.end(content);
+        res.writeHead(200,{...assetHeaders,'Content-Type':mime==='application/octet-stream'?mime:mime+'; charset=utf-8'});return res.end(content);
       }
       const now=clock();
       const token=await sessions.authenticate({req,res,pathname,searchParams,now,send});

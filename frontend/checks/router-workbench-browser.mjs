@@ -88,6 +88,11 @@ try{
   }
   await waitFor(()=>evaluate("document.querySelector('.classic-nav-link')!==null"),'workspace')
   await waitText('.home h2','今日重点')
+  if(process.env.NIUMA_SALES_CHECK==='1'){
+    const {checkSales}=await import('./sales-browser.mjs')
+    await checkSales({evaluate,command,waitFor,fill,textClick,click,waitText,formal})
+  }else await checkWorkbench()
+  async function checkWorkbench(){
   if(formal){
     await click('.home .assistant .source-toggle')
     await waitText('.assistant','条记录')
@@ -952,6 +957,7 @@ try{
     await checkDirectQuestions({evaluate,command,waitFor,fill,textClick,click,waitText},number+' 进展怎么样？')
   }
   console.log((tryout?'Tryout Router':acceptance?'Acceptance Router':formal?'Formal Router':'Preview Router')+' workbench: filters, reports, task extras, attachments/history, notification plans, isolated channel controls, offline model settings and responsive layout passed.')
+  }
 }finally{
   socket?.close()
   if(child.exitCode===null&&child.signalCode===null){child.kill();await Promise.race([once(child,'exit').catch(()=>{}),sleep(2000)])}

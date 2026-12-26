@@ -95,6 +95,9 @@ if [[ -f "$project/frontend/build/index.html" ]]; then
   install -m 644 "$project"/frontend/build/assets/* "$workbench/frontend/build/assets/"
 fi
 install -m 644 "$project/vendor/LICENSE-Vue.txt" "$bundle/Resources/Vue-LICENSE.txt"
+install -m 644 "$project/vendor/LICENSE-PDFjs.txt" "$bundle/Resources/PDFjs-LICENSE.txt"
+install -m 644 "$project/vendor/LICENSE-CMaps.txt" "$bundle/Resources/CMaps-LICENSE.txt"
+install -m 644 "$project/vendor/LICENSE-fflate.txt" "$bundle/Resources/fflate-LICENSE.txt"
 install -m 644 "$desktop/$guide" "$stage/distribution/使用说明.txt"
 /usr/bin/clang "${flags[@]}" -mmacosx-version-min=13.5 -fobjc-arc -Wall -fmodules-cache-path="$stage/clang-cache" \
   -framework AppKit -framework Security "$desktop/RCLauncher.m" -o "$bundle/MacOS/NiumaCompass"

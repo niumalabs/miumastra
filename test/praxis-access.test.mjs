@@ -484,6 +484,7 @@ test('R18-01 从 1.7 重新授权才可读取限定项目的资料与简报，�
   for(const pid of [projectId,other]){
     assert.equal((await f.post('/api/sales/write',{requestId:randomUUID(),kind:'log',title:'记录 '+pid,projectId:pid,data:{topic:'progress',when:'2026-12-22'}})).status,200);
   }
+  await f.post('/api/sales/write',{requestId:randomUUID(),kind:'log',title:'内部备忘项',projectId,data:{topic:'progress',when:'2026-12-22',visibility:'personal'}});
   const next=await (await f.manage({...configure,sales,expectedRevision:old.revision,durationMinutes:5})).json();
   assert.deepEqual(next.praxis.sales,sales);
   assert.equal(readPairing(f.home).version,3);
@@ -492,12 +493,15 @@ test('R18-01 从 1.7 重新授权才可读取限定项目的资料与简报，�
   assert.deepEqual((await c.tools).map(r=>r.name),['list_tasks','list_catalog','search_materials','get_project_brief']);
   const logs=await call(c,'search_materials',{kind:'log'});
   assert.equal(logs.total,1);
+  assert.equal((await call(c,'search_materials',{q:'内部备忘项'})).total,0);
+  assert.equal((await call(c,'search_materials',{q:'记录 '+projectId})).items[0].id,logs.items[0].id);
   assert.equal(logs.items[0].title,'记录 '+projectId);
   const source=await call(c,'search_materials',{kind:'project'});
   assert.equal(source.total,1);
   const brief=await call(c,'get_project_brief',{projectId});
   assert.equal(brief.questions.length,3);
   assert.ok(!brief.brief.includes(other));
+  assert.ok(!brief.brief.includes('内部备忘项'));
   for(const tool of ['search_materials','get_project_brief'])assert.equal((await call(c,tool,{projectId:other})).error,'NOT_ALLOWED');
   await f.start();
   c=f.client();

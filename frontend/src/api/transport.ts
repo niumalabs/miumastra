@@ -63,3 +63,12 @@ export async function requestWorkspaceJson<T = unknown>(path: string, body?: obj
   })
   return workspaceResponse<T>(response)
 }
+
+export async function requestWorkspaceFile(path:string,options:RequestOptions={}):Promise<ArrayBuffer>{
+  const url=workspaceApiUrl(path,options.origin??globalThis.location.origin)
+  const response=await (options.fetchImpl??globalThis.fetch)(url,{
+    credentials:'same-origin',redirect:'error',cache:'no-store',signal:options.signal
+  })
+  if(!response.ok)await workspaceResponse<never>(response)
+  return response.arrayBuffer()
+}

@@ -1,3 +1,4 @@
+import {currentActivity} from './sales-records.mjs';
 import {hearingTaskTitle} from './task-service.mjs';
 import intakeRules from '../dist/intake-rules.js';
 import { randomUUID } from 'node:crypto';
@@ -97,7 +98,8 @@ export function createReportService(db,{clock=Date.now,id=randomUUID}={}) {
         EXISTS (SELECT 1 FROM task_activities a WHERE a.task_id=t.id
           AND coalesce(a.occurred_at,a.recorded_at) >=$from AND coalesce(a.occurred_at,a.recorded_at) <$to))
       ORDER BY n.number`).all({start:p.periodStart,end:p.periodEnd,from,to});
-    const activities=db.prepare(`SELECT id,kind,detail,occurred_at,recorded_at FROM task_activities
+    const relevant=currentActivity(db);
+    const activities=db.prepare(`SELECT id,kind,detail,actor,occurred_at,recorded_at FROM task_activities
       WHERE task_id=? AND coalesce(occurred_at,recorded_at)>=? AND coalesce(occurred_at,recorded_at)<?
       ORDER BY coalesce(occurred_at,recorded_at),id`);
     const sources=db.prepare('SELECT source_kind,source_scope,source_id,item_key FROM task_sources WHERE task_id=? ORDER BY source_kind,source_scope,source_id,item_key');
@@ -106,11 +108,14 @@ export function createReportService(db,{clock=Date.now,id=randomUUID}={}) {
       const links=sources.all(row.id);
       const title=links.some(s=>s.source_kind==='hearing')?hearingTaskTitle(row.title):row.title;
       if(intakeRules.isPrivateWorkspaceTask({title,list:row.list_id},row.list_id?[{id:row.list_id,name:row.list_name}]:[]))continue;
-      const evidence=activities.all(row.id,from,to).map(x=>({id:x.id,kind:x.kind,detail:x.detail,
+      const activityRows=activities.all(row.id,from,to);
+      const evidence=activityRows.filter(x=>relevant(x,row.id,row.project_id)).map(x=>({id:x.id,kind:x.kind,detail:x.detail,
         occurredOn:dayOf(x.occurred_at??x.recorded_at),recordedAt:x.recorded_at,dateBasis:x.occurred_at===null?'recorded':'occurred'}));
       const within=d=>d!==null&&d>=p.periodStart&&d<=p.periodEnd;
       const completedInPeriod=row.status==='done'&&within(row.completed_date);
       const closedInPeriod=row.status==='closed'&&row.closed_at>=from&&row.closed_at<to;
+      if(activityRows.length&&!evidence.length&&!completedInPeriod&&!closedInPeriod&&
+         (!['todo','doing','waiting'].includes(row.status)||!(within(row.due_date)||within(row.start_date)||within(dayOf(row.created_at)))))continue;
       const occurredOn=completedInPeriod?row.completed_date:closedInPeriod?dayOf(row.closed_at):
         evidence.at(-1)?.occurredOn??(within(row.due_date)?row.due_date:within(row.start_date)?row.start_date:dayOf(row.created_at));
       items.push({itemKey:'task:'+row.id,taskId:row.id,number:row.number,title,notes:row.notes,

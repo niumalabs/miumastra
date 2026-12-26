@@ -1,4 +1,4 @@
-import {createSalesRecords,codeFor} from './sales-records.mjs';
+import {createSalesRecords,codeFor,receiptCodes} from './sales-records.mjs';
 import {createSalesSources} from './sales-sources.mjs';
 import {createSalesBrief} from './sales-brief.mjs';
 import {hashOf,str} from './sales-fields.mjs';
@@ -11,10 +11,10 @@ export function createSalesService(db,services){
   const records=createSalesRecords(db,{...services,sources});
   const brief=createSalesBrief(db,{...services,sources,records});
   function matchReceipt({text,projectId}){
-    const codes=[...new Set(str(text,8000,true).toUpperCase().match(/\bLP-[A-F0-9]{12}\b/g)||[])];
-    const matches=records.all(records.project(projectId).id).filter(r=>r.kind==='assignment'&&r.data.target==='person'&&!r.archived&&codes.includes(codeFor(r.id)));
+    const codes=receiptCodes(str(text,8000,true));
+    const matches=records.all(projectId?records.project(projectId).id:'').filter(r=>r.kind==='assignment'&&r.data.target==='person'&&!r.archived&&codes.includes(codeFor(r.id)));
     if(codes.length!==1||matches.length!==1)fail(409,'请核对回执中的单个协作编号和原项目');
-    return {id:matches[0].id,code:codes[0],title:matches[0].title,version:matches[0].version};
+    return {projectId:matches[0].projectId,id:matches[0].id,code:codes[0],title:matches[0].title,version:matches[0].version};
   }
   function clauses({id,digest,projectId,page=1,q=''}){
     records.project(projectId);
@@ -57,7 +57,25 @@ export function createSalesService(db,services){
       return {ids};
     });
   }
-  return {records,sources,...brief,matchReceipt,clauses,importClauses};
+  function saveWeek({kind,day,body,expectedRevision,selection}){
+    if(kind!=='weekly'||!Array.isArray(selection)||selection.length>400||new Set(selection).size!==selection.length)fail(400,'请核对周报引用范围');
+    return inTransaction(db,()=>{
+      const draft=services.reports.getReport(kind,day);
+      const snapshots=new Map((draft?.items??[]).map(r=>[r.itemKey,r]));
+      const current=brief.weekly({date:day});
+      const chosen=new Set(selection);
+      for(const s of current.sections){
+        s.origins.forEach((origin,i)=>{
+          if(!chosen.delete(origin.token))return;
+          const itemKey='sales-weekly:'+origin.token;
+          snapshots.set(itemKey,{itemKey,taskId:origin.taskId||null,snapshot:{origin,section:s.title,text:s.lines[i]}});
+        });
+      }
+      if(chosen.size)fail(409,'售前来源已更新，请刷新并核对周报素材。');
+      return services.reports.saveReport({kind,day,body,expectedRevision,items:[...snapshots.values()]});
+    });
+  }
+  return {records,sources,...brief,matchReceipt,clauses,importClauses,saveWeek};
 }
 
 export function registerSalesRoutes(routes,{sales,documents},sessions){

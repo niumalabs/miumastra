@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import {salesApi,type SalesFocus} from '../api/sales'
+import {sectionFor} from '../components/sales/model'
+import SalesLaunch from '../components/sales/SalesLaunch.vue'
 import WorkPlan from '../components/WorkPlan.vue'
 import WorkAssistant from '../components/WorkAssistant.vue'
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
@@ -121,6 +124,13 @@ function move(i:number,j:number,delta:number){
  prefs.settings.homeLayout=JSON.stringify({...layout.value,groups})
 }
 function order(i:number,key:string){return {order:layout.value.groups[i].indexOf(key)}}
+const follow=ref<SalesFocus>()
+watch([()=>store.generation,day],async(_,__,onCleanup)=>{
+ const ctl=new AbortController()
+ onCleanup(()=>ctl.abort())
+ try{const value=await salesApi.focus(ctl.signal);if(!ctl.signal.aborted)follow.value=value}
+ catch{if(!ctl.signal.aborted)follow.value=undefined}
+},{immediate:true})
 const facts=computed(()=>{
  const now=Date.parse(day.value+'T00:00:00+08:00')
  const last=new Map<string,number>()
@@ -136,7 +146,9 @@ const facts=computed(()=>{
    if(!reason.length&&todaySet.has(t))reason.push('今日安排 '+(t.startTime||t.dueTime||''))
    return reason.length?[{text:[reason.join('、'),project,'#'+t.number+' '+t.title].filter(Boolean).join(' · '),to:taskLink(t)}]:[]
  })
- return [...risks,...meetings.value.filter(m=>m.pending).map(m=>({text:m.title+' · '+m.pending+' 项会议待办',to:{name:'meetings',query:{id:m.id}}})),
+ const pending=(follow.value?.items||[]).map(item=>({text:item.reason+' · '+item.projectName+' · '+item.title,
+   to:{name:'projects',query:{project:item.projectId,section:sectionFor(item.kind),entry:item.id}}}))
+ return [...pending,...risks,...meetings.value.filter(m=>m.pending).map(m=>({text:m.title+' · '+m.pending+' 项会议待办',to:{name:'meetings',query:{id:m.id}}})),
    ...(messages.value?[{text:messages.value+' 条待确认消息',to:'/messages?group=pending'}]:[]),
    ...(unfiled.value?[{text:unfiled.value+' 项未归清单',to:'/inbox'}]:[])]
 })
@@ -172,6 +184,7 @@ const facts=computed(()=>{
   <WorkAssistant class="home-assistant"/>
   <div class="extras">
     <WorkBrief v-if="visible('跟进与简报')" :facts="facts"/>
+    <SalesLaunch class="sales-launch"/>
     <details class="layout">
       <summary>首页布局</summary>
       <div class="layout-panel">
@@ -374,6 +387,7 @@ h2 svg,.review svg,.scheduled time{color:var(--focus)}
 }
 @keyframes beacon{0%,100%{box-shadow:0 0 7px 2px #5aebff80,0 0 0 0 #62e9ff61}70%{box-shadow:0 0 13px 3px #5aebffbd,0 0 0 7px #62e9ff00}}
 @keyframes rise{from{transform:scaleY(.05)}}
+.extras .sales-launch{align-self:flex-start;flex:none;font-size:12px;min-height:32px;height:auto}
 .extras{display:flex;align-items:start;gap:12px;margin:0 18px;font-size:13px}
 .extras>:first-child:not(.layout){flex:1;min-width:0}
 .layout{position:relative;margin-left:auto;color:var(--muted)}

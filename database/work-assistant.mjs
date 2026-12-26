@@ -1,17 +1,18 @@
-import {hashOf} from './sales-fields.mjs';
+import {currentActivity,listSalesRecords} from './sales-records.mjs';
+import {hashOf,topics,phaseNames} from './sales-fields.mjs';
 import {inTransaction} from './sqlite.mjs';
 import {fail} from './workspace-request.mjs';
 import {questionMatcher} from './assistant-relevance.mjs';
 
 const status={todo:'待处理',doing:'进行中',waiting:'等反馈',done:'已完成',closed:'已关闭'};
-const kinds=['task','meeting','message','attachment','progress','project'];
+const kinds=['task','meeting','message','attachment','progress','project','log','promise'];
 const dayOf=ms=>new Date(ms+28800000).toISOString().slice(0,10);
 const normal=s=>s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
 const limit=16;
-const labels={task:'任务',meeting:'听记',message:'消息',attachment:'附件',progress:'进展',project:'项目'};
+const labels={task:'任务',meeting:'听记',message:'消息',attachment:'附件',progress:'进展',project:'项目',log:'工作记录',promise:'客户承诺'};
 function sourceText(r){
   return [labels[r.kind],r.date,r.title,r.names,r.mention?'仅提及':'',
-    r.numbers.length?'关联 '+r.numbers.map(n=>'#'+n).join('、'):'',r.excerpt].filter(Boolean).join(' · ').slice(0,1600);
+    r.location&& !r.excerpt.startsWith(r.location)?r.location:'',r.numbers.length?'关联 '+r.numbers.map(n=>'#'+n).join('、'):'',r.excerpt].filter(Boolean).join(' · ').slice(0,1600);
 }
 const addLink=(map,key,t)=>{
   if(!map.has(key))map.set(key,new Set());
@@ -48,9 +49,11 @@ export function createWorkAssistant(db,{tasks,catalog,intake,documents,clock=Dat
       const linked=[...ids].map(key=>all.get(key)).filter(Boolean);
       const pids=[...new Set([...linked.map(t=>t.projectId),extra.projectId].filter(Boolean))];
       if(scope.strict&&projectId&&(pids.length!==1||pids[0]!==projectId||linked.some(t=>t.projectId!==projectId)))return;
+      if(scope.manualProject&&pids.length&&(pids.some(p=>p!==scope.manualProject)||linked.some(t=>!t.projectId)))return;
       const names=pids.map(key=>projects.get(key)?.name).filter(Boolean).join('、');
       if(scope.source){
         extra.projects=pids;
+        extra.mixed=!!pids.length&&linked.some(t=>!t.projectId);
         extra.fingerprint=hashOf([type,title,body,extra.digest,extra.position,extra.location]);
         if(scope.raw)extra.body=body;
       }
@@ -74,9 +77,26 @@ export function createWorkAssistant(db,{tasks,catalog,intake,documents,clock=Dat
     if(!kind||kind==='task')for(const t of all.values())add('task',t.id,t.updatedAt||t.createdAt,'#'+t.number+' '+t.title,
       [status[t.status],t.priority==='high'&&'高优先级',t.startDate&&('开始 '+t.startDate+' '+(t.startTime||'')).trim(),
         t.dueDate&&('截止 '+t.dueDate+' '+(t.dueTime||'')).trim(),t.completedDate&&'完成于 '+t.completedDate,t.tags,t.notes].filter(Boolean).join(' · '),[t.id],{revision:t.revision});
-    if(!kind||kind==='progress')for(const a of db.prepare("SELECT task_id,occurred_at,detail,id,kind FROM task_activities WHERE kind IN ('progress','completed','complete','closed','close')").iterate()){
+    // Read project-only notes as well as linked ones. Do not recursively offer a note as its own evidence.
+    const salesSearch=(!scope.source||scope.includeSales)&&(!kind||kind==='log'||kind==='promise');
+    if(salesSearch){
+      const records=listSalesRecords(db,projectId).filter(r=>!r.archived&&r.data.visibility!=='personal'&&(!r.taskId||all.get(r.taskId)?.projectId===r.projectId));
+      const superseded=new Set(records.map(r=>r.data.supersedes).filter(Boolean));
+      for(const r of records){
+        if(!['log','promise'].includes(r.kind)||superseded.has(r.id))continue;
+        const d=r.data;
+        const at=r.kind==='log'?Date.parse(d.when+'T00:00:00+08:00'):r.updatedAt;
+        const body=(r.kind==='log'?[topics[d.topic],d.detail,d.speaker,d.reason,d.next,d.due]:
+          [d.party==='ours'?'我方承诺':'客户方承诺',phaseNames[r.phase],d.owner,d.due,d.detail,r.delivery,r.review]).filter(Boolean).join(' · ');
+        add(r.kind,r.id,at,r.title,body,r.taskId?[r.taskId]:[],
+          {projectId:r.projectId,revision:r.version,location:r.kind==='log'?topics[d.topic]:phaseNames[r.phase]});
+      }
+    }
+    const relevant=currentActivity(db);
+    if(!kind||kind==='progress')for(const a of db.prepare("SELECT task_id,coalesce(occurred_at,recorded_at) AS occurred_at,detail,id,kind,actor FROM task_activities WHERE kind IN ('progress','completed','complete','closed','close')").iterate()){
+      if((salesSearch||scope.originalProgress)&&a.actor?.startsWith('sales/'))continue;
       const t=all.get(a.task_id);
-      if(t)add('progress',a.id,a.occurred_at,'#'+t.number+' '+t.title,a.detail||status[t.status],[t.id],{taskId:t.id});
+      if(t&&relevant(a,t.id,t.projectId))add('progress',a.id,a.occurred_at,'#'+t.number+' '+t.title,a.detail||status[t.status],[t.id],{taskId:t.id});
     }
     if(!kind||kind==='attachment')for(const a of db.prepare('SELECT id,name,task_id,digest FROM attachments').iterate()){
       const t=all.get(a.task_id);
@@ -84,8 +104,19 @@ export function createWorkAssistant(db,{tasks,catalog,intake,documents,clock=Dat
       const label='所属任务 #'+t.number+' '+t.title;
       const parts=documents&&(scope.source||terms.length||match)?documents.parts(a.id,a.digest):[];
       const requested=scope.positions?.get(a.id);
+      const addPart=part=>{
+        const extra={taskId:t.id,...(scope.source?{digest:a.digest}:{}),...(part?{location:part.location,position:part.position,projectId:t.projectId}:{})};
+        add('attachment',a.id,t.updatedAt,a.name,part?part.location+' · '+part.text:label,[t.id],extra);
+      };
+      if(requested instanceof Set){
+        for(const i of requested)if(i==null||parts[i])addPart(parts[i??0]);
+        continue;
+      }
       let part;
-      if(requested!=null)part=parts[requested];
+      if(requested!=null){
+        if(!parts[requested])continue;
+        part=parts[requested];
+      }
       else if(terms.length)part=parts.find(p=>terms.every(term=>[a.name,t.title,p.location,p.text,projects.get(t.projectId)?.name||''].some(s=>s.toLowerCase().includes(term))));
       else if(match){
         let best=0;
@@ -94,8 +125,7 @@ export function createWorkAssistant(db,{tasks,catalog,intake,documents,clock=Dat
           if(rank&&rank.score>best){part=p;best=rank.score;}
         }
       }else part=parts[0];
-      const extra={taskId:t.id,...(scope.source?{digest:a.digest}:{}),...(part?{location:part.location,position:part.position}:{})};
-      add('attachment',a.id,t.updatedAt,a.name,part?part.location+' · '+part.text:label,[t.id],extra);
+      addPart(part);
     }
     if(!kind||kind==='meeting')for(const m of db.prepare('SELECT id,title,summary,recorded_at FROM meetings WHERE deleted_at IS NULL').iterate())
       add('meeting',m.id,Date.parse(m.recorded_at)||0,m.title,m.summary||'',meetings.get(m.id));

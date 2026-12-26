@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
+import {useWorkspace} from '../stores/workspace'
 import UiButton from './UiButton.vue'
 import PraxisGrantForm from './PraxisGrantForm.vue'
 import {useConfirm} from './use-confirm'
@@ -13,7 +14,8 @@ export type PraxisStatus={
 }
 const props=defineProps<{access:PraxisStatus;busy:boolean;replaceTemporary:boolean}>()
 const emit=defineEmits<{change:[body:object]}>()
-const confirm=useConfirm()
+const confirm=useConfirm(),store=useWorkspace()
+const scopeName=computed(()=>store.data?.projects.find(p=>p.id===props.access.sales?.projectId)?.name||'原项目不可用')
 const command=ref<HTMLInputElement>(),card=ref<HTMLElement>()
 const copied=ref(false),copyError=ref(false),editing=ref(false),justEnabled=ref(false)
 const reached=ref(false)
@@ -35,7 +37,7 @@ const summary=computed(()=>[
   props.access.reminders?'提醒只读':null,
   props.access.sales?.materials?'听记、消息、附件正文和售前资料只读':null,
   props.access.sales?.assignments==='submit'?'可交回成果':props.access.sales?.assignments==='read'?'委派只读':null,
-  props.access.sales?(props.access.sales.projectId?'限定项目':'不限项目'):null
+  props.access.sales?(props.access.sales.projectId?'售前范围「'+scopeName.value+'」':'售前范围不限项目'):null
 ].filter(Boolean).join(' · '))
 let timer:number
 function updateExpiry(){

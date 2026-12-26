@@ -13,6 +13,24 @@ const unique={
 const refs={task_id:'tasks',report_id:'reports',category_id:'idea_categories',job_id:'automation_jobs'};
 const hash=row=>digest(JSON.stringify(row));
 const token=(table,ids)=>JSON.stringify([table,...ids]);
+// Merged tasks or messages can have different local IDs on each Mac.
+// Only translate structural references, never re-write prose, evidence or revision stamps.
+function alignSalesReferences(table,row,alias){
+  if(!row)return;
+  if(table==='audit_logs'&&row.entity_type==='sales'&&['sales_record_v1','sales_event_v1'].includes(row.operation)){
+    const value=JSON.parse(row.detail_json);
+    if(value.taskId)value.taskId=alias('tasks',value.taskId);
+    for(const ref of [...(value.refs??[]),value.receipt]){
+      const target={task:'tasks',meeting:'meetings',message:'messages',progress:'task_activities',attachment:'attachments'}[ref?.kind];
+      if(target&&ref.id)ref.id=alias(target,ref.id);
+    }
+    row.detail_json=JSON.stringify(value);
+  }else if(table==='report_items'&&row.item_key.startsWith('sales-weekly:')&&row.task_id){
+    const snapshot=JSON.parse(row.snapshot_json);
+    if(snapshot.origin?.taskId)snapshot.origin.taskId=alias('tasks',snapshot.origin.taskId);
+    row.snapshot_json=JSON.stringify(snapshot);
+  }
+}
 export function cloudMerge(db,group,side){
   db.exec(`CREATE TABLE IF NOT EXISTS cloud_preferences(id TEXT PRIMARY KEY,value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS cloud_cursor(group_id TEXT PRIMARY KEY,data TEXT NOT NULL);
@@ -118,6 +136,7 @@ export function cloudMerge(db,group,side){
         meta.pk.forEach((k,i)=>{ids[i]=alias(refs[k]||table,ids[i]);});
         const key=token(table,ids);
         const row=input&&Object.fromEntries(meta.cols.map(k=>[k,k==='id'?ids[0]:refs[k]?alias(refs[k],input[k]):input[k]]));
+        alignSalesReferences(table,row,alias);
         const local=meta.select.get(...ids)??null;
         if(table==='task_numbers'){
           if(local||!row)continue;

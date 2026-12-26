@@ -1,4 +1,4 @@
-import {salesTools,salesRead,salesSubmit} from './sales-agent.mjs';
+import {salesTools,salesRead,salesSubmit,requireAssignment} from './sales-agent.mjs';
 import {createHash} from 'node:crypto';
 import {inTransaction} from './sqlite.mjs';
 import {createWorkspaceAdapters} from './workspace-adapters.mjs';
@@ -98,6 +98,7 @@ export function createAgentTools(db,{tasks,catalog,reports,reminders,notificatio
     const signature=hash([name,fields]);
     const old=receipt.get(id);
     if(old){
+      if(name==='submit_assignment')requireAssignment(sales,grant,a.id);
       const previous=JSON.parse(old.detail_json);
       if(previous.signature!==signature)problem('KEY_CONFLICT');
       return {...previous.receipt,replayed:true};

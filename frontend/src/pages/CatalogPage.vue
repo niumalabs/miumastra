@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SalesHub from '../components/sales/SalesHub.vue'
+import {sections,type Section} from '../components/sales/model'
 import WorkPlan from '../components/WorkPlan.vue'
 import WorkAssistant from '../components/WorkAssistant.vue'
 import { useConfirm } from '../components/use-confirm'
@@ -31,6 +33,7 @@ const live=computed(()=>catalogTasks((store.data?.tasks??[]).map(taskViewFields)
 const overview=computed(()=>catalogOverviewModel(store.data?.projects??[],live.value,store.minute))
 const lateTasks=computed(()=>overview.value.lateTasks.map(t=>byId.value.get(t.id)!))
 const unassigned=computed(()=>overview.value.unassigned)
+const projectSection=computed<Section>(()=>typeof route.query.section==='string'&&Object.hasOwn(sections,route.query.section)?route.query.section as Section:'overview')
 const scope=computed(()=>rows.value.find(row=>row.id===route.query.project))
 const listTab=ref<'active'|'archived'>('active')
 import { listColors } from '../workbench/catalog/list-colors'
@@ -113,7 +116,7 @@ async function saveProject(input:ProjectInput){
         <button type="button" class="back" @click="detail()"><CoreIcon name="left"/>项目总览</button>
         <div class="catalog-controls"><UiButton :disabled="store.editing || store.busy" @click="start(scope)">编辑项目</UiButton><RouterLink class="ui-button" :to="{path:'/board',query:{project:scope.id}}">项目看板</RouterLink><RouterLink class="ui-button ui-button--primary" :to="{name:'tasks',query:{project:scope.id,create:'1'}}">＋ 新建任务</RouterLink></div>
       </div>
-      <section class="project-cover">
+      <section v-if="projectSection==='overview'" class="project-cover">
         <ProjectPanorama/>
         <div class="cover-copy">
           <div class="cover-heading">
@@ -128,8 +131,10 @@ async function saveProject(input:ProjectInput){
           <progress aria-label="任务进度" :value="scope.ratio" max="100"/>
         </div>
       </section>
-      <WorkPlan :project-id="scope.id"/>
-      <WorkAssistant :key="scope.id" :project-id="scope.id"/>
+      <PageHeading v-else :title="scope.name" glyph="folder" tone="planning"/>
+      <SalesHub :key="scope.id" :section="projectSection" :project-id="scope.id"/>
+      <WorkPlan v-if="projectSection==='overview'" :project-id="scope.id"/>
+      <WorkAssistant v-if="projectSection==='overview'" :key="scope.id" :project-id="scope.id"/>
     </template>
     <PageHeading v-else :title="isProject?'项目总览':'清单管理'" :summary="isProject?'查看任务进度和逾期情况':rows.length+' 个清单'" :glyph="isProject?'folder':'layers'" tone="planning">
       <UiButton variant="primary" :disabled="store.editing || store.busy" @click="start()">＋ 新建{{ title }}</UiButton>
@@ -198,7 +203,7 @@ async function saveProject(input:ProjectInput){
         </div>
       </article>
     </div>
-    <template v-if="isProject&&scope">
+    <template v-if="isProject&&scope&&projectSection==='overview'">
       <div class="detail-stats"><RouterLink v-for="metric in detailMetrics" :key="metric.status" class="stat-card" :style="{'--metric':metric.tone}" :to="{name:'tasks',query:{project:scope.id,status:metric.status}}"><CoreIcon :name="metric.icon"/><span>{{ metric.label }}</span><strong>{{ metric.count }}</strong></RouterLink></div>
       <div class="detail-panels">
         <section v-for="group in [{title:'风险与待跟进',icon:'alert',rows:detailSlices.risk},{title:'交付节点',icon:'flag',rows:detailSlices.milestones}]" :key="group.title" class="content-panel">

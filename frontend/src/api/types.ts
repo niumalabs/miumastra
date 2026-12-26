@@ -109,6 +109,7 @@ export interface ReportItem {
 }
 
 export interface ReportDraft {
+  items?:{itemKey:string;snapshot:{section?:string;text?:string;origin:{revision:number}}}[]
   id: string
   revision: number
   body: string

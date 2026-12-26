@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SalesLaunch from '../components/sales/SalesLaunch.vue'
 import WorkAssistant from '../components/WorkAssistant.vue'
 import PageHeading from '../workbench/core/PageHeading.vue'
 import MeetingOutline from "../components/MeetingOutline.vue"
@@ -218,7 +219,7 @@ async function create(draft:TaskInput,attachments?:AttachmentDraft){
               </section>
               <EmptyState v-if="!sections.length" title="暂无纪要正文" />
             </section>
-            <aside class="hearing-followup" id="meeting-tasks" aria-label="会议跟进"><SourceTasks :meeting-id="detail.id" :tasks="detail.tasks" heading="会议待办" empty-title="暂无会议待办"><template #actions><UiButton :disabled="loading||store.editing||store.busy" @click="start('task')">＋ 新建任务</UiButton></template></SourceTasks><HearingAssistant id="meeting-assistant" :meeting="detail"/></aside>
+            <aside class="hearing-followup" id="meeting-tasks" aria-label="会议跟进"><SourceTasks :meeting-id="detail.id" :tasks="detail.tasks" heading="会议待办" empty-title="暂无会议待办"><template #actions><SalesLaunch :key="detail.id" :disabled="loading" :source="{kind:'meeting',id:detail.id}" :linked="detail.tasks"/><UiButton :disabled="loading||store.editing||store.busy" @click="start('task')">＋ 新建任务</UiButton></template></SourceTasks><HearingAssistant id="meeting-assistant" :meeting="detail"/></aside>
           </div>
         </template>
       </section>

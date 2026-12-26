@@ -1,6 +1,6 @@
 import {day,enumOf,int,pick,str,tool} from './tool-schema.mjs';
 import {fail} from './workspace-request.mjs';
-import {beijing,hashOf,phaseNames} from './sales-fields.mjs';
+import {hashOf,phaseNames} from './sales-fields.mjs';
 
 const num=int(Number.MAX_SAFE_INTEGER);
 const text={type:'string'},boolean={type:'boolean'},version={type:'integer',const:1};
@@ -55,27 +55,24 @@ export function salesRead(sales,grant,name,a){
     const b=sales.brief({projectId},{external:true});
     const brief=[b.project.summary,...Object.values(b.profile),...b.changes.map(x=>x.date+' '+x.title+' '+x.detail),
       ...b.needs.map(x=>'需求 '+x.title),...b.decisions.map(x=>'共识 '+x.title),...b.risks.map(x=>'风险 '+x.title),
-      ...b.promises.map(x=>(x.party==='ours'?'我方':'对方')+' '+x.owner+' '+x.title+' '+x.due+' '+phaseNames[x.phase]),
+      ...b.promises.map(x=>(x.party==='ours'?'我方':'对方')+' '+x.owner+' '+x.title+' '+x.due+' '+phaseNames[x.phase]+(x.changed?' · 依据有变，待复核':'')),
       ...b.next.map(x=>'#'+x.number+' '+x.title+' '+(x.due||'')),
+      ...b.progress.map(x=>'任务进展 '+x.date+' '+x.title+' '+x.excerpt),
       ...b.latest.map(x=>x.date+' '+x.title+' '+x.excerpt),...b.materials.map(x=>x.title+' '+x.location)]
       .filter(Boolean).join('\n').slice(0,18000);
     return {projectId,title:b.project.name,today:b.today,brief,questions:b.questions};
   }
-  if(a.kind==='log'||a.kind==='promise'){
-    const terms=(a.q||'').toLowerCase().split(/\s+/);
-    const items=sales.records.all(projectId).filter(r=>!r.archived&&r.kind===a.kind).map(r=>({
-      id:r.id,kind:r.kind,title:r.title,date:r.data.when||beijing(r.updatedAt),location:phaseNames[r.phase],numbers:[],
-      excerpt:[r.data.detail,r.data.owner,r.data.due,r.data.next].filter(Boolean).join(' · ').slice(0,600)
-    })).filter(r=>(!a.from||r.date>=a.from)&&(!a.until||r.date<=a.until)&&terms.every(t=>(r.title+' '+r.excerpt).toLowerCase().includes(t)));
-    return pageOf(items,a.page);
-  }
-  const {items,total,pages}=sales.sources.lookup({...a,projectId},true);
+  const {items,total,pages}=sales.sources.lookup({...a,projectId},true,true);
   return {items:items.map(r=>pick(r,['kind','id','title','date','location','excerpt','numbers'])),total,pages,page:a.page||1};
 }
-export function salesSubmit(sales,grant,a){
-  const current=sales.records.get(a.id);
+export function requireAssignment(sales,grant,id){
+  const current=sales.records.get(id);
   if(!receiptAllowed(current,grant))fail(403,'无权处理');
   sales.records.project(current.projectId);
+  return current;
+}
+export function salesSubmit(sales,grant,a){
+  const current=requireAssignment(sales,grant,a.id);
   if(current.revision!==a.expectedRevision||current.version!==a.expectedVersion)fail(409,'版本变化');
   const {record}=sales.records.write({requestId:hashOf([grant.agent,a.idempotencyKey]),id:a.id,action:'submit',note:a.result,
     expectedRevision:a.expectedRevision,expectedVersion:a.expectedVersion},{agent:true,actor:'mcp:'+grant.agent});

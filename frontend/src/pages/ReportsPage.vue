@@ -10,6 +10,7 @@ import ReportMaterials from '../workbench/reporting/ReportMaterials.vue'
 import type { ReportKind, Review } from '../api/types'
 import { today, useWorkspace } from '../stores/workspace'
 import UiButton from '../components/UiButton.vue'
+import WeeklyPanel from '../components/sales/WeeklyPanel.vue'
 import UiDate from '../components/UiDate.vue'
 import UiSelect from '../components/UiSelect.vue'
 import { useConfirm } from '../components/use-confirm'
@@ -85,7 +86,15 @@ async function selectPeriod(kind: ReportKind, day: string) {
     selectedDay.value = store.day
   }
 }
-function clearDirty() { dirty.value = false; store.editing = false }
+const salesSelection=ref<string[]>([])
+function appendChanges(text:string,tokens:string[]){
+  if(writingLocked.value||sending.value)return
+  draft.value+=(draft.value?'\n\n':'')+text
+  salesSelection.value=[...new Set([...salesSelection.value,...tokens])]
+  change()
+  void nextTick(()=>{if(reportText.value)reportText.value.scrollTop=reportText.value.scrollHeight})
+}
+function clearDirty() { salesSelection.value=[]; dirty.value = false; store.editing = false }
 onBeforeUnmount(() => { connectionEpoch++;if (dirty.value||generation.value||generationWorking.value||sending.value) clearDirty() })
 const saveHint=/Mac|iPhone|iPad/.test(navigator.platform)?'⌘ S':'Ctrl S'
 const writingLocked=computed(()=>store.busy||generationWorking.value||!!generation.value)
@@ -116,7 +125,7 @@ function saveShortcut(event:KeyboardEvent){
 }
 async function save() {
   if(!dirty.value||writingLocked.value)return
-  await store.write(() => api.saveReport(store.kind, store.day, draft.value, revision.value), '报告草稿已保存。', clearDirty)
+  await store.write(() => api.saveReport(store.kind, store.day, draft.value, revision.value,salesSelection.value), '报告草稿已保存。', clearDirty)
 }
 function applyBody(result:ReportBodyResult) {
   draft.value=result.report?.body??''
@@ -230,6 +239,7 @@ watch(() => route.query, () => {
     </div>
     <div v-show="!generation" class="report-columns" :class="{'is-focused':focused||sending}" @keydown.esc="!$event.isComposing && (sending?closeSend():focused&&toggleFocus())">
     <section id="report-materials" class="content-panel">
+      <WeeklyPanel v-if="store.kind==='weekly'&&!sending" :key="store.day" :body="draft" :disabled="writingLocked" :selection="salesSelection" @append="appendChanges" @detach="salesSelection=[]"/>
       <ReportMaterials v-if="store.data" :key="store.kind+materials?.periodStart" :sheet="store.data.report.proof" :context="reportContext()" :dirty="dirty"/>
       <section v-if="reviews.length" class="report-reviews">
         <div class="section-heading"><h3>本期复盘 <small>{{ reviews.length }} 项</small></h3></div>

@@ -107,6 +107,7 @@ node --test test/routed-desktop-entry.test.mjs
 NIUMA_DESKTOP_ROUTED=1 NIUMA_DESKTOP_LOCAL_RELEASE=1 node database/rc-desktop-entry.mjs --self-test
 npm --prefix frontend run test:router-workbench
 NIUMA_ROUTER_FORMAL=1 npm --prefix frontend run test:router-workbench
+npm --prefix frontend run test:sales
 ```
 
 最后两条分别使用预览与正式入口合成测试，临时随机端口，无真实外部接入或真实数据；两个 Chrome 测试尚因沙箱启动失败未取得通过证据。实际发布要满足 R14-10，不以临时自检替代浏览器交互验收、低频功能对账或安装包验证。详见 [迁移清册](../docs/V1.4.0-FRONTEND-MIGRATION.md)。

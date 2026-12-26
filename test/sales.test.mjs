@@ -195,3 +195,125 @@ test('R18-09/11 本地索引可定位、校验、去重，原件和条款随备�
   db.prepare('DELETE FROM attachments WHERE id=?').run(id);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM document_text_v1').get().n,0);
 });
+
+test('R18-05 周报采用时复核版本，保留原素材和正文，旧稿不受后续修订影响',t=>{
+  const {make,change,reports,sales,projectId,task}=setup(t);
+  const entry=make('log',note,{title:'#'+task.number+' 首轮结论',taskId:task.id,taskRevision:1});
+  const selected=()=>sales.weekly({date:today,projectId}).sections.find(s=>s.key==='results');
+  assert.equal(selected().lines[0],'已达共识 · 【样例制造】#'+task.number+' 首轮结论');
+  const token=selected().origins[0].token;
+  const request={kind:'weekly',day:today,body:'原稿与首轮结论',expectedRevision:1,selection:[token]};
+  reports.saveReport({...request,body:'原稿',expectedRevision:0,items:[{itemKey:'normal',snapshot:{text:'原素材'}}]});
+  const saved=sales.saveWeek(request);
+  assert.equal(saved.items.length,2);
+  assert.equal(saved.items[1].snapshot.origin.version,entry.version);
+  assert.equal(saved.items[0].snapshot.text,'原素材');
+  assert.throws(()=>sales.saveWeek(request),/报告已修改/);
+  change(entry,'save',{title:'修正结论',data:note,taskRevision:2});
+  assert.throws(()=>sales.saveWeek({...request,expectedRevision:2}),/来源已更新/);
+  assert.deepEqual(reports.getReport('weekly',today),saved);
+  const next=sales.saveWeek({...request,body:'追加修正',expectedRevision:2,selection:[selected().origins[0].token]});
+  assert.equal(next.items.length,3);
+  assert.equal(next.items[2].snapshot.origin.revision,2);
+});
+
+test('R18-01/02 原先绑定的来源解除关联后不可继续传递，手动挑选在分页之前过滤其他项目',t=>{
+  const {db,projectId,make,sales,catalog,quote,tasks,records}=setup(t);
+  const other=catalog.createProject({name:'别处'});
+  const meeting=db.prepare('INSERT INTO meetings VALUES(?,?,?,?,?,NULL,NULL)');
+  let original;
+  for(let i=1;i<=19;i++){
+    meeting.run('m'+i,'meeting-'+i,'讨论'+i,'2026-12-'+String(i).padStart(2,'0')+'T00:00Z','核对原文');
+    if(i===1)continue;
+    const task=tasks.create({title:'会议任务',projectId:i===2?projectId:other.id,source:{kind:'hearing',scope:'x',id:'m'+i,itemKey:'1'}});
+    if(i===2)original=task;
+  }
+  const result=sales.sources.lookup({projectId,kind:'meeting',unlinked:true});
+  assert.equal(result.total,2);
+  assert.deepEqual(result.items.map(r=>r.id),['m2','m1']);
+  const item=make('log',note,{refs:result.items.map(quote)});
+  db.prepare('DELETE FROM task_sources WHERE task_id=?').run(original.id);
+  const refs=records.view(records.get(item.id)).refs;
+  assert.deepEqual(refs[0],{kind:'meeting',id:'m2',stale:true});
+  assert.equal(refs[1].quote,'核对原文');
+});
+
+test('R18-03/04 需求变化提示复核，个人备忘不能泄漏到简报、周报、任务或助理',t=>{
+  const {make,change,sales,task,read,projectId,assistant}=setup(t);
+  const a=make('log',note,{title:'讨论旧口径'});
+  const linked=make('promise',{...promise,basisId:a.id,basisVersion:a.version});
+  const delivered=change(linked,'deliver',{note:'提交对照表'});
+  const b=make('log',{...note,supersedes:a.id},{title:'讨论新口径'});
+  assert.equal(sales.focus().items[0].reason,'承诺依据有变');
+  assert.equal(read().summary.promises[0].changed,true);
+  assert.match(JSON.stringify(sales.weekly({date:today})),/承诺依据已变化/);
+  assert.throws(()=>change(delivered,'confirm',{note:'客户验收'}),/复核/);
+  assert.throws(()=>change(delivered,'align',{note:'维持',basisVersion:a.version}),/核对/);
+  const aligned=change(delivered,'align',{note:'与验收口径无关',basisVersion:b.version});
+  assert.equal(aligned.phase,'delivered');
+  assert.equal(aligned.data.basisId,b.id);
+  assert.equal(aligned.data.due,promise.due);
+  assert.equal(aligned.basis.changed,false);
+  assert.equal(change(aligned,'confirm',{note:'客户复核'}).phase,'confirmed');
+  const privateNote={...note,visibility:'personal'};
+  const r=make('log',privateNote,{title:'个人备忘专用'});
+  assert.equal(read().items.some(x=>x.id===r.id),true);
+  assert.equal(assistant.search({q:'个人备忘专用'}).total,0);
+  assert.equal(assistant.search({kind:'log'}).total,1);
+  assert.equal(assistant.search({q:'讨论新口径'}).items[0].id,b.id);
+  assert.doesNotMatch(JSON.stringify([sales.weekly({date:today}),read().summary,sales.brief({projectId},{external:true})]),/个人备忘专用/);
+  assert.throws(()=>make('log',privateNote,{taskId:task.id,taskRevision:1}),/备忘/);
+  assert.throws(()=>change(r,'save',{title:'转出',data:note}),/范围/);
+  assert.throws(()=>make('promise',{...promise,basisId:r.id,basisVersion:r.version}),/依据/);
+});
+
+test('R18-08 后端核对协作编号与已处理回执，重复提交和串单均不更改状态',t=>{
+  const {make,change,sales,db,projectId,records,quote}=setup(t);
+  const first=make('assignment',job),other=make('assignment',job);
+  const text='请核对 '+first.code;
+  db.prepare("INSERT INTO messages VALUES ('proof','dingtalk','demo','proof',1797573600000,?,'review',NULL)").run(text);
+  const receipt=quote(sales.sources.lookup({projectId,kind:'message',unlinked:true}).items[0]);
+  assert.throws(()=>change(other,'accept',{receipt}),/编号/);
+  assert.throws(()=>change(other,'submit',{note:text}),/编号/);
+  assert.equal(records.get(other.id).phase,'offered');
+  const a=change(first,'submit',{receipt,note:'初版'});
+  const b=change(a,'return',{note:'需要补充'});
+  assert.throws(()=>change(b,'submit',{receipt,note:'重复初版'}),/已作为回执/);
+  assert.equal(records.get(b.id).phase,'rework');
+});
+
+test('R18-01/04 调整任务归属或替代原结论后，旧进展不再进入其他项目的检索和报告',t=>{
+  const {make,change,sales,task,tasks,projectId,reports,catalog}=setup(t);
+  const next=catalog.createProject({name:'第二项目'});
+  const lookup=id=>sales.sources.lookup({projectId:id,kind:'progress',q:'甲厂预算'},true,true).total;
+  const draft=()=>JSON.stringify(reports.getMaterials('weekly',today));
+  const source=make('log',note,{title:'甲厂预算待确认',taskId:task.id,taskRevision:1});
+  assert.equal(lookup(projectId),1);
+  assert.match(draft(),/甲厂预算/);
+  tasks.update(task.id,{projectId:next.id},{expectedRevision:2});
+  assert.equal(lookup(next.id),0);
+  assert.doesNotMatch(draft(),/甲厂预算/);
+  tasks.update(task.id,{projectId},{expectedRevision:3});
+  assert.equal(lookup(projectId),1);
+  const newer=make('log',{...note,supersedes:source.id},{title:'新结论'});
+  assert.equal(lookup(projectId),0);
+  assert.doesNotMatch(draft(),/甲厂预算/);
+  change(newer,'archive');
+  assert.equal(lookup(projectId),1);
+  change(source,'archive');
+  assert.doesNotMatch(draft(),/甲厂预算/);
+  assert.ok(tasks.activities(task.id).some(a=>a.kind==='progress_archived'));
+});
+
+test('R18-02/05 老任务的手工进展可直接用于简报，客户需求与实测成果分开呈现',t=>{
+  const {tasks,sales,task,projectId,make}=setup(t);
+  tasks.recordProgress(task.id,'旧版调研已完成',{expectedRevision:1});
+  make('log',{topic:'need',when:today},{title:'要求时延低于 80 毫秒',taskId:task.id,taskRevision:2});
+  for(const external of [true,false]){
+    const {progress,needs}=sales.brief({projectId},{external});
+    assert.deepEqual(progress.map(p=>[p.date,p.excerpt]),[[today,'旧版调研已完成']]);
+    assert.equal(needs[0].title,'要求时延低于 80 毫秒');
+  }
+  const results=sales.weekly({date:today}).sections.find(s=>s.key==='results');
+  assert.match(results.lines.find(x=>x.includes('时延')),/^客户需求 · /);
+});

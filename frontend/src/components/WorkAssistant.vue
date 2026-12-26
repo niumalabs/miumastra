@@ -39,6 +39,8 @@ watch(result,()=>{if(timeline.value)timeline.value.scrollTop=0})
 function link(r:Source){
  if(r.kind==='meeting')return {name:'meetings',query:{id:r.id}}
  if(r.kind==='message')return {path:'/messages',query:{group:r.group,id:r.id,page:r.page}}
+ if(r.kind==='promise'||r.kind==='log')return {name:'projects',query:{project:r.projectId,section:'follow',entry:r.id}}
+ if(r.kind==='attachment'&&r.projectId&&r.position!=null)return {name:'projects',query:{project:r.projectId,section:'documents',document:r.id,part:r.position}}
  if(r.kind==='project')return {path:'/projects',query:{project:r.id}}
  return {name:'tasks',state:{homeTask:r.taskId||r.id}}
 }

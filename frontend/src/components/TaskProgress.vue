@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useWorkspace } from '../stores/workspace'
 import type { Task } from '../api/types'
 import UiButton from './UiButton.vue'
+import SalesLaunch from './sales/SalesLaunch.vue'
 import UiField from './UiField.vue'
 
 const props = defineProps<{ task: Task; mode: 'progress' | 'complete' | 'close' }>()
@@ -23,6 +24,8 @@ onMounted(() => input.value?.focus())
     <div class="section-heading"><h2>{{ labels[0] }}</h2><UiButton :disabled="store.busy" @click="emit('cancel')">取消</UiButton></div>
     <p class="muted">#{{ task.number }} {{ task.title }}</p>
     <UiField :label="labels[1]"><textarea ref="input" v-model="text" :disabled="store.busy" rows="5" :required="mode === 'progress'" maxlength="40000"></textarea></UiField>
-    <footer class="form-footer"><UiButton :variant="mode === 'close' ? 'danger' : 'primary'" type="submit" :disabled="store.busy || (mode === 'progress' && !text.trim())">{{ labels[2] }}</UiButton></footer>
+    <footer class="form-footer">
+      <SalesLaunch v-if="mode==='progress'&&task.projectId&&text.length<=3240" :task="task" :text="text" @saved="emit('cancel')"/>
+      <UiButton :variant="mode === 'close' ? 'danger' : 'primary'" type="submit" :disabled="store.busy || (mode === 'progress' && !text.trim())">{{ labels[2] }}</UiButton></footer>
   </form>
 </template>

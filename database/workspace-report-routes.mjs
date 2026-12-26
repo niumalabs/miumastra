@@ -2,15 +2,15 @@ import {saveProof} from './report-proof.mjs';
 import {fail,readBody,whileConnected} from './workspace-request.mjs';
 import {reportHeadings} from './manual-report-material.mjs';
 
-export function registerReportRoutes(routes,{reports},{reportBody,manualReport,reportSettings,invalidateReportAuthorization}){
+export function registerReportRoutes(routes,{reports,sales},{reportBody,manualReport,reportSettings,invalidateReportAuthorization}){
   const write=(path,operation)=>routes.set(path,async({req,send})=>{
     if(req.method!=='POST')fail(404,'接口不存在');
     return send(200,operation(await readBody(req)));
   });
   write('/api/reports/proof',body=>({report:saveProof(reports,body)}));
   if(reportBody)write('/api/reports/body-update',body=>reportBody.update(body));
-  write('/api/reports/save',({kind,day,body,expectedRevision})=>({
-    report:reports.saveReport({kind,day,body,expectedRevision})
+  write('/api/reports/save',({kind,day,body,expectedRevision,selection})=>({
+    report:selection?sales.saveWeek({kind,day,body,expectedRevision,selection}):reports.saveReport({kind,day,body,expectedRevision})
   }));
   write('/api/reviews/save',body=>({review:reports.saveReview(body)}));
   if(manualReport)routes.set('/api/reports/manual-ai',async({req,res,searchParams,send,port,token})=>{

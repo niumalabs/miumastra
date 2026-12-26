@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SalesLaunch from '../components/sales/SalesLaunch.vue'
 import PageHeading from '../workbench/core/PageHeading.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute,useRouter } from 'vue-router'
@@ -173,6 +174,7 @@ async function removeArchived(){
               {{ detail.reviewReason }}
             </p>
             <div class="inbox-actions">
+              <SalesLaunch v-if="detail.body" :key="detail.id" :disabled="loading" :source="{kind:'message',id:detail.id}" :text="detail.body" :linked="detail.tasks"/>
               <UiButton v-if="group==='archived'&&detail.group==='archived'" class="delete-message" variant="danger" :disabled="loading||store.editing||store.busy" @click="removeArchived">删除消息</UiButton>
               <UiButton v-if="detail.canArchive" :disabled="loading||store.editing||store.busy" @click="archive()">归档消息</UiButton>
               <UiButton v-if="detail.canRestore" :disabled="loading||store.editing||store.busy" @click="archive(true)">恢复消息</UiButton>
