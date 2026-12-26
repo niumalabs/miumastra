@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {requestWorkspaceJson} from '../api/transport'
 import { useConfirm } from '../components/use-confirm'
 const confirmAction = useConfirm()
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
@@ -25,12 +26,24 @@ const flow=createWechatBindingFlow(channelApi,view=>{
   if(view.phase==='confirmed'){pin.value='';void load()}
 })
 onUnmounted(()=>{alive=false;loadEpoch++;flow.dispose();token.value='';ding.value=null;pin.value='';emit('dirty',false)})
+const receiver=ref('')
+async function loadReceiver(ticket:number){
+  try{
+    const cloud=await requestWorkspaceJson<{enabled:boolean;active:boolean;peerActive:boolean;paused:boolean;error?:string}>('/api/settings/cloud')
+    if(!alive||ticket!==loadEpoch)return
+    receiver.value=cloud.error?'同步异常，检查设备设置':!cloud.enabled?'':cloud.paused?'双机同步已暂停':
+      cloud.active?'本机负责自动接收':cloud.peerActive?'另一台 Mac 负责自动接收':'正在等待主设备确认'
+  }catch{if(alive&&ticket===loadEpoch)receiver.value='暂时无法核对主设备'}
+}
 async function load(clear=true){
   if(!alive)return
   const ticket=++loadEpoch
   loading.value=true
   if(clear){feedback.value='';failed.value=false}
-  try{const result=await channelApi.read();if(alive&&ticket===loadEpoch)state.value=result}
+  try{const result=await channelApi.read();if(alive&&ticket===loadEpoch){
+    state.value=result
+    if(result.mode!=='preview')void loadReceiver(ticket)
+  }}
   catch(cause){if(alive&&ticket===loadEpoch){state.value=null;feedback.value=cause instanceof Error?cause.message:'无法读取接入状态。';failed.value=true}}
   finally{if(alive&&ticket===loadEpoch)loading.value=false}
 }
@@ -94,6 +107,7 @@ onMounted(()=>load())
     <p v-if="loading&&!state" role="status">正在读取接入状态…</p>
     <template v-if="state">
       <p v-if="state.mode==='preview'" class="muted">当前为独立验收工作区，不启用真实渠道，不读取正式绑定。</p>
+      <p v-if="receiver" class="muted">微信与钉钉 · {{receiver}}。每台 Mac 需单独配置渠道，点「刷新状态」重新核对。</p>
       <section class="connection-card">
         <div class="section-heading"><h3>个人微信</h3><small>{{ wx?wechatStates[wx.state]??'状态待核对':state.unavailable.includes('wechat')?'状态读取失败':'未启用真实接入' }}</small></div>
         <p v-if="wx?.issue" role="alert">{{issueText[wx.issue]}}</p>

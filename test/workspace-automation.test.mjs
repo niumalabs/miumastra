@@ -387,3 +387,23 @@ test('reviewed assignments are atomic, teach only with consent and support undo'
   assert.equal(f.board.undoAssignment(batchId).undone,1);
   assert.equal(f.tasks.get(task.id).projectId,null);
 });
+
+test('brief binds the confirmed model and drops invented and duplicate references',async()=>{
+  const {registerTaskRoutes}=await import('../database/workspace-task-routes.mjs');
+  const routes=new Map();
+  let runs=0;
+  const modelSettings={
+    reportTarget:()=>({target:'current',host:'example.test',label:'隔离模型'}),
+    assistBrief:async(target,port,input)=>{
+      runs++;
+      assert.deepEqual(input,{facts:[{ref:'1',text:'跟进示例'}]});
+      return [{ref:'404',advice:'无依据'},{ref:'1',advice:'重复'},{ref:'1',advice:'核对进展'}];
+    }
+  };
+  registerTaskRoutes(routes,{modelSettings},{},{localRelease:true});
+  const send=body=>routes.get('/api/tasks/brief')({req:{method:'POST',headers:{'content-type':'application/json'},
+    async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify(body));}},send:(_,value)=>value});
+  await assert.rejects(send({target:'old',items:['跟进示例']}),/重新确认/);
+  assert.deepEqual(await send({target:'current',items:['跟进示例']}),[{ref:'1',advice:'核对进展'}]);
+  assert.equal(runs,1);
+});

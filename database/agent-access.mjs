@@ -28,11 +28,13 @@ export function createAgentAccess(db,shared,clock){
         if(prior)fail(409,'已有同名授权，请先撤销');
         if(grants.size>=16)fail(409,'临时授权已满');
         token=randomBytes(32).toString('base64url');
-        grants.set(digest(token),{agent,write,reports,expiresAt:clock()+3600000});
+        grants.set(digest(token),{agent,write,reports,
+          ...(body.assign===true?{assign:true}:{}),...(body.reminders===true?{reminders:true}:{}),
+          ...(body.drafts===true&&reports?{drafts:true}:{}),expiresAt:clock()+3600000});
       }else fail(400,'无效的授权操作');
     }
-    const writes=recent.all().filter(row=>validId(row.agent)&&Number.isSafeInteger(row.number)&&
-      ['create_task','record_progress','complete_task','close_task'].includes(row.action));
+    const writes=recent.all().filter(row=>validId(row.agent)&&(row.action==='save_report_draft'||Number.isSafeInteger(row.number)&&
+      ['create_task','record_progress','complete_task','close_task','assign_task'].includes(row.action)));
     return {writes,grants:[...grants.values()],...(token?{token}:{})};
   }
   async function dispatch(req){

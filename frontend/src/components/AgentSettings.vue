@@ -4,8 +4,9 @@ import {requestWorkspaceJson} from '../api/transport'
 import UiButton from './UiButton.vue'
 import {useConfirm} from './use-confirm'
 
-type Grant={agent:string;write:boolean;reports:boolean;expiresAt:number}
-const actions={create_task:'新建',record_progress:'记录进展',complete_task:'完成',close_task:'关闭'}
+type Grant={assign?:boolean;reminders?:boolean;drafts?:boolean;agent:string;write:boolean;reports:boolean;expiresAt:number}
+const assign=ref(false),reminders=ref(false),drafts=ref(false)
+const actions={assign_task:'调整归属',save_report_draft:'保存报告草稿',create_task:'新建',record_progress:'记录进展',complete_task:'完成',close_task:'关闭'}
 type Entry={at:number;agent:string;action:keyof typeof actions;number:number}
 type Access={grants:Grant[];token?:string;writes:Entry[]}
 const writes=ref<Entry[]>([])
@@ -13,7 +14,7 @@ const confirm=useConfirm()
 const agent=ref(''),write=ref(false),reports=ref(false),busy=ref(false),error=ref('')
 const grants=ref<Grant[]>([]),token=ref(''),issuedTo=ref('')
 const port=location.port
-const scope=(g:Pick<Grant,'write'|'reports'>)=>['读取全部任务、项目和清单',g.write&&'新建任务、记录进展、完成及关闭任务',g.reports&&'读取报告及素材'].filter(Boolean).join('，')
+const scope=(g:Omit<Grant,'expiresAt'>)=>['读取全部任务、项目和清单',g.write&&'新建任务、记录进展、完成及关闭任务',g.reports&&'读取报告及素材',g.assign&&'调整任务归属',g.reminders&&'读取提醒与通知时间设置',g.drafts&&'保存报告草稿'].filter(Boolean).join('，')
 let timer:number|undefined
 const controller=new AbortController()
 async function refresh(body?:object){
@@ -23,12 +24,12 @@ async function refresh(body?:object){
     const data=await requestWorkspaceJson<Access>('/api/settings/agents',body,{signal:controller.signal})
     grants.value=data.grants;writes.value=data.writes
     token.value=data.token??''
-    if(data.token){issuedTo.value=agent.value;agent.value='';write.value=false;reports.value=false}
+    if(data.token){issuedTo.value=agent.value;agent.value='';write.value=false;reports.value=false;assign.value=false;reminders.value=false;drafts.value=false}
   }catch(cause){error.value=cause instanceof Error?cause.message:'无法读取授权，请刷新。'}
   finally{busy.value=false}
 }
 async function grant(){
-  const next={agent:agent.value,write:write.value,reports:reports.value}
+  const next={agent:agent.value,write:write.value,reports:reports.value,assign:assign.value,reminders:reminders.value,drafts:reports.value&&drafts.value}
   if(await confirm('允许 '+next.agent+' 在一小时内'+scope(next)+'？请仅授权可信客户端。'))await refresh({...next,action:'grant',confirmed:true})
 }
 async function revoke(id:string){
@@ -52,6 +53,9 @@ onUnmounted(()=>{controller.abort();window.clearInterval(timer);token.value=''})
       <p class="muted">以小写字母开头，限 2 至 40 个小写字母、数字、下划线或短横线。每个客户端使用独立标识，续授权时沿用原标识。</p>
       <strong>访问权限</strong><p class="muted">默认可读取全部任务、项目和清单。按需开启以下权限。</p>
       <label class="settings-row"><span>允许新建、记录进展、完成及关闭任务</span><input type="checkbox" v-model="write" :disabled="busy"></label>
+      <label class="settings-row"><span>允许调整任务清单和项目</span><input type="checkbox" v-model="assign" :disabled="busy"></label>
+      <label class="settings-row"><span>允许读取任务提醒与通知时间设置</span><input type="checkbox" v-model="reminders" :disabled="busy"></label>
+      <label v-if="reports" class="settings-row"><span>允许新建和修改报告草稿</span><input type="checkbox" v-model="drafts" :disabled="busy"></label>
       <label class="settings-row"><span>允许读取报告和素材</span><input type="checkbox" v-model="reports" :disabled="busy"></label>
       <div class="form-footer"><UiButton type="submit" variant="primary" :disabled="busy||!agent||!!token">生成临时凭证</UiButton></div>
     </form>
@@ -69,7 +73,7 @@ onUnmounted(()=>{controller.abort();window.clearInterval(timer);token.value=''})
     </article>
     <template v-if="writes.length">
       <h3>最近的任务操作</h3>
-      <p v-for="(entry,i) in writes" :key="i">{{entry.agent}} · {{actions[entry.action]}} #{{entry.number}} · {{new Date(entry.at).toLocaleString()}}</p>
+      <p v-for="(entry,i) in writes" :key="i">{{entry.agent}} · {{actions[entry.action]}} <span v-if="entry.number">#{{entry.number}}</span> · {{new Date(entry.at).toLocaleString()}}</p>
     </template>
   </section>
 </template>

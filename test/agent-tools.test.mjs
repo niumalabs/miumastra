@@ -146,3 +146,21 @@ test('截止时间需要配套日期，按日期筛选使用闭区间并排除�
   assert.equal((await list({from:date,until:'2026-12-20'})).error,'INVALID_INPUT');
   assert.equal((await list({from:'2026-02-30'})).error,'INVALID_INPUT');
 });
+
+test('extra tools require explicit scopes and draft writes are revision guarded',async t=>{
+  const f=await setup(t);
+  const normal=await f.grant('normal',true,true);
+  const args={kind:'day',date,body:'隔离草稿',expectedRevision:0,confirmed:true,idempotencyKey:'draft-write-one'};
+  assert.equal((await f.call(normal,'save_report_draft',args)).error,'NOT_ALLOWED');
+  const {body:{token}}=await f.manage({action:'grant',agent:'extended',write:false,reports:true,drafts:true,assign:true,reminders:true});
+  assert.equal((await f.call(token,'get_reminder_settings',{})).first,24);
+  assert.equal((await f.call(normal,'get_reminder_settings',{})).error,'NOT_ALLOWED');
+  assert.equal((await f.call(token,'list_reminders',{})).total,0);
+  assert.equal((await f.call(token,'create_task',draft)).error,'NOT_ALLOWED');
+  const task=await f.call(normal,'create_task',draft);
+  assert.equal((await f.call(token,'assign_task',{confirmed:true,number:task.number,expectedRevision:task.revision,listId:'missing',idempotencyKey:'assign-one'})).error,'INVALID_INPUT');
+  assert.equal((await f.call(token,'save_report_draft',args)).revision,1);
+  assert.equal((await f.call(token,'save_report_draft',args)).replayed,true);
+  assert.equal((await f.call(token,'save_report_draft',{...args,idempotencyKey:'draft-write-two'})).error,'CONFLICT');
+  assert.equal((await f.status()).writes[0].action,'save_report_draft');
+});

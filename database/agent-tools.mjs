@@ -17,11 +17,15 @@ const definitions={
   get_report:tool('读取周期内保存的报告稿件。',period,['kind','date']),
   get_report_materials:tool('分页读取周期内的报告素材，不生成或发送报告。',{...period,...page},['kind','date']),
   create_task:write('经用户确认新建任务，重试请复用原幂等键。',{title:str(120),notes:str(1800,0),projectId:str(240),listId:str(240),dueDate:day,dueTime:{...str(5),pattern:'^(?:[01][0-9]|2[0-3]):[0-5][0-9]$'}},['title']),
+  get_reminder_settings:tool('读取任务截止提醒和每日简报时间设置，不含渠道凭证。'),
+  list_reminders:tool('读取任务和子任务的提醒，不标记已读。',page),
+  assign_task:write('确认后给任务指定清单或项目，未提供的字段保持不变。',{number,expectedRevision:number,listId:str(240),projectId:str(240)},['number','expectedRevision']),
+  save_report_draft:write('保存报告正文。新稿传版本 0，修改需最新版本。不会发布。',{...period,expectedRevision:int(Number.MAX_SAFE_INTEGER,0),body:str(12000)},['kind','date','expectedRevision','body']),
   record_progress:edit('记录任务进展，未开始任务进入进行中。','progress'),
   complete_task:edit('经确认完成任务，记录实际结果。','result'),
   close_task:edit('经确认关闭任务，记录原因，不计为完成。','result')
 };
-for(const name of ['complete_task','close_task'])definitions[name].annotations.destructiveHint=true;
+for(const name of ['complete_task','close_task','save_report_draft','assign_task'])definitions[name].annotations.destructiveHint=true;
 const string={type:'string'},optionalText={type:['string','null']};
 const entity=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
 const array=items=>({type:'array',items});
@@ -29,6 +33,9 @@ const version={type:'integer',const:1};
 const status=enumOf('todo','doing','waiting','done','closed');
 const paged=(row,extra={})=>entity({version,...extra,items:array(row),total:int(Number.MAX_SAFE_INTEGER,0),nextOffset:{type:['integer','null']}});
 const outputs={
+  get_reminder_settings:entity({version,revision:int(Number.MAX_SAFE_INTEGER,0),enabled:{type:'boolean'},deadline:{type:'boolean'},first:int(168),second:int(168),brief:{type:'boolean'},clock:string}),
+  list_reminders:paged(entity({number,title:string,kind:string,at:number,readAt:{type:['integer','null']}})),
+  save_report_draft:entity({version,id:string,kind:string,periodStart:day,revision:number,replayed:{type:'boolean'}}),
   list_tasks:paged(entity({id:string,number,title:string,notes:string,status,projectId:optionalText,listId:optionalText,
     dueDate:optionalText,dueTime:optionalText,completedDate:optionalText,revision:number,sources:array(string)})),
   list_catalog:paged({type:'object',properties:{id:string,name:string,kind:enumOf('project','list'),status:string},required:['id','name','kind']}),
@@ -50,7 +57,7 @@ function paginate(rows,{offset=0,limit=20}){
   const items=rows.slice(offset,offset+limit);
   return {items,total:rows.length,nextOffset:offset+items.length<rows.length?offset+items.length:null};
 }
-export function createAgentTools(db,{tasks,catalog,reports},clock=Date.now){
+export function createAgentTools(db,{tasks,catalog,reports,reminders,notificationSettings},clock=Date.now){
   const adapters=createWorkspaceAdapters(db,{clock});
   const sources=db.prepare('SELECT DISTINCT source_kind kind FROM task_sources WHERE task_id=? ORDER BY source_kind');
   const receipt=db.prepare("SELECT detail_json FROM audit_logs WHERE id=? AND operation='agent_write_v1'");
@@ -67,6 +74,8 @@ export function createAgentTools(db,{tasks,catalog,reports},clock=Date.now){
       result.items=result.items.map(t=>({...pick(t,taskFields),sources:sources.all(t.id).map(s=>s.kind)}));
       return result;
     }
+    if(name==='get_reminder_settings')return notificationSettings.read();
+    if(name==='list_reminders')return paginate(reminders.list().map(r=>pick(r,['number','title','kind','at','readAt'])),a);
     if(name==='list_catalog'){
       return paginate([...catalog.listProjects().map(p=>({kind:'project',...pick(p,['id','name','status'])})),
         ...catalog.listLists().map(l=>({kind:'list',...pick(l,['id','name'])}))],a);
@@ -88,6 +97,13 @@ export function createAgentTools(db,{tasks,catalog,reports},clock=Date.now){
       if(previous.signature!==signature)problem('KEY_CONFLICT');
       return {...previous.receipt,replayed:true};
     }
+    if(name==='save_report_draft'){
+      const saved=reports.saveReport({kind:a.kind,day:a.date,body:a.body,expectedRevision:a.expectedRevision});
+      const result=pick(saved,['id','kind','periodStart','revision']);
+      db.prepare("INSERT INTO audit_logs VALUES(?,'agent_write_v1','report',?,?,?)")
+        .run(id,saved.id,clock(),JSON.stringify({agent,name,signature,receipt:result}));
+      return {...result,replayed:false};
+    }
     let task;
     if(name==='create_task'){
       const result=adapters.acceptDraft({kind:'mcp',scope:'agent:'+agent,id,confirmed,draft:fields});
@@ -99,7 +115,15 @@ export function createAgentTools(db,{tasks,catalog,reports},clock=Date.now){
       if(current.revision!==a.expectedRevision)problem('REVISION_CONFLICT');
       if(!['todo','doing','waiting'].includes(current.status))problem('TASK_NOT_OPEN');
       const options={actor:'mcp:'+agent,expectedRevision:a.expectedRevision};
-      task=name==='record_progress'?tasks.recordProgress(current.id,a.progress,options):
+      if(name==='assign_task'){
+        if(!a.projectId&&!a.listId)problem('INVALID_INPUT');
+        if(a.projectId&&!catalog.listProjects().some(p=>p.id===a.projectId&&['active','planned'].includes(p.status)))problem('INVALID_INPUT');
+        if(a.listId&&!catalog.listLists().some(l=>l.id===a.listId&&!l.archivedAt))problem('INVALID_INPUT');
+        const patch={};
+        if(a.projectId)patch.projectId=a.projectId;
+        if(a.listId)patch.listId=a.listId;
+        task=tasks.update(current.id,patch,options);
+      }else task=name==='record_progress'?tasks.recordProgress(current.id,a.progress,options):
         tasks.transition(current.id,name==='close_task'?'close':'complete',{...options,result:a.result});
     }
     const result=pick(task,['id','number','revision','status']);
@@ -108,7 +132,11 @@ export function createAgentTools(db,{tasks,catalog,reports},clock=Date.now){
     return {...result,replayed:false};
   }
   function tools(grant){
-    return Object.entries(definitions).filter(([name,def])=>def.annotations.readOnlyHint?
+    return Object.entries(definitions).filter(([name,def])=>
+      name==='assign_task'?grant.assign===true:
+      (name==='list_reminders'||name==='get_reminder_settings')?grant.reminders===true:
+      name==='save_report_draft'?grant.drafts===true&&grant.reports:
+      def.annotations.readOnlyHint?
       (!name.startsWith('get_report')||grant.reports):grant.write).map(([name,def])=>({name,...def}));
   }
   function call(grant,name,args){
