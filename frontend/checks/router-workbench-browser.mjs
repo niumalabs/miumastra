@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {checkAssistantControls,checkControls,checkRouteControls} from './control-alignment.mjs'
 import {checkDirectQuestions} from './assistant-direct.mjs'
+import {checkTaskContext,checkListNavigation,seedListNavigation} from './scoped-tasks.mjs'
 import {checkRouteExperience,checkBoardBounds,checkIntakeSelection,checkDeletedToolbar} from './route-experience.mjs'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
@@ -757,6 +758,7 @@ try{
   assert.equal(await evaluate("document.querySelector('.source-tasks').innerText.includes('mark')"),false)
   await click('.source-task-row a')
   await waitText('.meeting-scope','听记回链验证')
+  await checkTaskContext(evaluate,'听记关联任务')
   await waitFor(()=>evaluate("document.querySelectorAll('.legacy-task-row').length===4"),'all four meeting tasks')
   for(const width of [320,390,1440]){
     await resize(width,900)
@@ -788,6 +790,7 @@ try{
     const catalog=createCatalogService(metricsDb)
     const service=createTaskService(metricsDb)
     const {id:projectId}=catalog.createProject({id:'metric-check',name:'统计联动验证'})
+    seedListNavigation(catalog,service,day)
     const list=catalog.createList({name:'已归档的统计样本'})
     for(const listId of [null,list.id]){
       const row=service.create({projectId,listId,title:listId?'历史已完成':'当前已完成'})
@@ -815,6 +818,7 @@ try{
     await openMetrics()
     await click(selector)
     await waitText('.legacy-task-list',title)
+    await checkTaskContext(evaluate,'统计联动验证')
     assert.equal(await evaluate("document.querySelectorAll('.legacy-task-row').length"),expected)
   }
   await evaluate("location.hash='#/board?project=metric-check';true")
@@ -844,6 +848,7 @@ try{
     await waitText('.source-tasks','联动任务乙')
     await click('.source-task-row a')
     await waitText('.meeting-scope','返回消息收件箱')
+    await checkTaskContext(evaluate,'消息关联任务')
     await waitFor(()=>evaluate("document.querySelectorAll('.legacy-task-row').length===2"),'both message tasks')
     await click('.from-meeting .legacy-task-open')
     await waitText('.task-message','钉钉')
@@ -890,6 +895,7 @@ try{
     await waitText('.deleted-list','联动任务甲')
     await waitText('.deleted-list','联动任务乙')
     await checkDeletedToolbar({resize,evaluate,click,waitFor})
+    await checkListNavigation({evaluate,resize,click,fill,textClick,waitText,waitFor,day})
     const addPending=writer.prepare("INSERT INTO messages(id,channel,source_scope,source_id,received_at,body,state) VALUES(?,'weixin','demo',?,?,?,'review')")
     addPending.run('next-ui','next-ui',Date.now()-1000,'弹窗验证下一条')
     addPending.run('save-ui','save-ui',Date.now(),'弹窗验证第一条')

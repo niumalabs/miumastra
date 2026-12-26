@@ -48,6 +48,7 @@ export async function checkRouteControls(evaluate,route){
     case 'meetings':
       return checkControls(evaluate,'.hearing-search','input,.picker-trigger,button[type=submit]',3)
     case 'today':case 'tasks':case 'inbox':case 'upcoming':
-      return checkControls(evaluate,'.legacy-task-filters','input,.picker-trigger',3)
+      await checkControls(evaluate,'.legacy-task-filters','input,.picker-trigger',3)
+      return checkControls(evaluate,'.legacy-task-toolbar','.task-list-title .ui-button,input[type=search],.picker-trigger',3)
   }
 }

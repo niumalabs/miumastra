@@ -7,10 +7,11 @@ import TaskBatch from '../components/TaskBatch.vue'
 import { matchesTaskSearch, normalizeSearch } from '../composables/task-search'
 import WorkspaceTodayRail from '../components/WorkspaceTodayRail.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import CardLandscape from '../components/CardLandscape.vue'
 import PageHeading from '../workbench/core/PageHeading.vue'
-import { taskTabFor } from '../workspace-navigation'
+import { taskTabFor, taskViewFor } from '../workspace-navigation'
 import { computed, onMounted, nextTick, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { api } from '../api/client'
 import type { Task, TaskInput } from '../api/types'
 import { usePreferences } from '../stores/preferences'
@@ -54,8 +55,8 @@ const initialSchedule=ref<Partial<TaskInput>>({})
 const taskDialog=ref<HTMLDialogElement>()
 const route = useRoute()
 const router = useRouter()
-const tab=computed(()=>taskTabFor(route))
-const filterMode=computed(()=>tab.value==='filters')
+const taskView=computed(()=>taskViewFor(route))
+const filterMode=computed(()=>taskView.value==='filters')
 const filterValue=computed({get:()=>typeof route.query.filter==='string'?route.query.filter:'',set:(value:string)=>{void router.replace({query:{...route.query,filter:value||undefined}})}})
 const attachmentIds=computed(()=>new Set((store.data?.taskAttachments??[]).map(a=>a.taskId)))
 const filterRule=computed(()=>filterMode.value?resolveFilter(store.data?.savedFilters??[],filterValue.value):undefined)
@@ -67,7 +68,7 @@ function onSelectedDay(t:Task) {
 const quickTitle=ref('')
 const collapsed=ref<Record<string,boolean>>({})
 const limits=ref<Record<string,number>>({})
-const completeOnly=computed(()=>tab.value==='done')
+const completeOnly=computed(()=>taskView.value==='done')
 const sort=computed({get:()=>preferences.settings.taskSort,set:preferences.setTaskSort})
 const completedMode=ref<'project'|'list'>('project')
 const completedPeriod=ref('all')
@@ -176,7 +177,7 @@ watch(selectable,rows=>{
   const ids=new Set(rows.map(t=>t.id))
   selected.value=selected.value.filter(id=>ids.has(id))
 })
-watch([()=>route.path,sourceId,listId,projectId,completeOnly,filterMode],()=>{stopBatch();collapsed.value={};limits.value={}})
+watch([()=>route.path,sourceId,listId,projectId,scheduledDay,completeOnly,filterMode],()=>{stopBatch();collapsed.value={};limits.value={}})
 watch([sourceId,()=>route.query.focus,()=>sourceId.value?groups.value.some(group=>group.tasks.some(task=>String(task.number)===route.query.focus)):false],async ([id,focus,ready])=>{
   if(!id||!ready||typeof focus!=='string')return
   for(const group of groups.value){
@@ -193,12 +194,16 @@ watch(() => route.query, query => {
   search.value = typeof query.q === 'string' ? query.q : ''
   status.value = typeof query.status === 'string' ? query.status : 'all'
 })
-function filters() {
-  void router.replace({ query: { ...route.query, q: search.value || undefined, status: completeOnly.value ? 'done' : status.value === 'all' ? undefined : status.value==='done' ? 'completed-inline' : status.value } })
+function taskQuery():LocationQueryRaw {
+  const selected=completeOnly.value?'done':status.value==='all'?undefined:status.value==='done'?'completed-inline':status.value
+  return {...route.query,q:search.value||undefined,status:selected}
 }
+function filters() { void router.replace({query:taskQuery()}) }
 function clearScope() {
-  if(status.value==='risk')status.value='all'
-  void router.replace({ query: { ...route.query, project:undefined, list:undefined, q: search.value || undefined, status: completeOnly.value ? 'done' : status.value === 'all' ? undefined : status.value==='done' ? 'completed-inline' : status.value } })
+  const query=taskQuery()
+  if(query.status==='risk')query.status=undefined
+  if(detailScope.value==='date'){delete query.scheduled;delete query.day}
+  void router.push({query:{...query,project:undefined,list:undefined}})
 }
 async function quickCreate() {
   const title=quickTitle.value.trim()
@@ -302,10 +307,16 @@ async function reopen(task: Task) {
   await store.write(() => api.transition(task, 'reopen'), '任务已重新打开。')
 }
 const taskEditor = ref<InstanceType<typeof TaskEditor>>()
-// A scoped title already names the active list/project. Keep the clear action
-// beside the count and reserve a separate banner for combined filters.
+// Only omit a row's attribution when the heading already identifies it.
 const scopeName=computed(()=>lookup('lists',listId.value)||lookup('projects',projectId.value))
-const namedScope=computed(()=>tab.value==='tasks'&&!scheduledLabel.value&&!!scopeName.value&&!(listId.value&&projectId.value))
+const detailScope=computed(()=>{
+  if(taskView.value!=='tasks'||sourceId.value)return ''
+  if(scheduledDay.value)return listId.value||projectId.value?'':'date'
+  if(!scopeName.value||listId.value&&projectId.value)return ''
+  return listId.value?'list':'project'
+})
+const searchLabel=computed(()=>detailScope.value==='list'?'搜索本清单':detailScope.value==='project'?'搜索本项目':'搜索任务')
+const canViewDeleted=computed(()=>route.name==='tasks'&&!!taskTabFor(route)&&!batching.value&&store.data?.hasDeletedTasks)
 const heading=computed(()=>{
   if(props.scope==='today')return {title:'今日任务',glyph:'sun',tone:'planning',date:formattedToday.value}
   if(props.scope==='upcoming')return {title:'最近 7 天',glyph:'calendar',summary:day.value+' 至 '+through.value+' · 北京时间'}
@@ -335,7 +346,8 @@ onMounted(()=>{
 
 <template>
   <section class="page legacy-task-page">
-    <div class="task-intro" :class="{'day-cover':props.scope==='today','has-summary':props.scope!=='quadrants','long-scope':namedScope&&heading.title.length>10}">
+    <div class="task-intro" :class="{'day-cover':props.scope==='today','has-summary':props.scope!=='quadrants','long-scope':detailScope&&heading.title.length>10,'list-intro':detailScope==='list'}">
+      <CardLandscape v-if="detailScope==='list'" class="list-landscape" :seed="listId"/>
       <svg v-if="props.scope==='today'" class="sunrise" aria-hidden="true" viewBox="0 0 510 160" preserveAspectRatio="xMaxYMid slice">
         <defs>
           <linearGradient id="morning168" x2=".24" y2="1">
@@ -375,22 +387,19 @@ onMounted(()=>{
             <UiSelect label="完成时间范围" compact disable-search v-model="completedPeriod" :options="completedPeriods" :disabled="store.editing || store.busy"/>
           </div>
           <div v-else class="task-list-title">
-            <h2>
-              <UiButton v-if="namedScope" class="scope-reset" title="清除归属筛选" aria-label="清除归属筛选"
-                :disabled="store.editing||store.busy" @click="clearScope">
-                {{ listId?'清单任务':'项目任务' }} <WorkspaceIcon name="close"/>
-              </UiButton>
-              <template v-else>任务清单</template>
-              <small>{{ visible.length }} 项</small>
-            </h2>
-            <UiButton v-if="route.name==='tasks' && !sourceId && !batching && store.data?.hasDeletedTasks" class="show-deleted" :disabled="store.busy||store.editing" :aria-expanded="showDeleted" @click="showDeleted=!showDeleted">{{showDeleted?'收起已删除':'已删除'}}</UiButton>
+            <UiButton v-if="detailScope" class="scope-reset" title="在全部任务中查看" :disabled="store.editing||store.busy" @click="clearScope">
+              <WorkspaceIcon name="left"/>全部任务
+            </UiButton>
+            <h2 v-else>任务清单<small>{{ visible.length }} 项</small></h2>
+            <UiButton v-if="canViewDeleted" class="show-deleted" :disabled="store.busy||store.editing" :aria-expanded="showDeleted" @click="showDeleted=!showDeleted">{{showDeleted?'收起已删除':'已删除'}}</UiButton>
             <UiButton v-if="pending||batching" :aria-pressed="batching" :disabled="store.busy||store.editing" @click="batching?stopBatch():batching=true">
               <WorkspaceIcon name="checkcircle"/>{{ batching?'退出批量':'批量处理' }}
             </UiButton>
+            <small v-if="detailScope && (searchTerm || status!=='all')" role="status">匹配 {{ visible.length }} 项</small>
           </div>
           <div class="legacy-task-filters" :class="{'archive-search':completeOnly}">
             <WorkspaceIcon v-if="completeOnly" name="search"/>
-            <input v-model="search" type="search" aria-label="搜索任务" placeholder="搜索任务" :disabled="store.editing || store.busy" @change="filters">
+            <input v-model="search" type="search" :aria-label="searchLabel" :placeholder="searchLabel" :disabled="store.editing || store.busy" @change="filters">
             <UiSelect v-if="!completeOnly" label="筛选任务" compact align-end disable-search v-model="status" :options="statusOptions" :disabled="store.editing || store.busy" @update:model-value="filters"/>
             <UiSelect v-if="!completeOnly" label="排序方式" compact align-end v-model="sort" :options="sortOptions" :disabled="store.editing || store.busy"/>
           </div>
@@ -410,8 +419,8 @@ onMounted(()=>{
           <RouterLink class="text-link" :to="{name:'meetings',query:{id:meetingId}}"><WorkspaceIcon name="mic"/>返回听记 · {{ meetingTitle || '原会议' }}</RouterLink>
           <RouterLink class="text-link" :to="{name:'tasks'}">查看全部任务</RouterLink>
         </div>
-        <p v-if="(projectId || listId) && !namedScope" class="legacy-task-scope">{{ lookup('projects', projectId) || lookup('lists', listId) || '指定归属' }}<span v-if="archivedList">（已归档）</span> <UiButton :disabled="store.editing || store.busy" @click="clearScope">清除归属筛选</UiButton></p>
-        <DeletedTasks v-if="showDeleted && !batching && store.data?.hasDeletedTasks"/>
+        <p v-if="(projectId || listId) && !detailScope" class="legacy-task-scope">{{ lookup('projects', projectId) || lookup('lists', listId) || '指定归属' }}<span v-if="archivedList">（已归档）</span> <UiButton :disabled="store.editing || store.busy" @click="clearScope">清除归属筛选</UiButton></p>
+        <DeletedTasks v-if="showDeleted && canViewDeleted"/>
         <TaskBatch v-if="batching" v-model="selected" :available="selectable" @close="stopBatch"/>
         <form v-if="!batching && !sourceId && !filterMode && !completeOnly && props.scope!=='quadrants' && !archivedList" class="legacy-quick-task" @submit.prevent="quickCreate">
           <span aria-hidden="true">＋</span><input v-model="quickTitle" aria-label="快速新建任务" placeholder="快速新建任务，回车保存" maxlength="120" required :disabled="store.editing || store.busy"><UiButton type="submit" variant="primary" :disabled="store.editing || store.busy || !quickTitle.trim()">添加</UiButton>
@@ -419,7 +428,7 @@ onMounted(()=>{
         </form>
         <div class="task-results">
           <EmptyState v-if="!(completeOnly ? groups.length : visible.length) && props.scope!=='quadrants'" :title="filterMode || search || status !== 'all' && !completeOnly ? '没有匹配的任务' : completeOnly ? '暂无完成的任务' : props.scope === 'today' ? '今天还没有安排' : '这里还没有任务'" :icon="completeOnly?'review':'panels'">
-            <UiButton v-if="!sourceId && !completeOnly && !filterMode && !search && status==='all'" :disabled="store.busy || store.editing" @click="edit('create')">＋ 新建任务</UiButton>
+            <UiButton v-if="!sourceId && !completeOnly && !filterMode && !archivedList && !search && status==='all'" :disabled="store.busy || store.editing" @click="edit('create')">＋ 新建任务</UiButton>
           </EmptyState>
           <div :class="{ 'quadrant-grid': props.scope === 'quadrants' }">
             <section v-for="group in groups" :key="group.key" class="legacy-task-group" :class="props.scope==='quadrants' ? 'quadrant-card' : undefined" :data-quadrant="props.scope==='quadrants' ? group.key : undefined">
@@ -439,8 +448,8 @@ onMounted(()=>{
                         <StatusBadge :status="task.status" />
                         <span v-if="paused(task,minute)" class="wake">稍后 · {{ task.snoozeUntil?.slice(5).replace('T',' ') }}</span>
                         <span v-if="!meetingId&&origins.has(task.id)" class="meeting-origin"><WorkspaceIcon name="mic"/>{{ origins.get(task.id)?.hearingRecordTitle }}</span>
-                        <span>{{ lookup('lists',task.listId) || (task.listId?'已归档清单':'收集箱') }}</span>
-                        <span v-if="task.projectId">{{ lookup('projects',task.projectId) || '已归档项目' }}</span>
+                        <span v-if="detailScope!=='list'">{{ lookup('lists',task.listId) || (task.listId?'已归档清单':'收集箱') }}</span>
+                        <span v-if="task.projectId && detailScope!=='project'">{{ lookup('projects',task.projectId) || '已归档项目' }}</span>
                         <span v-if="task.dueDate || task.startDate" class="legacy-task-date" :class="{ late:overdue(task) }">{{ taskSchedule(task) }}</span>
 
                         <TaskChecklist :task="task" :disabled="store.editing || store.busy" @toggle="(id,done)=>setStep(task,id,done)" />
@@ -530,10 +539,11 @@ onMounted(()=>{
 .task-list-title,.select-task{display:flex;align-items:center}
 .task-list-title{gap:10px;flex-wrap:wrap;min-height:36px}
 .task-action-menu .delete-task{color:var(--red)}
-.task-list-title .ui-button{font-size:12px;padding:4px 9px;gap:6px;min-height:30px}
+.task-list-title .ui-button{font-size:12px;padding:4px 9px;gap:6px;min-height:var(--control-height)}
 .task-list-title svg{width:14px;height:14px}
-.task-list-title .scope-reset{background:var(--active);color:var(--focus);border-color:transparent}
-.task-list-title .scope-reset:hover{border-color:var(--focus)}
+.task-list-title .scope-reset{background:transparent;color:var(--muted);border-color:transparent;padding-inline:4px 8px;gap:3px}
+.task-list-title .scope-reset:hover,.task-list-title .scope-reset:focus-visible{background:var(--active);color:var(--focus)}
+.task-list-title>small{margin-left:0;font-variant-numeric:tabular-nums}
 .wake{color:var(--blue)}
 .select-task{justify-content:center;height:46px;cursor:pointer}
 @media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)){
@@ -643,8 +653,23 @@ button.legacy-group-heading:hover{color:var(--text)}
 .task-intro.has-summary :deep(.workbench-page-heading){margin:0;--page-title-size:26px;--page-title-mark:38px}
 .task-intro :deep(.page-heading-identity){align-items:center}
 .task-intro.long-scope :deep(.workbench-page-heading){--page-title-size:clamp(17px,2.35cqi,22px)}
-.task-intro.long-scope :deep(h1){text-wrap:balance;overflow-wrap:anywhere;line-height:1.35}
+.task-intro.long-scope :deep(h1){font-size:var(--page-title-size);text-wrap:balance;overflow-wrap:anywhere;line-height:1.35}
+.task-intro.long-scope :deep(.page-heading-identity){align-items:flex-start}
 .task-intro :deep(.page-heading-copy p){margin-top:3px;line-height:1.5}
+.task-intro.list-intro{
+  --viz:var(--list-tint,var(--accent));
+  background:linear-gradient(110deg,color-mix(in srgb,var(--viz) 10%,var(--panel)),var(--surface-subtle) 68%)
+}
+.task-intro.list-intro:not(:has(.legacy-task-metrics)){min-height:0}
+.list-intro .list-landscape{display:none}
+@container tasks (min-width:811px){
+  .task-intro.list-intro:not(.long-scope){grid-template-columns:minmax(0,max-content) minmax(0,1fr) auto}
+  .list-intro:not(.long-scope) .legacy-task-metrics{grid-column:3}
+  .list-intro:not(.long-scope) .list-landscape{
+    display:block;grid-column:2/3;inset:auto auto 0 50%;transform:translateX(-50%);width:min(100%,198px);max-height:100%;
+    color:var(--viz);opacity:.72;--sky-fade:linear-gradient(to left,transparent,#000 30%)
+  }
+}
 .task-intro.day-cover{overflow:hidden;background:linear-gradient(105deg,#25223d,#37304c 50%,#211f34);border-color:#423c5b}
 .sunrise{
   position:absolute;inset:0 auto 0 39%;transform:translateX(-50%);z-index:-1;pointer-events:none;

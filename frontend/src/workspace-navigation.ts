@@ -1,4 +1,5 @@
 import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router'
+import { validDay } from './composables/dates.ts'
 
 export type WorkspaceSection = 'tasks'|'projects'|'knowledge'
 type NavEntry = { id:string; formalId:string;formalLabel?:string;label:string;icon:string;to:RouteLocationRaw }
@@ -33,17 +34,28 @@ export const workspaceNav:Record<WorkspaceSection,{label:string;links:NavEntry[]
 
 type Destination = Pick<RouteLocationNormalized, 'name' | 'query'>
 
-// Vue Router's active-link test ignores the query. Three views share /tasks.
-export function taskTabFor({name,query}: Destination) {
+// Keep the selected content independent of the surrounding navigation.
+export function taskViewFor({name,query}: Destination) {
   if(name==='tasks') return query.filters==='1'?'filters':query.status==='done'?'done':'tasks'
   if(name==='today'||name==='upcoming'||name==='inbox') return name
   return ''
 }
 
+// Individual lists, projects, linked records and calendar days share /tasks
+// but do not belong to the global tab strip, even with a status filter.
+export function taskTabFor(route:Destination) {
+  const {name,query}=route
+  if(name==='tasks'){
+    if([query.list,query.project,query.meeting,query.message].some(id=>typeof id==='string'&&id.length))return ''
+    if(query.scheduled==='1'&&validDay(query.day))return ''
+  }
+  return taskViewFor(route)
+}
+
 // Search, sorting and date controls update the current page in place.
 export function workspacePageKey(route:Destination) {
   const {name,query}=route
-  if(name==='tasks') return JSON.stringify([taskTabFor(route),query.list,query.project,query.meeting,query.message,query.scheduled])
+  if(name==='tasks') return JSON.stringify([taskViewFor(route),query.list,query.project,query.meeting,query.message,query.scheduled,query.scheduled==='1'?query.day:null])
   if(name==='projects') return JSON.stringify([name,query.project])
   return String(name)
 }

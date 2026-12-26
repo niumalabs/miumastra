@@ -13,6 +13,7 @@ import { createWorkspaceRefreshQueue,subscribeWorkspaceEvents } from './api/work
 import { usePreferences } from './stores/preferences'
 import { useCloudPreferences } from './composables/cloud-preferences'
 import { taskTabFor, workspaceNav } from './workspace-navigation'
+import { listColors as palette } from './workbench/catalog/list-colors'
 import { beijing } from './composables/task-focus'
 import { scopeTask,taskIsOpen } from './composables/task-views'
 import { today,validDay } from './composables/dates'
@@ -40,24 +41,31 @@ const activeName=computed(()=>String(activeRoute.value?.name??'today'))
 const query=computed(()=>activeRoute.value?.query??{})
 const isTasks=computed(()=>activeName.value==='tasks')
 const listId=computed(()=>isTasks.value&&typeof query.value.list==='string'?query.value.list:'')
+const lists=computed(()=>(store.data?.lists??[]).filter(list=>list.deletedAt==null&&list.archivedAt==null)
+  .map((list,index)=>({...list,color:list.color||palette[index%palette.length]})))
+const currentList=computed(()=>listId.value?(lists.value.find(list=>list.id===listId.value)??store.data?.lists.find(list=>list.id===listId.value)):undefined)
 const taskTab=computed(()=>activeRoute.value?taskTabFor(activeRoute.value):'')
-const selectedTab=computed(()=>{
-  // A named list, linked record or calendar day is narrower than all tasks.
-  if(taskTab.value==='tasks'&&(listId.value||query.value.project||query.value.meeting||query.value.message||query.value.scheduled==='1'))return ''
-  return taskTab.value
+const navId=computed(()=>{
+  if(listId.value)return currentList.value?.archivedAt?'lists':'list:'+listId.value
+  return taskTab.value||activeName.value
 })
-const navId=computed(()=>listId.value?'list:'+listId.value:taskTab.value||activeName.value)
 const navSections=Object.keys(workspaceNav) as (keyof typeof workspaceNav)[]
 const sideId=computed(()=>taskTab.value&&!listId.value?'tasks':navId.value)
 const sideLinks=['tasks','quadrants','messages','meetings'].map(id=>workspaceNav.tasks.links.find(link=>link.id===id)!)
 const sectionId=computed(()=>navId.value.startsWith('list:')||navId.value==='lists'?'tasks':navSections.find(section=>workspaceNav[section].links.some(link=>link.id===navId.value)))
-const currentTitle=computed(()=>listId.value?store.data?.lists.find(list=>list.id===listId.value)?.name??'我的清单':
-  navId.value==='inbox'?'待分类':
-  query.value.scheduled==='1'&&validDay(query.value.day)?query.value.day:
-  navSections.flatMap(section=>workspaceNav[section].links).find(link=>link.id===navId.value)?.label??
-  ({home:'工作总览',operations:'提醒中心',lists:'清单管理'} as Record<string,string>)[navId.value]??'工作台')
-const lists=computed(()=>(store.data?.lists??[]).filter(list=>list.deletedAt==null&&list.archivedAt==null))
-import { listColors as palette } from './workbench/catalog/list-colors'
+const currentTitle=computed(()=>{
+  if(isTasks.value&&!taskTab.value){
+    const {scheduled,day,project,meeting,message}=query.value
+    if(scheduled==='1'&&validDay(day))return day
+    if(listId.value)return currentList.value?.name??'我的清单'
+    if(project)return store.data?.projects.find(item=>item.id===project)?.name??'项目任务'
+    if(meeting)return '听记关联任务'
+    if(message)return '消息关联任务'
+  }
+  if(navId.value==='inbox')return '待分类'
+  return navSections.flatMap(section=>workspaceNav[section].links).find(link=>link.id===navId.value)?.label??
+    ({home:'工作总览',operations:'提醒中心',lists:'清单管理'} as Record<string,string>)[navId.value]??'工作台'
+})
 const tasks=computed(()=>(store.data?.tasks??[]).filter(task=>task.deletedAt===null))
 const minute=computed(()=>store.minute)
 watch(minute,(now,previous)=>{
@@ -219,7 +227,7 @@ async function connect(){if(await store.login(key.value))key.value=''}
             <details class="classic-module" :open="!preferences.settings.listsCollapsed" :data-current="listId||navId==='lists'?'':undefined">
               <summary @click.prevent="preferences.toggleLists()"><span>我的清单</span><WorkspaceIcon name="right"/></summary>
               <RouterLink :to="{name:'lists'}" custom v-slot="{href,navigate}"><a class="classic-nav-link" :href="href" :aria-current="navId==='lists'?'page':undefined" @click="navigate"><WorkspaceIcon name="layers"/><span>清单管理</span></a></RouterLink>
-              <RouterLink v-for="(list,index) in lists" :key="list.id" :to="{name:'tasks',query:{list:list.id}}" custom v-slot="{href,navigate}"><a class="classic-nav-link" :href="href" :title="list.name" :aria-current="listId===list.id?'page':undefined" @click="navigate"><i class="classic-dot" aria-hidden="true" :style="{color:list.color||palette[index%palette.length]}"/><span>{{ list.name }}</span><small v-if="preferences.settings.showCounts">{{ navCounts.byList.get(list.id)??0 }}</small></a></RouterLink>
+              <RouterLink v-for="list in lists" :key="list.id" :to="{name:'tasks',query:{list:list.id}}" custom v-slot="{href,navigate}"><a class="classic-nav-link" :href="href" :title="list.name" :aria-current="listId===list.id?'page':undefined" @click="navigate"><i class="classic-dot" aria-hidden="true" :style="{color:list.color}"/><span>{{ list.name }}</span><small v-if="preferences.settings.showCounts">{{ navCounts.byList.get(list.id)??0 }}</small></a></RouterLink>
             </details>
             <RouterLink :to="{name:'lists',query:{create:'1'}}" custom v-slot="{href,navigate}">
               <a class="classic-icon classic-list-new" :href="href" aria-label="新建清单" title="新建清单" @click="navigate"><WorkspaceIcon name="plus"/></a>
@@ -245,8 +253,8 @@ async function connect(){if(await store.login(key.value))key.value=''}
         <span role="status" aria-live="polite">{{ store.notice }}</span>
         <button type="button" class="classic-icon" aria-label="关闭提示" @click="noticeVisible=false"><WorkspaceIcon name="close"/></button>
       </div>
-      <div class="classic-canvas" :class="{'has-task-tabs':taskTab}">
-        <TaskViewTabs v-if="taskTab" :selected="selectedTab"/>
+      <div class="classic-canvas" :class="{'has-task-tabs':taskTab}" :style="{'--list-tint':currentList?.color}">
+        <TaskViewTabs v-if="taskTab" :selected="taskTab"/>
         <WorkspacePage v-if="activeRoute" :route="activeRoute" :key="activeName"/>
       </div>
     </main>
