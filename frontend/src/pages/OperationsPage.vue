@@ -38,10 +38,11 @@ async function mark(id:string){await store.write(()=>api.markReminder(id),'提�
 const history=computed(()=>result.value?.legacyWechat)
 const hasHistory=computed(()=>Boolean(Object.keys(history.value?.commands??{}).length||Object.keys(history.value?.outbound??{}).length))
 const legacyLabels:Record<string,string>={applied:'已核对',rejected:'未执行',pending:'待核对',orphan:'缺关联',superseded:'已有后续状态',conflict:'状态冲突',unsupported:'格式不支持',accepted:'微信已受理',unknown:'送达未确认',failed:'未发送成功'}
+// Keep the common plan and reminders in place while the selected log changes.
+const logPage=computed(()=>result.value?.kind===kind.value?result.value:null)
 let seq=0
 async function load(){
   const ticket=++seq
-  if(result.value?.kind!==kind.value)result.value=null
   loading.value=true;error.value=''
   try{const next=await api.operations(kind.value,queryString(route.query.page,'1'));if(ticket===seq){result.value=next;error.value=''}}
   catch(cause){if(ticket===seq)error.value=cause instanceof Error?cause.message:'运行记录读取失败'}
@@ -104,19 +105,24 @@ onBeforeUnmount(()=>{seq++})
       <div v-if="Object.keys(history?.commands??{}).length" class="operation-summary"><strong>任务指令</strong><span v-for="(count,state) in history?.commands" :key="state">{{ legacyLabels[state]??state }} <b>{{ count }}</b></span></div>
       <div v-if="Object.keys(history?.outbound??{}).length" class="operation-summary"><strong>发送凭证</strong><span v-for="(count,state) in history?.outbound" :key="state">{{ legacyLabels[state]??state }} <b>{{ count }}</b></span></div>
     </section>
-    <section class="content-panel">
-      <div class="message-tabs"><button type="button" :class="{active:kind==='notifications'}" @click="router.replace({query:{kind:'notifications'}})">通知回执</button><button type="button" :class="{active:kind==='jobs'}" @click="router.replace({query:{kind:'jobs'}})">自动化作业</button></div>
-      <div class="operation-summary"><span v-for="(count,state) in result?.counts??{}" :key="state">{{ labels[state]??state }} <b>{{ count }}</b></span></div>
+    <section class="content-panel operation-history" :aria-busy="loading">
+      <div class="message-tabs" role="group" aria-label="记录类型">
+        <button type="button" :aria-pressed="kind==='notifications'" :class="{active:kind==='notifications'}" @click="router.replace({query:{kind:'notifications'}})">通知回执</button>
+        <button type="button" :aria-pressed="kind==='jobs'" :class="{active:kind==='jobs'}" @click="router.replace({query:{kind:'jobs'}})">自动化作业</button>
+      </div>
+      <div class="operation-summary"><span v-for="(count,state) in logPage?.counts??{}" :key="state">{{ labels[state]??state }} <b>{{ count }}</b></span></div>
       <p v-if="error" role="alert" class="workspace-notice is-error">{{ error }}</p>
-      <p v-else-if="loading&&!result" class="muted" role="status">正在读取运行记录…</p>
-      <EmptyState v-else-if="result&&!result.items.length" :title="kind==='jobs'?'暂无自动化作业':'暂无通知回执'" :detail="result.schedulerMode==='local'?'计划运行后将在此展示执行结果。':'独立测试环境不发送真实通知。'" />
-      <div class="operation-list"><article v-for="row in result?.items??[]" :key="row.id" class="source-task-row"><div><strong>{{ operationLabel(row) }}</strong><div class="task-meta"><span>{{ operationState(row) }}</span><span>尝试 {{ row.attempt }} 次</span><span v-if="row.attemptedAt||row.runAfter">{{ formatDateTime(row.attemptedAt??row.runAfter) }}</span></div></div><span v-if="row.failureCode" class="muted">{{ operationReasons[row.failureCode]??'请核对配置和运行状态' }}</span></article></div>
-      <PaginationBar v-if="result" :page="result.page" :pages="result.pages" :total="result.total" @change="router.replace({query:{kind,page:String($event)}})" />
+      <p v-else-if="loading&&!logPage" class="muted" role="status">正在读取运行记录…</p>
+      <EmptyState v-else-if="logPage&&!logPage.items.length" :title="kind==='jobs'?'暂无自动化作业':'暂无通知回执'" :detail="logPage.schedulerMode==='local'?'计划运行后将在此展示执行结果。':'独立测试环境不发送真实通知。'" />
+      <div class="operation-list"><article v-for="row in logPage?.items??[]" :key="row.id" class="source-task-row"><div><strong>{{ operationLabel(row) }}</strong><div class="task-meta"><span>{{ operationState(row) }}</span><span>尝试 {{ row.attempt }} 次</span><span v-if="row.attemptedAt||row.runAfter">{{ formatDateTime(row.attemptedAt??row.runAfter) }}</span></div></div><span v-if="row.failureCode" class="muted">{{ operationReasons[row.failureCode]??'请核对配置和运行状态' }}</span></article></div>
+      <PaginationBar v-if="logPage" :page="logPage.page" :pages="logPage.pages" :total="logPage.total" @change="router.replace({query:{kind,page:String($event)}})" />
     </section>
   </section>
 </template>
 
 <style scoped>
+.operation-history{min-height:220px}
+.message-tabs button:not(.active):hover{background:var(--surface-raised);border-radius:6px 6px 0 0}
 .operation-plan{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}
 .plan{--tone:var(--amber);background:linear-gradient(120deg,color-mix(in srgb,var(--tone) 7%,var(--surface)),var(--surface) 75%);padding:16px 18px;border-radius:12px;border:1px solid var(--line)}
 .reports{--tone:var(--aqua)}

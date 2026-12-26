@@ -9,9 +9,17 @@ import OperationsPage from './pages/OperationsPage.vue'
 import ReviewsPage from './pages/ReviewsPage.vue'
 import SettingsPage from './pages/SettingsPage.vue'
 import { useWorkspace } from './stores/workspace'
+import { workspacePageKey } from './workspace-navigation'
 
 export const router = createRouter({
   history: createWebHashHistory(),
+  scrollBehavior(to, from, saved) {
+    // Settings is a dialog. Linked tasks position their own highlighted row.
+    if(to.name==='settings'||from.name==='settings'||to.query.focus||to.hash) return false
+    if(saved) return saved
+    if(workspacePageKey(to)!==workspacePageKey(from)) return {top:0,left:0}
+    return false
+  },
   routes: [
     { path: '/', redirect: '/home' },
     { path: '/home', name: 'home', component: () => import('./pages/HomePage.vue') },

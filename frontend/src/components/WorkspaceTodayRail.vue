@@ -2,7 +2,7 @@
 import {computed, onMounted, onUnmounted, ref} from 'vue'
 import {RouterLink} from 'vue-router'
 import {useWorkspace} from '../stores/workspace'
-import {today,monthDays,shiftMonth,monthLabel} from '../composables/dates'
+import {today,monthDays,shiftMonth,monthLabel,shortDay} from '../composables/dates'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import { scopeTask, taskIsOpen, taskViewFields } from '../composables/task-views'
 import { taskOnCalendarDay } from '../composables/task-scope'
@@ -18,8 +18,8 @@ const openTasks=computed(()=>{
  return (workspace.data?.tasks??[]).filter(t=>taskIsOpen(t)&&scopeTask(t,'all',day.value,day.value,lists.get(t.listId??'')))
 })
 const marks=computed(()=>{
- const scheduled=openTasks.value.filter(t=>t.startDate||t.dueDate)
- return new Set(monthDays(month.value).filter(date=>scheduled.some(task=>taskOnCalendarDay(taskViewFields(task),date))))
+ const scheduled=openTasks.value.filter(t=>t.startDate||t.dueDate).map(taskViewFields)
+ return new Set(monthDays(month.value).filter(date=>scheduled.some(task=>taskOnCalendarDay(task,date))))
 })
 const milestones=computed(()=>openTasks.value.filter(t=>t.milestone&&t.dueDate).sort((a,b)=>a.dueDate!.localeCompare(b.dueDate!)||(a.dueTime??'').localeCompare(b.dueTime??'')||a.number-b.number))
 </script>
@@ -37,7 +37,7 @@ const milestones=computed(()=>openTasks.value.filter(t=>t.milestone&&t.dueDate).
     <section class="classic-panel">
       <header class="classic-panel-title"><h2><WorkspaceIcon name="flag"/>近期交付节点</h2></header>
       <p v-if="!milestones.length" class="muted">为带截止日期的任务标记交付节点后即可在这里查看。</p>
-      <RouterLink v-for="task in milestones.slice(0,4)" :key="task.id" class="classic-milestone" :to="{name:'tasks',query:{q:'#'+task.number,edit:'1'}}"><i aria-hidden="true"/><span><strong>{{ task.title }}</strong><small>{{ workspace.data?.lists.find(x=>x.id===task.listId)?.name??'收集箱' }}</small></span><time :datetime="task.dueDate!">{{ task.dueDate!.slice(5).replace('-','/') }}</time></RouterLink>
+      <RouterLink v-for="task in milestones.slice(0,4)" :key="task.id" class="classic-milestone" :to="{name:'tasks',query:{q:'#'+task.number,edit:'1'}}"><i aria-hidden="true"/><span><strong>{{ task.title }}</strong><small>{{ workspace.data?.lists.find(x=>x.id===task.listId)?.name??'收集箱' }}</small></span><time :datetime="task.dueDate!">{{ shortDay(task.dueDate!,day) }}</time></RouterLink>
     </section>
   </aside>
 </template>

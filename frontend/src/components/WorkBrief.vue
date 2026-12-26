@@ -5,6 +5,7 @@ import {requestWorkspaceJson as post} from '../api/transport'
 import UiButton from './UiButton.vue'
 const props=defineProps<{facts:{text:string,to:RouteLocationRaw}[]}>()
 const items=computed(()=>props.facts.slice(0,20).map(f=>f.text.slice(0,400)))
+const expanded=ref(false)
 const pending=ref(false),error=ref(''),target=ref(''),label=ref('')
 const advice=ref<{ref:string,advice:string}[]>([])
 const signature=computed(()=>JSON.stringify(items.value))
@@ -29,10 +30,10 @@ async function generate(){
 }
 </script>
 <template>
-<details class="brief">
+<details class="brief" @toggle="expanded=($event.currentTarget as HTMLDetailsElement).open">
  <summary>跟进与简报 <span>{{facts.length}} 条线索</span></summary>
  <p v-if="!facts.length">当前没有需要跟进的事项。</p>
- <template v-else>
+ <template v-else-if="expanded">
   <div v-for="a in advice" :key="a.ref" class="advice"><RouterLink :to="facts[Number(a.ref)-1].to">依据 {{a.ref}} ›</RouterLink> {{a.advice}}</div>
   <div class="facts"><RouterLink v-for="(f,i) in facts" :key="i" :to="f.to">{{i+1}} · {{f.text}}</RouterLink></div>
   <p v-if="target">将上方前 {{items.length}} 条线索发给 {{label}}，每条最多 400 字，不发送任务描述和消息原文。</p>

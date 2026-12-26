@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed,nextTick,onMounted,onUnmounted,ref,shallowRef,watch } from 'vue'
-import { RouterLink,RouterView,useRoute,useRouter,type RouteLocationNormalizedLoaded } from 'vue-router'
+import { RouterLink,useRoute,useRouter,type RouteLocationNormalizedLoaded } from 'vue-router'
 import UiButton from './components/UiButton.vue'
 import WorkspaceIcon from './components/WorkspaceIcon.vue'
-import WorkspaceTodayRail from './components/WorkspaceTodayRail.vue'
+import WorkspacePage from './components/WorkspacePage.vue'
+import TaskViewTabs from './components/TaskViewTabs.vue'
 import TaskSearchDialog from './components/TaskSearchDialog.vue'
 import SettingsPage from './pages/SettingsPage.vue'
 import {useWorkAlerts} from './composables/work-plan'
@@ -11,10 +12,10 @@ import { useWorkspace } from './stores/workspace'
 import { createWorkspaceRefreshQueue,subscribeWorkspaceEvents } from './api/workspace-live'
 import { usePreferences } from './stores/preferences'
 import { useCloudPreferences } from './composables/cloud-preferences'
-import { workspaceNav } from './workspace-navigation'
-import { beijing,inToday } from './composables/task-focus'
+import { taskTabFor, workspaceNav } from './workspace-navigation'
+import { beijing } from './composables/task-focus'
 import { scopeTask,taskIsOpen } from './composables/task-views'
-import { shiftDay,today,validDay } from './composables/dates'
+import { today,validDay } from './composables/dates'
 
 const store=useWorkspace(),preferences=usePreferences(),route=useRoute(),router=useRouter()
 useWorkAlerts()
@@ -30,6 +31,7 @@ const localLaunch=typeof document!=='undefined'&&document.body.dataset.niumaLoca
 if(localLaunch)useCloudPreferences(()=>store.authenticated)
 const version=typeof document!=='undefined'?document.body.dataset.niumaVersion??'v1.3.0-rc.6':'v1.3.0-rc.6'
 const key=ref(''), connected=ref(false), navigationOpen=ref(false),navRef=ref<HTMLElement>()
+const navigationToggle=ref<HTMLButtonElement>()
 const searchBox=ref<InstanceType<typeof TaskSearchDialog>>()
 const settingsDialog=ref<HTMLDialogElement>()
 const priorRoute=shallowRef<RouteLocationNormalizedLoaded>()
@@ -38,17 +40,22 @@ const activeName=computed(()=>String(activeRoute.value?.name??'today'))
 const query=computed(()=>activeRoute.value?.query??{})
 const isTasks=computed(()=>activeName.value==='tasks')
 const listId=computed(()=>isTasks.value&&typeof query.value.list==='string'?query.value.list:'')
-const navId=computed(()=>isTasks.value?(listId.value?'list:'+listId.value:query.value.filters==='1'?'filters':query.value.status==='done'&&!query.value.q?'done':'tasks'):activeName.value)
+const taskTab=computed(()=>activeRoute.value?taskTabFor(activeRoute.value):'')
+const selectedTab=computed(()=>{
+  // A named list, linked record or calendar day is narrower than all tasks.
+  if(taskTab.value==='tasks'&&(listId.value||query.value.project||query.value.meeting||query.value.message||query.value.scheduled==='1'))return ''
+  return taskTab.value
+})
+const navId=computed(()=>listId.value?'list:'+listId.value:taskTab.value||activeName.value)
 const navSections=Object.keys(workspaceNav) as (keyof typeof workspaceNav)[]
-const taskTabs=['today','upcoming','inbox','done','filters']
-const sideId=computed(()=>taskTabs.includes(navId.value)?'tasks':navId.value)
+const sideId=computed(()=>taskTab.value&&!listId.value?'tasks':navId.value)
 const sideLinks=['tasks','quadrants','messages','meetings'].map(id=>workspaceNav.tasks.links.find(link=>link.id===id)!)
 const sectionId=computed(()=>navId.value.startsWith('list:')||navId.value==='lists'?'tasks':navSections.find(section=>workspaceNav[section].links.some(link=>link.id===navId.value)))
 const currentTitle=computed(()=>listId.value?store.data?.lists.find(list=>list.id===listId.value)?.name??'我的清单':
+  navId.value==='inbox'?'待分类':
   query.value.scheduled==='1'&&validDay(query.value.day)?query.value.day:
   navSections.flatMap(section=>workspaceNav[section].links).find(link=>link.id===navId.value)?.label??
   ({home:'工作总览',operations:'提醒中心',lists:'清单管理'} as Record<string,string>)[navId.value]??'工作台')
-const showRail=computed(()=>activeName.value==='today'&&preferences.settings.showSidebar)
 const lists=computed(()=>(store.data?.lists??[]).filter(list=>list.deletedAt==null&&list.archivedAt==null))
 import { listColors as palette } from './workbench/catalog/list-colors'
 const tasks=computed(()=>(store.data?.tasks??[]).filter(task=>task.deletedAt===null))
@@ -58,17 +65,18 @@ watch(minute,(now,previous)=>{
     && scopeTask(t,'all',today(),today(),store.data?.lists.find(l=>l.id===t.listId)))
   if(due.length)store.tell(due.length===1?'稍后处理已到时 · '+due[0].title:due.length+' 项任务已恢复至今日')
 })
+// The sidebar only needs open counts for "我的任务" and individual lists.
 const navCounts=computed(()=>{
-  const day=minute.value.slice(0,10),through=shiftDay(day,6)
-  const listIndex=new Map((store.data?.lists??[]).map(list=>[list.id,list]))
-  const scoped=(task:typeof tasks.value[number],view:string)=>scopeTask(task,view,day,through,listIndex.get(task.listId??''))
-  return {
-    today:tasks.value.filter(task=>taskIsOpen(task)&&scoped(task,'all')&&inToday(task,scoped(task,'today'),minute.value)).length,
-    upcoming:tasks.value.filter(task=>taskIsOpen(task)&&scoped(task,'upcoming')).length,
-    inbox:tasks.value.filter(task=>scoped(task,'inbox')).length,
-    tasks:tasks.value.filter(task=>taskIsOpen(task)&&scoped(task,'all')).length,
-    done:tasks.value.filter(task=>scoped(task,'done')).length,
-  } as Record<string,number>
+  const index=new Map((store.data?.lists??[]).map(list=>[list.id,list]))
+  const byList=new Map<string,number>()
+  let total=0
+  const day=today()
+  for(const task of tasks.value){
+    if(!taskIsOpen(task))continue
+    if(task.listId)byList.set(task.listId,(byList.get(task.listId)??0)+1)
+    if(scopeTask(task,'all',day,day,index.get(task.listId??'')))total++
+  }
+  return {total,byList}
 })
 let timer: ReturnType<typeof setInterval>
 let subscription:ReturnType<typeof subscribeWorkspaceEvents>=null
@@ -115,13 +123,26 @@ function closeSettings(){
  if(store.editing||store.busy){store.tell('请先保存或取消当前设置。',true);return}
  void router.replace(priorRoute.value?.fullPath??{name:'today'})
 }
+async function toggleNavigation(open:boolean) {
+ navigationOpen.value=open
+ await nextTick()
+ const target=open?navRef.value?.querySelector<HTMLElement>('[aria-current=page]')??navRef.value:navigationToggle.value
+ target?.focus({preventScroll:true})
+}
+function closeAfterNavigation(event:MouseEvent){
+ if(navigationOpen.value && event.target instanceof Element && event.target.closest('a[href]'))navigationOpen.value=false
+}
 function openSearch(){
  if(!store.authenticated||store.busy||store.editing)return
- searchBox.value?.show()
+ navigationOpen.value=false
+ nextTick(()=>searchBox.value?.show())
 }
 function keyboard(event:KeyboardEvent){
  if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'){event.preventDefault();openSearch()}
- if(event.key==='Escape'&&navigationOpen.value)navigationOpen.value=false
+ if(event.key==='Escape'&&navigationOpen.value)void toggleNavigation(false)
+}
+function closeWideNavigation(){
+ if(navigationOpen.value&&window.matchMedia('(min-width:641px)').matches)navigationOpen.value=false
 }
 function resumeWorkspace(){
  if(document.hidden)return
@@ -145,6 +166,7 @@ onMounted(()=>{
    }else if(!connected.value||queue?.pending)refresh()
    lastTick=now
  },10000)
+ window.addEventListener('resize',closeWideNavigation)
  window.addEventListener('pageshow',resumeWorkspace)
  window.addEventListener('focus',resumeWorkspace)
  window.addEventListener('beforeunload',beforeUnload)
@@ -153,6 +175,7 @@ onMounted(()=>{
 })
 onUnmounted(()=>{
  disconnect();clearInterval(timer)
+ window.removeEventListener('resize',closeWideNavigation)
  window.removeEventListener('pageshow',resumeWorkspace)
  window.removeEventListener('focus',resumeWorkspace);window.removeEventListener('beforeunload',beforeUnload)
  window.removeEventListener('keydown',keyboard);document.removeEventListener('visibilitychange',resumeWorkspace)
@@ -179,8 +202,8 @@ async function connect(){if(await store.login(key.value))key.value=''}
     </section>
   </main>
   <div v-else class="classic-shell" :class="{'nav-open':navigationOpen}">
-    <button v-if="navigationOpen" type="button" class="classic-scrim" aria-label="关闭导航" @click="navigationOpen=false"/>
-    <aside class="classic-side" aria-label="工作台导航">
+    <button v-if="navigationOpen" type="button" class="classic-scrim" aria-label="关闭导航" @click="toggleNavigation(false)"/>
+    <aside class="classic-side" aria-label="工作台导航" @click="closeAfterNavigation">
       <div class="classic-brand"><img v-if="localLaunch" class="brand-mark" :src="'/compass-mark.svg'" alt=""><span v-else class="brand-mark"><WorkspaceIcon name="panels"/></span><strong>牛马罗盘</strong>
         <RouterLink class="classic-profile" :to="{name:'settings'}" aria-label="个人设置" title="个人设置">
           <WorkspaceIcon name="settings"/>
@@ -191,14 +214,16 @@ async function connect(){if(await store.login(key.value))key.value=''}
         <RouterLink class="classic-nav-link" data-nav="home" :to="{name:'home'}"><WorkspaceIcon name="panels"/><span>工作总览</span></RouterLink>
         <details v-for="section in navSections" :key="section" class="classic-module" :open="!preferences.settings.collapsed[section]" :data-current="sectionId===section?'':undefined">
           <summary @click.prevent="preferences.toggle(section)"><span>{{ workspaceNav[section].label }}</span><WorkspaceIcon name="right"/></summary>
-          <RouterLink v-for="link in (section==='tasks'?sideLinks:workspaceNav[section].links)" :key="link.id" :to="link.to" custom v-slot="{href,navigate}"><a class="classic-nav-link" :data-nav="link.id" :href="href" :aria-current="sideId===link.id?'page':undefined" @click="navigate"><WorkspaceIcon :name="link.icon"/><span>{{ link.id==='tasks'?'我的任务':link.label }}</span><small v-if="preferences.settings.showCounts&&link.id in navCounts">{{ navCounts[link.id] }}</small></a></RouterLink>
+          <RouterLink v-for="link in (section==='tasks'?sideLinks:workspaceNav[section].links)" :key="link.id" :to="link.to" custom v-slot="{href,navigate}"><a class="classic-nav-link" :data-nav="link.id" :href="href" :aria-current="sideId===link.id?'page':undefined" @click="navigate"><WorkspaceIcon :name="link.icon"/><span>{{ link.id==='tasks'?'我的任务':link.label }}</span><small v-if="preferences.settings.showCounts&&link.id==='tasks'">{{ navCounts.total }}</small></a></RouterLink>
           <div v-if="section==='tasks'" class="classic-list-section">
             <details class="classic-module" :open="!preferences.settings.listsCollapsed" :data-current="listId||navId==='lists'?'':undefined">
               <summary @click.prevent="preferences.toggleLists()"><span>我的清单</span><WorkspaceIcon name="right"/></summary>
               <RouterLink :to="{name:'lists'}" custom v-slot="{href,navigate}"><a class="classic-nav-link" :href="href" :aria-current="navId==='lists'?'page':undefined" @click="navigate"><WorkspaceIcon name="layers"/><span>清单管理</span></a></RouterLink>
-              <RouterLink v-for="(list,index) in lists" :key="list.id" :to="{name:'tasks',query:{list:list.id}}" custom v-slot="{href,navigate}"><a class="classic-nav-link" :href="href" :aria-current="listId===list.id?'page':undefined" @click="navigate"><i class="classic-dot" aria-hidden="true" :style="{color:list.color||palette[index%palette.length]}"/><span>{{ list.name }}</span><small v-if="preferences.settings.showCounts">{{ tasks.filter(task=>task.listId===list.id&&taskIsOpen(task)).length }}</small></a></RouterLink>
+              <RouterLink v-for="(list,index) in lists" :key="list.id" :to="{name:'tasks',query:{list:list.id}}" custom v-slot="{href,navigate}"><a class="classic-nav-link" :href="href" :title="list.name" :aria-current="listId===list.id?'page':undefined" @click="navigate"><i class="classic-dot" aria-hidden="true" :style="{color:list.color||palette[index%palette.length]}"/><span>{{ list.name }}</span><small v-if="preferences.settings.showCounts">{{ navCounts.byList.get(list.id)??0 }}</small></a></RouterLink>
             </details>
-            <RouterLink class="classic-icon classic-list-new" :to="{name:'lists',query:{create:'1'}}" aria-label="新建清单" title="新建清单"><WorkspaceIcon name="plus"/></RouterLink>
+            <RouterLink :to="{name:'lists',query:{create:'1'}}" custom v-slot="{href,navigate}">
+              <a class="classic-icon classic-list-new" :href="href" aria-label="新建清单" title="新建清单" @click="navigate"><WorkspaceIcon name="plus"/></a>
+            </RouterLink>
           </div>
         </details>
       </nav>
@@ -210,9 +235,9 @@ async function connect(){if(await store.login(key.value))key.value=''}
         </div>
       </div>
     </aside>
-    <main class="classic-main" :data-page="activeName">
+    <main class="classic-main" :data-page="activeName" :inert="navigationOpen">
       <header class="classic-topbar">
-        <div class="classic-crumb"><button class="classic-icon classic-mobile-toggle" aria-label="切换导航" aria-controls="sidebar-navigation" :aria-expanded="navigationOpen" type="button" @click="navigationOpen=!navigationOpen"><WorkspaceIcon name="menu"/></button><span class="classic-crumb-icon"><WorkspaceIcon name="panels"/></span><span class="classic-crumb-root">工作台</span><span class="classic-crumb-divider">/</span><strong>{{ currentTitle }}</strong></div>
+        <div class="classic-crumb"><button ref="navigationToggle" class="classic-icon classic-mobile-toggle" aria-label="切换导航" aria-controls="sidebar-navigation" :aria-expanded="navigationOpen" type="button" @click="toggleNavigation(!navigationOpen)"><WorkspaceIcon name="menu"/></button><span class="classic-crumb-icon"><WorkspaceIcon name="panels"/></span><span class="classic-crumb-root">工作台</span><span class="classic-crumb-divider">/</span><strong :title="currentTitle">{{ currentTitle }}</strong></div>
         <div class="classic-top-actions"><RouterLink class="classic-icon" :to="{name:'operations'}" aria-label="提醒中心" title="提醒与运行"><WorkspaceIcon name="bell"/></RouterLink></div>
       </header>
       <div v-if="store.busy" class="workspace-progress" role="status" aria-label="正在处理"></div>
@@ -220,9 +245,9 @@ async function connect(){if(await store.login(key.value))key.value=''}
         <span role="status" aria-live="polite">{{ store.notice }}</span>
         <button type="button" class="classic-icon" aria-label="关闭提示" @click="noticeVisible=false"><WorkspaceIcon name="close"/></button>
       </div>
-      <div class="classic-canvas" :class="{'has-right-rail':showRail}">
-        <div><RouterView v-if="activeRoute" :route="activeRoute" :key="activeName"/></div>
-        <WorkspaceTodayRail v-if="showRail"/>
+      <div class="classic-canvas" :class="{'has-task-tabs':taskTab}">
+        <TaskViewTabs v-if="taskTab" :selected="selectedTab"/>
+        <WorkspacePage v-if="activeRoute" :route="activeRoute" :key="activeName"/>
       </div>
     </main>
     <TaskSearchDialog ref="searchBox"/>

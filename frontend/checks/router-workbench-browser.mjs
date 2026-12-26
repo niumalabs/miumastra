@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {checkRouteExperience,checkBoardBounds,checkIntakeSelection,checkDeletedToolbar} from './route-experience.mjs'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {mkdtemp,readFile,rm,mkdir} from 'node:fs/promises'
@@ -306,6 +307,7 @@ try{
     const b=el.getBoundingClientRect()
     return b.width>0&&b.height>0&&b.left>=0&&b.right<=innerWidth+1&&b.top>=0&&b.bottom<=innerHeight+1&&el.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2))
   })()`)
+  await checkRouteExperience({evaluate,command,waitFor,resize,click,inView})
   await resize(1280,800)
   await evaluate("location.hash='#/templates';true")
   await textClick('新建模板','main button')
@@ -415,7 +417,7 @@ try{
   const state=await evaluate("(async()=>{const r=await fetch('/api/filters');return await r.json()})()")
   assert.equal(state.filters.length,0)
   await evaluate("location.hash='#/tasks';true")
-  await waitText('h1','任务清单')
+  await waitText('h1','全部任务')
   await click('.legacy-task-metric')
   await waitFor(()=>evaluate("location.hash.includes('status=open')"),'select metric')
   await click('.legacy-task-metric')
@@ -800,6 +802,7 @@ try{
   await evaluate("location.hash='#/board?project=metric-check';true")
   await waitText('.board-task-card .is-overdue','14:30')
   assert.equal(await evaluate("document.querySelectorAll('.board-task-card .is-overdue').length"),1)
+  await checkBoardBounds({resize,evaluate})
   // External writes must update an already open page through SSE, without reload.
   await openMetrics()
   const writer=db??openDatabase(join(workspaceDirectory,'workspace.sqlite'))
@@ -862,11 +865,13 @@ try{
     await click('.show-deleted')
     await waitText('.deleted-list','联动任务甲')
     await waitText('.deleted-list','联动任务乙')
+    await checkDeletedToolbar({resize,evaluate,click,waitFor})
     const addPending=writer.prepare("INSERT INTO messages(id,channel,source_scope,source_id,received_at,body,state) VALUES(?,'weixin','demo',?,?,?,'review')")
     addPending.run('next-ui','next-ui',Date.now()-1000,'弹窗验证下一条')
     addPending.run('save-ui','save-ui',Date.now(),'弹窗验证第一条')
     await evaluate("location.hash='#/messages?group=pending&id=save-ui';true")
     await waitText('.inbox-detail','弹窗验证第一条')
+    await checkIntakeSelection({evaluate,waitFor,waitText,click})
     const beforeSave=await inboxPosition()
     await textClick('转成任务')
     await waitText('dialog:modal .task-editor','确认任务')

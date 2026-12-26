@@ -5,15 +5,16 @@ import DeletedTasks from '../components/DeletedTasks.vue'
 import {useTaskDelete} from '../composables/use-task-delete'
 import TaskBatch from '../components/TaskBatch.vue'
 import { matchesTaskSearch, normalizeSearch } from '../composables/task-search'
+import WorkspaceTodayRail from '../components/WorkspaceTodayRail.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import PageHeading from '../workbench/core/PageHeading.vue'
-import {workspaceNav} from '../workspace-navigation'
+import { taskTabFor } from '../workspace-navigation'
 import { computed, onMounted, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
 import type { Task, TaskInput } from '../api/types'
 import { usePreferences } from '../stores/preferences'
-import { shiftDay, validDay } from '../composables/dates'
+import { shiftDay, shortDay, validDay } from '../composables/dates'
 import { quadrantForTask, scopeTask, taskViewFields, type TaskView } from '../composables/task-views'
 import { statusLabels, useWorkspace } from '../stores/workspace'
 import UiButton from '../components/UiButton.vue'
@@ -47,17 +48,14 @@ function stopBatch(){batching.value=false;selected.value=[]}
 async function cancelSnooze(t:Task){
   await store.write(()=>api.batchTasks([{id:t.id,expectedRevision:t.revision,patch:{snoozeUntil:null}}]),'已取消稍后处理')
 }
-const viewCopy = computed(() => props.scope === 'today' ? ['今日', day.value + ' · 北京时间，包括逾期、今日安排和今日完成。'] :
-  props.scope === 'inbox' ? ['收集箱', '尚未放入清单的任务。已归项目但未归清单的任务也在此。'] :
-  props.scope === 'upcoming' ? ['最近 7 天', day.value + ' 至 ' + shiftDay(day.value,6) + ' · 北京时间'] :
-  props.scope === 'quadrants' ? ['四象限', '高优先级为重要，今天到期或逾期为紧急。'] : ['任务清单', '统一管理任务与进展'])
 const preferences=usePreferences()
 const initialDue=ref('')
 const initialSchedule=ref<Partial<TaskInput>>({})
 const taskDialog=ref<HTMLDialogElement>()
 const route = useRoute()
 const router = useRouter()
-const filterMode=computed(()=>route.query.filters==='1'&&!props.scope)
+const tab=computed(()=>taskTabFor(route))
+const filterMode=computed(()=>tab.value==='filters')
 const filterValue=computed({get:()=>typeof route.query.filter==='string'?route.query.filter:'',set:(value:string)=>{void router.replace({query:{...route.query,filter:value||undefined}})}})
 const attachmentIds=computed(()=>new Set((store.data?.taskAttachments??[]).map(a=>a.taskId)))
 const filterRule=computed(()=>filterMode.value?resolveFilter(store.data?.savedFilters??[],filterValue.value):undefined)
@@ -69,7 +67,7 @@ function onSelectedDay(t:Task) {
 const quickTitle=ref('')
 const collapsed=ref<Record<string,boolean>>({})
 const limits=ref<Record<string,number>>({})
-const completeOnly=computed(()=>!props.scope && route.query.status==='done')
+const completeOnly=computed(()=>tab.value==='done')
 const sort=computed({get:()=>preferences.settings.taskSort,set:preferences.setTaskSort})
 const completedMode=ref<'project'|'list'>('project')
 const completedPeriod=ref('all')
@@ -102,7 +100,9 @@ const isOpen=(task: Task)=>!['done','closed'].includes(task.status)
 const overdue=(task: Task)=>overdueAt(task,minute.value)
 function taskSchedule(task:Task) {
   const {startDate,startTime,dueDate,dueTime}=task
-  const label=(date:string,time?:string|null)=>(date===day.value?'今天':date.slice(5).replace('-','/'))+(time?' '+time:'')
+  const label=(date:string,time?:string|null)=>{
+    return (date===day.value?'今天':shortDay(date,day.value))+(time?' '+time:'')
+  }
   if(startDate&&dueDate&&(startDate!==dueDate||startTime&&dueTime)) return '日程 '+label(startDate,startTime)+' 至 '+(startDate===dueDate&&dueTime?dueTime:label(dueDate,dueTime))
   if(dueDate) return '截止 '+label(dueDate,dueTime)
   return startDate?'开始 '+label(startDate,startTime):''
@@ -114,6 +114,7 @@ const listId = computed(() => typeof route.query.list === 'string' ? route.query
 const editor = ref<{ mode: 'create' } | { mode: 'edit' | 'progress' | 'complete' | 'close'; task: Task } | null>(null)
 const through = computed(() => shiftDay(day.value,6))
 const listIndex=computed(()=>new Map((store.data?.lists??[]).map(list=>[list.id,list])))
+const projectIndex=computed(()=>new Map((store.data?.projects??[]).map(project=>[project.id,project])))
 const archivedList=computed(()=>Boolean(listIndex.value.get(listId.value)?.archivedAt))
 const meetingId=computed(()=>route.name==='tasks'&&typeof route.query.meeting==='string'?route.query.meeting:'')
 const messageId=computed(()=>!meetingId.value&&route.name==='tasks'&&typeof route.query.message==='string'?route.query.message:'')
@@ -137,10 +138,16 @@ const tasks = computed(() => {
     return included
   })??[]
 })
-const lookup = (kind: 'projects' | 'lists', id: string | null) => store.data?.[kind].find(item => item.id === id)?.name
+const lookup = (kind: 'projects' | 'lists', id: string | null) => (kind==='lists'?listIndex:projectIndex).value.get(id??'')?.name
 const searchTerm=computed(()=>normalizeSearch(search.value))
-const scoped = computed(() => tasks.value.filter(task =>
-  calendarRuleMatches({...taskViewFields(task),attachments:attachmentIds.value.has(task.id)?[true]:task.attachments},filterRule.value,minute.value,lookup('lists',task.listId))&&(!scheduledDay.value||onSelectedDay(task))&&(!projectId.value || task.projectId === projectId.value) && (!listId.value || task.listId === listId.value)))
+const scoped = computed(() => {
+  const rule=filterRule.value,project=projectId.value,list=listId.value
+  if(!rule&&!scheduledDay.value&&!project&&!list)return tasks.value
+  return tasks.value.filter(task =>
+    (!project||task.projectId===project)&&(!list||task.listId===list)&&
+    (!scheduledDay.value||onSelectedDay(task))&&
+    (!rule||calendarRuleMatches({...taskViewFields(task),attachments:attachmentIds.value.has(task.id)?[true]:task.attachments},rule,minute.value,lookup('lists',task.listId))))
+})
 const pending = computed(() => scoped.value.filter(task => !['done', 'closed'].includes(task.status)).length)
 const complete = computed(() => scoped.value.filter(task => task.status === 'done').length)
 const visible = computed(() => scoped.value.filter(task => {
@@ -295,8 +302,24 @@ async function reopen(task: Task) {
   await store.write(() => api.transition(task, 'reopen'), '任务已重新打开。')
 }
 const taskEditor = ref<InstanceType<typeof TaskEditor>>()
-const tabs=['today','upcoming','tasks','inbox','done','filters'].map(id=>workspaceNav.tasks.links.find(item=>item.id===id)!)
-const tab=computed(()=>props.scope||(filterMode.value?'filters':completeOnly.value?'done':'tasks'))
+// A scoped title already names the active list/project. Keep the clear action
+// beside the count and reserve a separate banner for combined filters.
+const scopeName=computed(()=>lookup('lists',listId.value)||lookup('projects',projectId.value))
+const namedScope=computed(()=>tab.value==='tasks'&&!scheduledLabel.value&&!!scopeName.value&&!(listId.value&&projectId.value))
+const heading=computed(()=>{
+  if(props.scope==='today')return {title:'今日任务',glyph:'sun',tone:'planning',date:formattedToday.value}
+  if(props.scope==='upcoming')return {title:'最近 7 天',glyph:'calendar',summary:day.value+' 至 '+through.value+' · 北京时间'}
+  if(props.scope==='inbox')return {title:'待分类',glyph:'inbox',summary:'收集箱中尚未分配清单的任务'}
+  if(props.scope==='quadrants')return {title:'四象限',glyph:'grid',summary:'高优先级为重要，今天到期或逾期为紧急。'}
+  if(completeOnly.value)return {title:'已完成',glyph:'checkcircle',tone:'success',summary:'按完成日期归档 · 共 '+complete.value+' 项'}
+  if(filterMode.value)return {title:'筛选器',glyph:'filter',summary:'保存的筛选条件可在日历中复用'}
+  const closed=scoped.value.length-pending.value-complete.value
+  return {
+    title:scheduledLabel.value||scopeName.value||(messageId.value?'消息关联任务':meetingId.value?'听记关联任务':'全部任务'),
+    glyph:scheduledLabel.value?'calendar':projectId.value?'folder':'layers',
+    summary:(archivedList.value?'已归档 · ':'')+'共 '+scoped.value.length+' 项任务'+(closed>0?' · 含已关闭 '+closed+' 项':''),
+  }
+})
 onMounted(()=>{
  const target=history.state?.homeTask
  if(!target)return
@@ -312,10 +335,7 @@ onMounted(()=>{
 
 <template>
   <section class="page legacy-task-page">
-    <nav v-if="props.scope!=='quadrants'" class="task-tabs" aria-label="任务视图">
-      <RouterLink v-for="item in tabs" :key="item.id" :to="item.to" :class="{chosen:item.id===tab}">{{item.id==='inbox'?'待分类':item.label}}</RouterLink>
-    </nav>
-    <div class="task-intro"  :class="{'day-cover':props.scope==='today'}">
+    <div class="task-intro" :class="{'day-cover':props.scope==='today','has-summary':props.scope!=='quadrants','long-scope':namedScope&&heading.title.length>10}">
       <svg v-if="props.scope==='today'" class="sunrise" aria-hidden="true" viewBox="0 0 510 160" preserveAspectRatio="xMaxYMid slice">
         <defs>
           <linearGradient id="morning168" x2=".24" y2="1">
@@ -333,23 +353,17 @@ onMounted(()=>{
         <path d="M0 52 207 89 244 101 310 112 232 120 355 160H0M510 89 429 117 476 122 400 160H510Z" fill="#333358"/>
         <path d="M289 40q5 -3 10 2q3 -6 9 -6m9 -10q4 -1 7 2q2 -5 7 -5" fill="none" stroke="#f4c9cd" stroke-width="1.6"/>
       </svg>
-      <PageHeading :title="props.scope==='today'?'今日任务':completeOnly?'已完成':filterMode?'筛选器':scheduledLabel||viewCopy[0]" :summary="props.scope==='today'||completeOnly?'':filterMode?'选择常用筛选，或保存自定义条件供日历复用。':viewCopy[1]" :date="props.scope==='today'?formattedToday:''" :glyph="props.scope==='today'?'sun':completeOnly?'checkcircle':filterMode?'filter':props.scope==='inbox'?'inbox':props.scope==='upcoming'?'calendar':props.scope==='quadrants'?'grid':'layers'" :tone="completeOnly?'success':props.scope==='today'?'planning':'neutral'"/>
-      <div v-if="!filterMode && preferences.settings.showStats && !completeOnly && props.scope!=='quadrants'"
-        :class="props.scope==='today'?'day-stats':'legacy-task-metrics'" role="group" aria-label="按任务统计筛选">
-        <button v-for="m in metrics" :key="m.id" type="button" :class="props.scope==='today'?'day-stat':'legacy-task-metric'"
+      <PageHeading v-bind="heading"/>
+      <FilterManager v-if="filterMode" v-model="filterValue" />
+      <div v-else-if="preferences.settings.showStats && !completeOnly && props.scope!=='quadrants'"
+        class="legacy-task-metrics" role="group" aria-label="按任务统计筛选">
+        <button v-for="m in metrics" :key="m.id" type="button" class="legacy-task-metric"
           :style="{ '--metric-tone':m.tone }" :aria-pressed="status===m.id || m.id==='done'&&status==='completed-inline'"
           :disabled="store.editing || store.busy" @click="toggleMetric(m.id)">
-          <template v-if="props.scope==='today'">
-            <WorkspaceIcon :name="m.icon" aria-hidden="true"/><span>{{ m.label }}</span><strong>{{ m.count }}</strong>
-          </template>
-          <template v-else>
-            <span class="legacy-metric-icon" aria-hidden="true"><WorkspaceIcon :name="m.icon"/></span><span><strong>{{ m.count }}</strong><small>{{ m.label }}</small></span>
-          </template>
+          <WorkspaceIcon :name="m.icon" aria-hidden="true"/><span>{{ m.label }}</span><strong>{{ m.count }}</strong>
         </button>
       </div>
     </div>
-    <AssignmentReview v-if="props.scope==='inbox'" :tasks="tasks" />
-    <FilterManager v-if="filterMode" v-model="filterValue" />
     <div class="task-layout">
       <section class="legacy-task-list">
         <div class="legacy-task-toolbar">
@@ -361,7 +375,14 @@ onMounted(()=>{
             <UiSelect label="完成时间范围" compact disable-search v-model="completedPeriod" :options="completedPeriods" :disabled="store.editing || store.busy"/>
           </div>
           <div v-else class="task-list-title">
-            <h2>任务清单 <small>{{ visible.length }} 项</small></h2>
+            <h2>
+              <UiButton v-if="namedScope" class="scope-reset" title="清除归属筛选" aria-label="清除归属筛选"
+                :disabled="store.editing||store.busy" @click="clearScope">
+                {{ listId?'清单任务':'项目任务' }} <WorkspaceIcon name="close"/>
+              </UiButton>
+              <template v-else>任务清单</template>
+              <small>{{ visible.length }} 项</small>
+            </h2>
             <UiButton v-if="route.name==='tasks' && !sourceId && !batching && store.data?.hasDeletedTasks" class="show-deleted" :disabled="store.busy||store.editing" :aria-expanded="showDeleted" @click="showDeleted=!showDeleted">{{showDeleted?'收起已删除':'已删除'}}</UiButton>
             <UiButton v-if="pending||batching" :aria-pressed="batching" :disabled="store.busy||store.editing" @click="batching?stopBatch():batching=true">
               <WorkspaceIcon name="checkcircle"/>{{ batching?'退出批量':'批量处理' }}
@@ -374,6 +395,7 @@ onMounted(()=>{
             <UiSelect v-if="!completeOnly" label="排序方式" compact align-end v-model="sort" :options="sortOptions" :disabled="store.editing || store.busy"/>
           </div>
         </div>
+        <AssignmentReview v-if="props.scope==='inbox'" :tasks="tasks" />
         <div v-if="completeOnly && completion.model.groups.length" class="legacy-distribution" role="group" :aria-label="completedMode==='project'?'按项目筛选':'按清单筛选'">
           <button v-for="g in completion.model.groups" :key="g.id" type="button" :aria-pressed="g.pressed" :disabled="store.editing || store.busy" @click="completedGroup=g.id==='*'?null:g.id.slice(2)">
             <span>{{ g.id==='*'?'全部':g.label }}</span>
@@ -388,57 +410,60 @@ onMounted(()=>{
           <RouterLink class="text-link" :to="{name:'meetings',query:{id:meetingId}}"><WorkspaceIcon name="mic"/>返回听记 · {{ meetingTitle || '原会议' }}</RouterLink>
           <RouterLink class="text-link" :to="{name:'tasks'}">查看全部任务</RouterLink>
         </div>
-        <p v-if="projectId || listId" class="legacy-task-scope">{{ lookup('projects', projectId) || lookup('lists', listId) || '指定归属' }}<span v-if="archivedList">（已归档）</span> <UiButton :disabled="store.editing || store.busy" @click="clearScope">清除归属筛选</UiButton></p>
+        <p v-if="(projectId || listId) && !namedScope" class="legacy-task-scope">{{ lookup('projects', projectId) || lookup('lists', listId) || '指定归属' }}<span v-if="archivedList">（已归档）</span> <UiButton :disabled="store.editing || store.busy" @click="clearScope">清除归属筛选</UiButton></p>
         <DeletedTasks v-if="showDeleted && !batching && store.data?.hasDeletedTasks"/>
         <TaskBatch v-if="batching" v-model="selected" :available="selectable" @close="stopBatch"/>
         <form v-if="!batching && !sourceId && !filterMode && !completeOnly && props.scope!=='quadrants' && !archivedList" class="legacy-quick-task" @submit.prevent="quickCreate">
           <span aria-hidden="true">＋</span><input v-model="quickTitle" aria-label="快速新建任务" placeholder="快速新建任务，回车保存" maxlength="120" required :disabled="store.editing || store.busy"><UiButton type="submit" variant="primary" :disabled="store.editing || store.busy || !quickTitle.trim()">添加</UiButton>
           <UiButton class="detailed-create" :disabled="store.editing||store.busy" title="设置日期、优先级和附件" @click="detailedCreate">详细新建</UiButton>
         </form>
-        <EmptyState v-if="!(completeOnly ? groups.length : visible.length) && props.scope!=='quadrants'" :title="filterMode || search || status !== 'all' && !completeOnly ? '没有匹配的任务' : completeOnly ? '暂无完成的任务' : props.scope === 'today' ? '今天还没有安排' : '这里还没有任务'" :icon="completeOnly?'review':'panels'">
-          <UiButton v-if="!sourceId && !completeOnly && !filterMode && !search && status==='all'" :disabled="store.busy || store.editing" @click="edit('create')">＋ 新建任务</UiButton>
-        </EmptyState>
-        <div :class="{ 'quadrant-grid': props.scope === 'quadrants' }">
-          <section v-for="group in groups" :key="group.key" class="legacy-task-group" :class="props.scope==='quadrants' ? 'quadrant-card' : undefined" :data-quadrant="props.scope==='quadrants' ? group.key : undefined">
-            <button v-if="props.scope!=='quadrants'" type="button" class="legacy-group-heading" :aria-expanded="!collapsed[group.key]" @click="collapsed[group.key]=!collapsed[group.key]">{{ collapsed[group.key]?'›':'⌄' }} {{ group.title }} <small>{{ group.tasks.length }}</small></button>
-            <header v-else class="legacy-group-heading"><h3>{{ group.title }} <small>{{ group.tasks.length }}</small></h3><p class="muted">{{ group.detail }}</p></header>
-            <p v-if="!group.tasks.length" class="muted quadrant-detail">暂无任务</p>
-            <div v-show="!collapsed[group.key]" class="legacy-task-cards">
-              <article v-for="task in group.tasks.slice(0,limits[group.key]??pageSize)" :key="task.id" class="legacy-task-row" :data-task-number="task.number" :class="{ 'legacy-task-done':task.status==='done','from-meeting':sourceId&&route.query.focus===String(task.number) }">
-                <label v-if="batching" class="select-task">
-                  <input v-if="isOpen(task)" type="checkbox" v-model="selected" :value="task.id" :aria-label="'选择任务 #'+task.number">
-                </label>
-                <button v-else type="button" class="legacy-task-complete" :class="{pending:isOpen(task)}" :data-priority="task.priority" :aria-label="task.status==='done'?'重新打开任务':task.status==='closed'?'重新打开已关闭任务':'完成任务'" :disabled="store.editing || store.busy" @click="isOpen(task)?edit('complete',task):reopen(task)"><span>{{ task.status==='done'?'✓':task.status==='closed'?'−':'' }}</span></button>
-                <div class="legacy-task-main">
-                  <button class="legacy-task-open" type="button" :disabled="store.editing || store.busy" @click="edit('edit',task)"><span class="task-title"><span class="task-number">#{{ task.number }}</span><strong>{{ task.title }}</strong></span>
-                  </button>
-                  <div class="legacy-task-meta">
-                      <StatusBadge :status="task.status" />
-                      <span v-if="paused(task,minute)" class="wake">稍后 · {{ task.snoozeUntil?.slice(5).replace('T',' ') }}</span>
-                      <span v-if="!meetingId&&origins.has(task.id)" class="meeting-origin"><WorkspaceIcon name="mic"/>{{ origins.get(task.id)?.hearingRecordTitle }}</span>
-                      <span>{{ lookup('lists',task.listId) || (task.listId?'已归档清单':'收集箱') }}</span>
-                      <span v-if="task.projectId">{{ lookup('projects',task.projectId) || '已归档项目' }}</span>
-                      <span v-if="task.dueDate || task.startDate" class="legacy-task-date" :class="{ late:overdue(task) }">{{ taskSchedule(task) }}</span>
+        <div class="task-results">
+          <EmptyState v-if="!(completeOnly ? groups.length : visible.length) && props.scope!=='quadrants'" :title="filterMode || search || status !== 'all' && !completeOnly ? '没有匹配的任务' : completeOnly ? '暂无完成的任务' : props.scope === 'today' ? '今天还没有安排' : '这里还没有任务'" :icon="completeOnly?'review':'panels'">
+            <UiButton v-if="!sourceId && !completeOnly && !filterMode && !search && status==='all'" :disabled="store.busy || store.editing" @click="edit('create')">＋ 新建任务</UiButton>
+          </EmptyState>
+          <div :class="{ 'quadrant-grid': props.scope === 'quadrants' }">
+            <section v-for="group in groups" :key="group.key" class="legacy-task-group" :class="props.scope==='quadrants' ? 'quadrant-card' : undefined" :data-quadrant="props.scope==='quadrants' ? group.key : undefined">
+              <button v-if="props.scope!=='quadrants'" type="button" class="legacy-group-heading" :aria-expanded="!collapsed[group.key]" @click="collapsed[group.key]=!collapsed[group.key]"><WorkspaceIcon name="right" aria-hidden="true"/> {{ group.title }} <small>{{ group.tasks.length }}</small></button>
+              <header v-else class="legacy-group-heading"><h3>{{ group.title }} <small>{{ group.tasks.length }}</small></h3><p class="muted">{{ group.detail }}</p></header>
+              <p v-if="!group.tasks.length" class="muted quadrant-detail">暂无任务</p>
+              <div v-show="!collapsed[group.key]" class="legacy-task-cards">
+                <article v-for="task in group.tasks.slice(0,limits[group.key]??pageSize)" :key="task.id" class="legacy-task-row" :data-task-number="task.number" :class="{ 'legacy-task-done':task.status==='done','from-meeting':sourceId&&route.query.focus===String(task.number) }">
+                  <label v-if="batching" class="select-task">
+                    <input v-if="isOpen(task)" type="checkbox" v-model="selected" :value="task.id" :aria-label="'选择任务 #'+task.number">
+                  </label>
+                  <button v-else type="button" class="legacy-task-complete" :class="{pending:isOpen(task)}" :data-priority="task.priority" :aria-label="task.status==='done'?'重新打开任务':task.status==='closed'?'重新打开已关闭任务':'完成任务'" :disabled="store.editing || store.busy" @click="isOpen(task)?edit('complete',task):reopen(task)"><span>{{ task.status==='done'?'✓':task.status==='closed'?'−':'' }}</span></button>
+                  <div class="legacy-task-main">
+                    <button class="legacy-task-open" type="button" :disabled="store.editing || store.busy" @click="edit('edit',task)"><span class="task-title"><span class="task-number">#{{ task.number }}</span><strong>{{ task.title }}</strong></span>
+                    </button>
+                    <div class="legacy-task-meta">
+                        <StatusBadge :status="task.status" />
+                        <span v-if="paused(task,minute)" class="wake">稍后 · {{ task.snoozeUntil?.slice(5).replace('T',' ') }}</span>
+                        <span v-if="!meetingId&&origins.has(task.id)" class="meeting-origin"><WorkspaceIcon name="mic"/>{{ origins.get(task.id)?.hearingRecordTitle }}</span>
+                        <span>{{ lookup('lists',task.listId) || (task.listId?'已归档清单':'收集箱') }}</span>
+                        <span v-if="task.projectId">{{ lookup('projects',task.projectId) || '已归档项目' }}</span>
+                        <span v-if="task.dueDate || task.startDate" class="legacy-task-date" :class="{ late:overdue(task) }">{{ taskSchedule(task) }}</span>
 
-                      <TaskChecklist :task="task" :disabled="store.editing || store.busy" @toggle="(id,done)=>setStep(task,id,done)" />
-                  </div>
-                </div>
-                <UiPopover v-if="!batching" class="legacy-task-more" compact align-end display="⋯" :label="'更多任务操作 #'+task.number" :disabled="store.editing || store.busy">
-                  <template #chevron><span hidden/></template>
-                  <template #default="{close}">
-                    <div class="task-action-menu">
-                      <UiButton v-if="isOpen(task)" data-initial-focus :disabled="store.editing || store.busy" @click="close();edit('progress',task)">记进展</UiButton>
-                      <UiButton v-if="paused(task,minute)" :disabled="store.editing || store.busy" @click="close();cancelSnooze(task)">取消稍后处理</UiButton>
-                      <UiButton v-if="isOpen(task)" :disabled="store.editing || store.busy" @click="close();edit('close',task)">关闭</UiButton>
-                      <UiButton class="delete-task" variant="danger" :disabled="store.editing || store.busy" @click="close();deleteTask(task)">删除任务</UiButton>
+                        <TaskChecklist :task="task" :disabled="store.editing || store.busy" @toggle="(id,done)=>setStep(task,id,done)" />
                     </div>
-                  </template>
-                </UiPopover>
-              </article>
-            </div>
-            <UiButton v-if="!completeOnly && !collapsed[group.key] && group.tasks.length>(limits[group.key]??pageSize)" class="legacy-show-more" @click="limits[group.key]=(limits[group.key]??pageSize)+pageSize">再显示 {{ Math.min(group.tasks.length-(limits[group.key]??pageSize),pageSize) }} 项</UiButton>
-          </section>
+                  </div>
+                  <UiPopover v-if="!batching" class="legacy-task-more" compact align-end display="⋯" :label="'更多任务操作 #'+task.number" :disabled="store.editing || store.busy">
+                    <template #chevron><span hidden/></template>
+                    <template #default="{close}">
+                      <div class="task-action-menu">
+                        <UiButton v-if="isOpen(task)" data-initial-focus :disabled="store.editing || store.busy" @click="close();edit('progress',task)">记进展</UiButton>
+                        <UiButton v-if="paused(task,minute)" :disabled="store.editing || store.busy" @click="close();cancelSnooze(task)">取消稍后处理</UiButton>
+                        <UiButton v-if="isOpen(task)" :disabled="store.editing || store.busy" @click="close();edit('close',task)">关闭</UiButton>
+                        <UiButton class="delete-task" variant="danger" :disabled="store.editing || store.busy" @click="close();deleteTask(task)">删除任务</UiButton>
+                      </div>
+                    </template>
+                  </UiPopover>
+                </article>
+              </div>
+              <UiButton v-if="!completeOnly && !collapsed[group.key] && group.tasks.length>(limits[group.key]??pageSize)" class="legacy-show-more" @click="limits[group.key]=(limits[group.key]??pageSize)+pageSize">再显示 {{ Math.min(group.tasks.length-(limits[group.key]??pageSize),pageSize) }} 项</UiButton>
+            </section>
+          </div>
         </div>
+        <WorkspaceTodayRail v-if="props.scope==='today'&&preferences.settings.showSidebar"/>
         <PaginationBar v-if="completeOnly" :page="completion.model.page" :pages="completion.model.pages" :total="completion.model.totalChosen" :disabled="store.editing || store.busy" @change="completedPage=$event;collapsed={}"/>
       </section>
       <dialog ref="taskDialog" class="classic-dialog legacy-task-dialog" aria-label="任务详情" @cancel.prevent="taskEditor ? taskEditor.requestCancel() : !store.busy&&cancel()">
@@ -450,20 +475,7 @@ onMounted(()=>{
 </template>
 
 <style scoped>
-.legacy-task-hero{display:flex;justify-content:space-between;align-items:flex-end;gap:8px;margin:0 0 13px}
-.legacy-task-hero h1{font-size:25px;margin:0;font-weight:700;line-height:1.3}
-.legacy-task-hero p{font-size:12px;margin:4px 0 0}
-.legacy-date{font-size:12px;color:#c9b8ec;font-weight:650;margin:0 0 5px}
-.legacy-task-metrics{width:min(100%,510px);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--metric-gap);margin:0}
-.legacy-task-metric{display:flex;align-items:center;text-align:left;gap:var(--metric-gap);background:var(--surface-subtle);border:1px solid var(--line);border-radius:var(--metric-radius);padding:8px 10px;min-width:0;color:inherit}
-.legacy-task-metric:hover,.legacy-task-metric[aria-pressed=true]{border-color:color-mix(in srgb,var(--metric-tone) 55%,var(--line));background:color-mix(in srgb,var(--metric-tone) 9%,var(--panel))}
-.legacy-metric-icon{width:var(--metric-mark);height:var(--metric-mark);border-radius:var(--nav-control-radius);background:color-mix(in srgb,var(--metric-tone) 14%,transparent);color:var(--metric-tone);display:grid;place-items:center;flex:none;font-weight:700}
-.legacy-task-metric{position:relative}
-.legacy-task-metric::after{content:"";position:absolute;inset:0 0 0 auto;width:32%;border-radius:inherit;background:radial-gradient(circle,var(--metric-tone) 1px,transparent 1.3px) center/8px 8px;mask-image:linear-gradient(110deg,transparent 12%,#000);opacity:.26;pointer-events:none}
-@media(max-width:760px){.legacy-task-metric::after{display:none}}
-.legacy-task-metric:not(:first-child) strong{color:var(--metric-tone)}
-.legacy-task-metric strong{font-size:17px;line-height:1;display:block}.legacy-task-metric small{font-size:11px;display:block;color:var(--muted,#9b99ad);margin-top:4px}
-.legacy-task-toolbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:7px;margin-bottom:11px}.legacy-task-toolbar h2{font-size:16px;margin:0}.legacy-task-toolbar small{font-size:11px;color:var(--muted,#9b99ad);margin-left:6px}
+.legacy-task-toolbar{--filters-width:clamp(332px,33cqi,398px);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:7px;margin-bottom:11px}.legacy-task-toolbar h2{font-size:16px;margin:0}.legacy-task-toolbar small{font-size:11px;color:var(--muted,#9b99ad);margin-left:6px}
 .legacy-task-filters{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.legacy-task-filters input,.legacy-task-filters select{width:auto;min-width:0;font-size:12px;padding:5px 7px;border-color:var(--line,#2b2b35)}.legacy-task-filters input{width:115px;min-height:var(--control-height);height:var(--control-height)}
 .archive-controls,.archive-mode,.archive-mode button,.legacy-distribution,.legacy-distribution button{display:flex;align-items:center}
 .archive-controls{gap:10px;flex-wrap:wrap}
@@ -473,9 +485,9 @@ onMounted(()=>{
 .archive-mode button:hover,.legacy-distribution button:hover{color:var(--text)}
 .archive-mode button[aria-pressed=true]{background:var(--control-selected);color:#e2daff;font-weight:600}
 .archive-controls :deep(.picker-trigger){height:36px;font-size:13px}
-.archive-search{position:relative;width:clamp(180px,18vw,260px)}
+.archive-search{position:relative;width:var(--filters-width)}
 .archive-search svg{position:absolute;left:10px;color:var(--muted);pointer-events:none}
-.legacy-task-filters.archive-search input{width:100%;height:36px;padding-left:32px;font-size:13px}
+.legacy-task-filters.archive-search input{width:100%;padding-left:32px;font-size:13px}
 .legacy-distribution{flex-wrap:wrap;gap:4px 20px;margin:0 0 12px;border-bottom:1px solid var(--line)}
 .legacy-distribution button{max-width:100%;gap:7px;padding:8px 2px 10px;border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);cursor:pointer;font-size:13px;text-align:left}
 .legacy-distribution span{overflow-wrap:anywhere}
@@ -516,10 +528,12 @@ onMounted(()=>{
 .legacy-task-cards .legacy-task-row:first-child{border-top-left-radius:inherit;border-top-right-radius:inherit}
 .legacy-task-cards .legacy-task-row:last-child{border-bottom-left-radius:inherit;border-bottom-right-radius:inherit}
 .task-list-title,.select-task{display:flex;align-items:center}
-.task-list-title{gap:10px;flex-wrap:wrap}
+.task-list-title{gap:10px;flex-wrap:wrap;min-height:36px}
 .task-action-menu .delete-task{color:var(--red)}
 .task-list-title .ui-button{font-size:12px;padding:4px 9px;gap:6px;min-height:30px}
 .task-list-title svg{width:14px;height:14px}
+.task-list-title .scope-reset{background:var(--active);color:var(--focus);border-color:transparent}
+.task-list-title .scope-reset:hover{border-color:var(--focus)}
 .wake{color:var(--blue)}
 .select-task{justify-content:center;height:46px;cursor:pointer}
 @media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)){
@@ -548,10 +562,8 @@ onMounted(()=>{
 .task-action-menu :deep(.ui-button){justify-content:flex-start;background:none;border-color:transparent;font-weight:500}
 .task-action-menu :deep(.ui-button:hover),.task-action-menu :deep(.ui-button:focus-visible){background:var(--control-hover);color:var(--text);outline-offset:-2px}
 .legacy-show-more{margin-top:5px}
-@media(max-width:640px){.legacy-task-metrics{gap:5px;margin:9px 0 17px}.legacy-task-metric{padding:6px;gap:4px}.legacy-metric-icon{width:24px;height:27px}.legacy-task-metric strong{font-size:16px}.legacy-task-metric small{font-size:10px}}
-
 .quadrant-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
-.quadrant-grid .quadrant-card{--tone:var(--muted);background:var(--surface-subtle);padding:0;min-height:118px}
+.quadrant-grid .quadrant-card{--tone:var(--muted);background:var(--surface-subtle);padding:0;min-height:120px}
 .quadrant-card[data-quadrant=urgent-important]{--tone:var(--red)}
 .quadrant-card[data-quadrant=important]{--tone:var(--blue)}
 .quadrant-card[data-quadrant=urgent]{--tone:var(--amber)}
@@ -579,15 +591,21 @@ onMounted(()=>{
   .legacy-task-open .task-title{flex-wrap:nowrap;max-width:100%}
   .legacy-task-open .task-number{flex:none}
   .legacy-task-open .task-title strong{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5}
-  .legacy-task-toolbar>.legacy-task-filters:has(.ui-popover){
-    width:100%;display:grid;grid-template-columns:minmax(0,1fr) repeat(2,minmax(0,105px));
-  }
-  .legacy-task-toolbar .legacy-task-filters input{width:100%}
-  .legacy-task-toolbar .legacy-task-filters :deep(.picker-trigger){padding-inline:8px;gap:5px}
 }
-@media(max-width:370px){
-  .legacy-task-toolbar>.legacy-task-filters:has(.ui-popover){grid-template-columns:repeat(2,minmax(0,1fr))}
+.legacy-task-toolbar>.legacy-task-filters:not(.archive-search){
+  width:var(--filters-width);display:grid;grid-template-columns:minmax(0,1fr) 106px 100px;
+}
+.legacy-task-toolbar .legacy-task-filters input{width:100%}
+.legacy-task-toolbar .legacy-task-filters :deep(.picker-trigger){padding-inline:8px;gap:5px;width:100%}
+@container tasks (max-width:655px){
+  .legacy-task-toolbar{--filters-width:100%}
+  .archive-controls{width:100%;justify-content:space-between}
+}
+@container tasks (max-width:348px){
+  .legacy-task-toolbar>.legacy-task-filters:not(.archive-search){grid-template-columns:repeat(2,minmax(0,1fr))}
   .legacy-task-toolbar .legacy-task-filters input{grid-column:1/-1}
+  .task-list-title{gap:6px}
+  .task-list-title .ui-button{padding-inline:6px}
 }
 @media(min-width:641px){
   .legacy-task-open .task-title{flex-wrap:nowrap;max-width:100%;line-height:1.5}
@@ -596,49 +614,83 @@ onMounted(()=>{
   .legacy-task-meta{padding-left:calc(3ch + 8px)}
   .legacy-task-more :deep(.picker-trigger){color:var(--muted)}
 }
-.legacy-task-page{container:tasks / inline-size}
-:global(.classic-canvas:has(>div>.legacy-task-page):not(.has-right-rail)){max-width:1180px}
-.task-intro{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;min-width:0}
-.task-intro :deep(.workbench-page-heading){margin:0}
-.task-intro.day-cover{display:grid;position:relative;grid-template-columns:minmax(0,1fr);isolation:isolate;overflow:hidden;border-radius:14px;padding:17px 20px;background:linear-gradient(110deg,#242138,#423356)}
-.sunrise{height:100%;width:min(66%,510px);position:absolute;right:0;top:0;z-index:-1;mask-image:linear-gradient(90deg,transparent,#000 72%)}
-.day-cover :deep(.visual-mark){color:var(--amber);background:#f7bb7020;border-color:#f7bb7040}
-.day-cover :deep(.hero-date){color:#e6d9fc}
-.day-stats{display:flex;align-items:center;gap:24px;justify-self:start;margin-left:-8px}
-.day-stat{display:flex;align-items:center;justify-content:center;gap:7px;position:relative;min-height:38px;padding:4px 8px;border:0;border-radius:8px;background:transparent;color:#ebe7f7;font-size:13px;cursor:pointer}
-.day-stat+.day-stat::before{content:"";position:absolute;left:-13px;width:1px;height:17px;background:#ffffff38}
-.day-stat svg{height:17px;width:17px}
-.day-stat svg,.day-stat strong{color:var(--metric-tone)}
-.day-stat strong{font-size:21px;font-variant-numeric:tabular-nums;line-height:1.15;margin-left:2px}
-.day-stat:hover{background:#ffffff10}
-.day-stat[aria-pressed=true]{background:color-mix(in srgb,var(--metric-tone) 13%,transparent);box-shadow:inset 0 -2px var(--metric-tone)}
-.day-stat:focus-visible{outline:2px solid var(--metric-tone);outline-offset:2px}
-@container tasks (max-width:700px){
-  .sunrise{mask-image:linear-gradient(0deg,transparent 3%,#000 65%),linear-gradient(90deg,transparent,#000 75%);mask-composite:intersect}
+.legacy-task-page{container:tasks / inline-size;grid-template-columns:minmax(0,1fr)}
+.task-layout{grid-template-columns:minmax(0,1fr)}
+.task-results{min-width:0}
+.legacy-task-list:has(>.classic-right){display:grid;grid-template-columns:minmax(0,1fr) clamp(240px,22cqi,278px);column-gap:18px;align-items:start}
+.legacy-task-list:has(>.classic-right)>:not(.task-results,.classic-right){grid-column:1/-1}
+@container tasks (max-width:790px){
+  .legacy-task-list:has(>.classic-right){grid-template-columns:minmax(0,1fr)}
+  .legacy-task-list .classic-right{margin-top:16px}
 }
-@container tasks (max-width:475px){
-  .day-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));justify-self:stretch;margin:0;gap:6px}
-  .day-stat{padding:4px 1px;gap:4px;font-size:12px;flex-wrap:wrap}
-  .day-stat strong{font-size:18px;margin:0}
-  .day-stat+.day-stat::before{left:-4px}
-  .day-stat svg{display:none}
+@container tasks (min-width:520px) and (max-width:790px){
+  .legacy-task-list .classic-right{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+}
+button.legacy-group-heading{gap:5px;min-height:30px}
+button.legacy-group-heading svg{height:13px;width:13px}
+button.legacy-group-heading[aria-expanded=true] svg{transform:rotate(90deg)}
+button.legacy-group-heading:hover{color:var(--text)}
+@media(prefers-reduced-motion:no-preference){
+  button.legacy-group-heading svg{transition:transform var(--motion-fast) ease-out}
+}
+.task-intro{min-width:0}
+.task-intro.has-summary{
+  position:relative;isolation:isolate;display:grid;align-items:center;
+  grid-template-columns:minmax(0,1fr) auto;gap:12px;min-height:88px;padding:14px 18px;
+  border:1px solid var(--line);border-radius:var(--radius);
+  background:linear-gradient(110deg,var(--surface-raised),var(--surface-subtle))
+}
+.task-intro.has-summary :deep(.workbench-page-heading){margin:0;--page-title-size:26px;--page-title-mark:38px}
+.task-intro :deep(.page-heading-identity){align-items:center}
+.task-intro.long-scope :deep(.workbench-page-heading){--page-title-size:clamp(17px,2.35cqi,22px)}
+.task-intro.long-scope :deep(h1){text-wrap:balance;overflow-wrap:anywhere;line-height:1.35}
+.task-intro :deep(.page-heading-copy p){margin-top:3px;line-height:1.5}
+.task-intro.day-cover{overflow:hidden;background:linear-gradient(105deg,#25223d,#37304c 50%,#211f34);border-color:#423c5b}
+.sunrise{
+  position:absolute;inset:0 auto 0 39%;transform:translateX(-50%);z-index:-1;pointer-events:none;
+  height:100%;width:min(44%,330px);mask-image:linear-gradient(90deg,transparent,#000 50%,#000 78%,transparent)
+}
+.day-cover :deep(.visual-mark){color:var(--amber);background:#f7bb7020;border-color:#f7bb7040}
+.day-cover :deep(.hero-date){color:#e6d9fc;font-weight:500}
+.task-intro :deep(.filter-manager){width:min(48cqi,460px);justify-content:flex-end}
+.task-intro :deep(.filter-manager .ui-popover){flex:1 1 110px;min-width:0;max-width:320px;width:auto}
+.legacy-task-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:clamp(352px,42cqi,444px);min-width:0}
+.legacy-task-metric{
+  position:relative;min-height:40px;display:flex;align-items:center;justify-content:center;
+  gap:6px;padding:4px 5px;white-space:nowrap;font-size:13px;color:var(--text);background:transparent;
+  border:0;border-radius:var(--nav-control-radius)
+}
+.legacy-task-metric+.legacy-task-metric::before{content:"";position:absolute;left:-4px;width:1px;height:18px;background:var(--line-strong)}
+.legacy-task-metric svg,.legacy-task-metric strong{color:var(--metric-tone)}
+.legacy-task-metric strong{font-size:20px;line-height:1.15}
+.legacy-task-metric:hover{background:#ffffff0a}
+.legacy-task-metric[aria-pressed=true]{background:color-mix(in srgb,var(--metric-tone) 13%,transparent);box-shadow:inset 0 -2px var(--metric-tone)}
+.legacy-task-metric:focus-visible{outline-color:var(--metric-tone);outline-offset:1px}
+.legacy-task-list :deep(.review){margin-bottom:11px}
+@container tasks (max-width:810px){
+  .legacy-task-metric svg{display:none}
+  .legacy-task-metrics{width:308px}
+  .sunrise{left:38%;width:38%;opacity:.65}
+}
+@container tasks (max-width:655px){
+  .task-intro.has-summary{grid-template-columns:minmax(0,1fr);padding:12px;gap:8px;min-height:120px}
+  .task-intro.has-summary :deep(.workbench-page-heading){--page-title-mark:36px}
+  .task-intro.has-summary:not(.long-scope) :deep(.workbench-page-heading){--page-title-size:22px}
+  .task-intro :deep(.filter-manager){width:100%;justify-content:flex-start}
+  .legacy-task-metrics{width:100%}
+  .legacy-task-metric{min-height:34px;padding-inline:1px;gap:5px;font-size:12px}
+  .legacy-task-metric strong{font-size:18px}
+  .sunrise{left:auto;right:0;transform:none;width:min(68%,380px);opacity:1;mask-image:linear-gradient(0deg,transparent,#000 55%),linear-gradient(90deg,transparent,#000 85%);mask-composite:intersect}
+}
+@container tasks (max-width:340px){
+  .legacy-task-metric{font-size:11px;gap:3px}
+  .legacy-task-metric strong{font-size:16px}
 }
 .legacy-quick-task .detailed-create{background:transparent;border-color:transparent;color:var(--accent);padding-inline:5px}
 .legacy-quick-task .detailed-create:hover{background:var(--surface)}
-@container tasks (max-width:650px){
-  .task-intro .legacy-task-metrics{margin:0;width:100%}
-  .task-intro.day-cover{padding:12px;grid-template-columns:minmax(0,1fr)}
-  .sunrise{width:80%;right:-28px}
-}
 @container tasks (max-width:380px){
   .legacy-quick-task{gap:4px;padding-inline:6px}
   .legacy-quick-task>span{display:none}
   .legacy-quick-task input{font-size:12px}
 }
-</style>
-
-<style scoped>
-.task-tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:8px}
-.task-tabs a{font-size:13px;color:var(--muted);padding:7px 12px;border-radius:8px}
-.task-tabs a:hover,.task-tabs .chosen{color:var(--focus);background:var(--active)}
 </style>

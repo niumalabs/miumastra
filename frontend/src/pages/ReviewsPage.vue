@@ -44,10 +44,13 @@ const taskRefs=computed(()=>{
   const tasks=store.data?.tasks??[]
   const snapshot=bodyObject(bodyObject(savedReview.value?.body).snapshot)
   if(reviewKind.value!=='daily')return []
-  if(Array.isArray(snapshot.completed))return snapshot.completed.flatMap((entry:unknown)=>{
-    const {id,title}=bodyObject(entry)
-    return typeof id==='string'&&typeof title==='string'?[{id,title,number:tasks.find(task=>task.id===id)?.number}]:[]
-  })
+  if(Array.isArray(snapshot.completed)){
+    const numbers=new Map(tasks.map(task=>[task.id,task.number]))
+    return snapshot.completed.flatMap((entry:unknown)=>{
+      const {id,title}=bodyObject(entry)
+      return typeof id==='string'&&typeof title==='string'?[{id,title,number:numbers.get(id)}]:[]
+    })
+  }
   return tasks.filter(task=>task.status==='done'&&task.completedDate===reviewDate.value)
     .map(task=>({id:task.id,title:task.title,number:task.number}))
 })
@@ -141,7 +144,7 @@ async function copyReview(){
 
 <template>
   <section class="page legacy-reviews">
-    <PageHeading :title="pane==='write'&&reviewKind==='project'?'项目复盘':'每日复盘'" glyph="review" tone="knowledge">
+    <PageHeading :title="pane==='history'?'复盘记录':reviewKind==='project'?'项目复盘':'每日复盘'" glyph="review" tone="knowledge">
       <nav class="review-segment" aria-label="复盘视图">
         <UiButton :aria-pressed="pane === 'write'" aria-controls="review-write" :disabled="store.editing||store.busy" @click="selectPane('write')">写复盘</UiButton>
         <UiButton :aria-pressed="pane === 'history'" aria-controls="review-history" :disabled="store.editing||store.busy" @click="selectPane('history')">复盘记录</UiButton>

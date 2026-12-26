@@ -137,7 +137,7 @@ async function create(draft:TaskInput,attachments?:AttachmentDraft){
 </script>
 <template>
   <section class="page">
-    <PageHeading title="AI 听记" :summary="loading?'正在读取…':(route.query.q||route.query.month?'找到 ':'')+(result?.total??0)+' 条听记'" glyph="mic" tone="knowledge" class="hearing-heading" @keydown.esc="records&&dismissRecords()">
+    <PageHeading title="AI 听记" :summary="loading&&!result?'正在读取…':(route.query.q||route.query.month?'找到 ':'')+(result?.total??0)+' 条听记'" glyph="mic" tone="knowledge" class="hearing-heading" @keydown.esc="records&&dismissRecords()">
       <form class="hearing-search" role="search" @submit.prevent="search">
         <div class="query-box"><WorkspaceIcon name="search"/><input v-model="q" type="search" aria-label="搜索会议内容" placeholder="搜索纪要、待办或标题" :disabled="store.editing||store.busy" maxlength="200"></div>
         <UiSelect compact label="按会议月份筛选" v-model="month" :options="months" :disabled="store.editing||store.busy" @update:model-value="search"/>
@@ -170,7 +170,7 @@ async function create(draft:TaskInput,attachments?:AttachmentDraft){
         <PaginationBar v-if="result" :page="result.page" :pages="result.pages" :total="result.total" :disabled="store.editing||store.busy" @change="change({page:String($event),id:undefined})" />
       </section>
     </PageHeading>
-    <div class="hearing-archive" :class="{ 'show-detail':mobileDetail, reading:detail&&!mode, focused }">
+    <div class="hearing-archive" :aria-busy="loading" :class="{ 'show-detail':mobileDetail, reading:detail&&!mode, focused }">
       <div v-if="detail&&!mode" class="content-panel hearing-nav">
         <h2>纪要目录</h2>
         <MeetingOutline :key="detail.id" :sections="sections" :has-summary="reading.points.length>0" :task-count="taskCount"/>

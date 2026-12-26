@@ -1,5 +1,18 @@
-// Render once at a fixed resolution. A stable seed keeps the horizon still across navigation.
+// The landscape never contains workspace data. Cache only a detached bitmap,
+// not a mounted node, so leaving Home can release its Vue instance.
+let landscape:HTMLCanvasElement|undefined
 export function drawSky(canvas:HTMLCanvasElement){
+ if(!landscape){
+   const bitmap=document.createElement('canvas')
+   if(!paintLandscape(bitmap))return
+   landscape=bitmap
+ }
+ canvas.width=landscape.width
+ canvas.height=landscape.height
+ canvas.getContext('2d')?.drawImage(landscape,0,0)
+}
+
+function paintLandscape(canvas:HTMLCanvasElement){
  const c=canvas.getContext('2d')
  if(!c)return
  const W=2400,H=940,shore=468,center=1560
@@ -79,13 +92,21 @@ export function drawSky(canvas:HTMLCanvasElement){
  }
  haze(center,shore,420,60,'#ffaf7eef')
  haze(center,shore,148,13,'#fffce2')
- // Reflect the actual skyline with small horizontal ripples.
+ // Read from a single snapshot. Reading and writing the same large canvas
+ // in a loop otherwise forces a copy of the surface for every ripple.
+ const reflection=document.createElement('canvas')
+ reflection.width=W
+ reflection.height=shore
+ const source=reflection.getContext('2d')
+ if(!source)return
+ source.drawImage(canvas,0,0)
  for(let y=0;y<shore;y++){
    const dx=Math.round((rand()-.5)*(6+y*.25))
-   c.drawImage(canvas,0,shore-y-1,W,1,dx,shore+y,W,1)
+   c.drawImage(reflection,0,shore-y-1,W,1,dx,shore+y,W,1)
    c.fillStyle='rgba(12,17,54,'+(.24+rand()*.28)+')'
    c.fillRect(0,shore+y,W,1)
    c.fillStyle='rgba(255,218,166,'+rand()*.75+')'
    c.fillRect(center+(rand()-.5)*(88+y*.6),shore+y,rand()*55,1)
  }
+ return true
 }

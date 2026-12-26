@@ -131,13 +131,15 @@ async function undo(){
     assignment.value=null;assignmentTip.value='已撤销 '+result.undone+' 项归类。'+(result.skipped?'保留 '+result.skipped+' 项随后改动。':'')
   },'已核对本次撤销。')
 }
-const nameFor=(kind:'projects'|'lists',id:string|null)=>store.data?.[kind].find(item=>item.id===id)?.name
+const projectIndex=computed(()=>new Map(store.data?.projects.map(item=>[item.id,item.name])))
+const listIndex=computed(()=>new Map(store.data?.lists.map(item=>[item.id,item])))
 const dateFor=(task:Task)=>task.dueDate??task.startDate
 function dateLabel(date:string){
-  return date===store.minute.slice(0,10)?'今天':Number(date.slice(5,7))+'月'+Number(date.slice(8))+'日'
+  if(date===store.minute.slice(0,10))return '今天'
+  return (date.slice(0,4)!==store.minute.slice(0,4)?date.slice(0,4)+'年':'')+Number(date.slice(5,7))+'月'+Number(date.slice(8))+'日'
 }
-function listLabel(task:Task){return list.value==='*'?(nameFor('lists',task.listId)||'收集箱'):''}
-function projectLabel(task:Task){return project.value==='*'&&task.projectId?nameFor('projects',task.projectId)??'':''}
+function listLabel(task:Task){return list.value==='*'?(listIndex.value.get(task.listId??'')?.name||'收集箱'):''}
+function projectLabel(task:Task){return project.value==='*'&&task.projectId?projectIndex.value.get(task.projectId)??'':''}
 const taskEditor = ref<InstanceType<typeof TaskEditor>>()
 </script>
 
@@ -173,7 +175,7 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
           <div v-if="projectLabel(task)||listLabel(task)||dateFor(task)" class="board-task-footer">
             <div class="board-task-meta">
               <span v-if="projectLabel(task)" class="board-meta-label board-meta-project" :title="'项目：'+projectLabel(task)"><WorkspaceIcon name="layers"/><span>{{ projectLabel(task) }}</span></span>
-              <span v-if="listLabel(task)&&listLabel(task)!==projectLabel(task)" class="board-meta-label board-meta-list" :title="'清单：'+listLabel(task)"><i :style="{background:lists.find(item=>item.id===task.listId)?.color}"/><span>{{ listLabel(task) }}</span></span>
+              <span v-if="listLabel(task)&&listLabel(task)!==projectLabel(task)" class="board-meta-label board-meta-list" :title="'清单：'+listLabel(task)"><i :style="{background:listIndex.get(task.listId??'')?.color}"/><span>{{ listLabel(task) }}</span></span>
             </div>
             <time v-if="dateFor(task)" class="board-meta-date" :class="{'is-overdue':overdueAt(task,store.minute)}" :datetime="dateFor(task)!" :title="(task.dueDate?'截止 ':'开始 ')+dateFor(task)"><WorkspaceIcon name="calendar"/>{{ dateLabel(dateFor(task)!) }} {{ task.dueDate?task.dueTime:task.startTime }}</time>
           </div>
@@ -208,14 +210,14 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
 .board-filter :deep(button){height:34px;min-height:34px;font-size:12px}.board-tools :deep(.ui-button){min-height:34px}.board-assignment{color:var(--muted);font-size:12px}
 .board-lanes{display:none}
 .board-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px;align-items:start}
-.board-column{--stage:#ffa5a9;min-width:0;min-height:145px;padding:9px;border:1px solid color-mix(in srgb,var(--stage) 14%,var(--line));border-radius:10px;background:linear-gradient(to bottom,color-mix(in srgb,var(--stage) 8%,transparent),transparent 112px),var(--surface)}
+.board-column{container:lane / inline-size;--stage:#ffa5a9;min-width:0;min-height:145px;padding:9px;border:1px solid color-mix(in srgb,var(--stage) 14%,var(--line));border-radius:10px;background:linear-gradient(to bottom,color-mix(in srgb,var(--stage) 8%,transparent),transparent 112px),var(--surface)}
 .board-column[data-board-stage=doing]{--stage:#ffcd91}.board-column[data-board-stage=waiting]{--stage:#a8c4ff}.board-column[data-board-stage=done]{--stage:#a0dec6}
 .board-column.board-drop-active{border-color:var(--stage);outline:2px dashed var(--stage);outline-offset:-3px;background:color-mix(in srgb,var(--stage) 10%,var(--bg))}
 .board-lane-head{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:7px 8px;margin:0 0 7px;border-radius:7px;color:var(--stage);background:color-mix(in srgb,var(--stage) 10%,transparent)}
 .board-lane-head h3{display:flex;align-items:center;gap:6px;font-size:13px}.board-lane-head h3 svg{width:13px;height:13px}
 .board-lane-head small{font-size:11px;font-weight:650;line-height:1.5;min-width:22px;text-align:center;border-radius:999px;background:color-mix(in srgb,var(--stage) 13%,transparent)}
 .board-quick{display:flex;gap:4px;align-items:center;margin:0 0 6px}.board-quick input{flex:1;min-width:0;height:30px;padding:4px 7px;border:1px solid var(--line);background:var(--bg);font-size:12px}.board-quick button{flex:none}
-.board-task-card{display:grid;gap:6px;margin:6px 0 0;padding:10px;border:1px solid var(--line);border-inline-start:2px solid color-mix(in srgb,var(--stage) 65%,var(--line));background:var(--surface-raised);border-radius:8px;min-width:0}.board-task-card[draggable=true]{cursor:grab}.board-task-card:is(:hover,:focus-within){border-color:var(--stage);background:color-mix(in srgb,var(--stage) 6%,var(--surface-raised))}.board-card-dragging{opacity:.45}
+.board-task-card{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:6px 0 0;padding:10px;border:1px solid var(--line);border-inline-start:2px solid color-mix(in srgb,var(--stage) 65%,var(--line));background:var(--surface-raised);border-radius:8px;min-width:0}.board-task-card[draggable=true]{cursor:grab}.board-task-card:is(:hover,:focus-within){border-color:var(--stage);background:color-mix(in srgb,var(--stage) 6%,var(--surface-raised))}.board-card-dragging{opacity:.45}
 .board-card-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:start}
 .board-task-title{width:100%;min-width:0;align-self:center;text-align:left;padding:0;border:0;background:none;color:inherit;cursor:pointer}.board-task-title strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;line-height:1.45;font-size:13px;font-weight:620}.board-task-title:hover{color:var(--accent)}
 .board-follow-up{display:inline-block;vertical-align:1px;margin-inline-end:5px;padding:0 4px;border-radius:3px;background:#323047;color:#c4b9e7;font-size:9px;font-weight:550}
@@ -223,9 +225,15 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
 .board-stage-pill :deep(.ui-popover){width:32px;height:24px;display:block}.board-stage-pill :deep(.ui-popover>span:first-child){position:absolute!important;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
 .board-stage-pill :deep(.picker-trigger){width:32px;height:24px;min-height:24px;padding:2px 4px;display:flex;justify-content:flex-end;border:0;background:transparent;color:inherit;border-radius:6px}
 .board-stage-pill :deep(.picker-trigger>span:first-child){position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}.board-stage-pill :deep(.picker-panel){min-width:92px;z-index:4}.board-stage-pill :deep(.picker-chevron){font-size:10px}
-.board-task-footer{display:flex;align-items:center;justify-content:space-between;gap:7px;color:var(--muted);font-size:10px}.board-task-meta{display:flex;min-width:0;gap:7px;overflow:hidden}.board-meta-label{display:inline-flex;align-items:center;gap:3px;min-width:0}.board-meta-label>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.board-meta-project{color:#c3bfd8}.board-meta-label svg,.board-meta-date svg{width:10px;height:10px;flex:none}.board-meta-list i{width:5px;height:5px;border-radius:50%;background:var(--accent);flex:none}
+.board-task-footer{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:7px;color:var(--muted);font-size:11px}.board-task-meta{display:flex;min-width:0;gap:7px;overflow:hidden}.board-meta-label{display:inline-flex;align-items:center;gap:3px;min-width:0}.board-meta-label>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.board-meta-project{color:#c3bfd8}.board-meta-label svg,.board-meta-date svg{width:10px;height:10px;flex:none}.board-meta-list i{width:5px;height:5px;border-radius:50%;background:var(--accent);flex:none}
 .board-meta-date{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;flex:none;margin-inline-start:auto}.board-meta-date.is-overdue{color:#ffa5a9}
 .board-lane-empty{padding:10px 2px 5px;font-size:12px;color:var(--muted)}.board-more{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
 .board-dialog{width:min(720px,calc(100vw - 28px));padding:0}.board-dialog :deep(.editor-panel){position:static;border:0;background:none}
+@container lane (max-width:255px){
+  .board-task-footer{flex-wrap:wrap;gap:5px}
+  .board-task-meta{width:100%}
+  .board-meta-date{margin-inline-start:0}
+  .board-task-card{padding:8px}
+}
 @media(max-width:900px){.board-lanes{display:flex;flex-wrap:wrap;gap:4px;padding:3px;margin:0 0 10px;background:#191724;border:1px solid var(--line);border-radius:9px}.board-lanes button{padding:5px 9px;border:0;border-radius:6px;background:none;color:var(--muted);font-size:12px}.board-lanes button[aria-pressed=true]{background:#302747;color:#e0d5ff}.board-lanes small{font-size:10px;opacity:.85}.board-grid{display:block}.board-column:not(.board-column-current){display:none}}
 </style>

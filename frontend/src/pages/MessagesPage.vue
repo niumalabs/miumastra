@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import PageHeading from '../workbench/core/PageHeading.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute,useRouter } from 'vue-router'
 import { api } from '../api/client'
 import type { MessageRow, MessageDetail, MessagePage, MessageGroup, TaskInput } from '../api/types'
 import { useWorkspace } from '../stores/workspace'
@@ -21,7 +21,7 @@ import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import {channelApi,wechatStates,dingStates,type ChannelConnections} from '../api/channel-commands'
 import WechatSendForm from '../components/WechatSendForm.vue'
 
-const route=useRoute(),store=useWorkspace()
+const route=useRoute(),router=useRouter(),store=useWorkspace()
 const connections=ref<ChannelConnections|null>(null),composer=ref(false),sendDialog=ref<HTMLDialogElement>()
 const channelSettings={name:'settings',query:{section:'connections'}}
 const compactStates:Record<string,string>={connected:'已连接',paused:'已暂停',retrying:'重连中',connecting:'连接中',expired:'授权失效',disconnected:'已断开'}
@@ -45,7 +45,7 @@ async function loadChannels(){
   catch{if(ticket===channelEpoch)connections.value=null}
 }
 onMounted(loadChannels)
-watch(()=>route.name,name=>{if(name==='messages')void loadChannels()})
+watch(()=>router.currentRoute.value.name,name=>{if(name==='messages')void loadChannels()})
 onUnmounted(()=>{channelEpoch++;if(composer.value)store.editing=false})
 async function openComposer(){
   if(store.busy||store.editing||connections.value?.wechat?.outbound!=='ready')return
@@ -65,6 +65,8 @@ const {result,detail,selected,loading,error,change,load}=useIntakePage<MessageRo
   ()=>api.messages({q:queryString(route.query.q),channel:queryString(route.query.channel),month:queryString(route.query.month),group:group.value,page:queryString(route.query.page,'1')}),
   api.message,
 )
+// The category counts cover the whole inbox. Keep them stable while a new page loads.
+const categoryCounts=computed<MessagePage['counts']|undefined>(previous=>result.value?.counts??previous)
 watch(()=>route.query,query=>{q.value=queryString(query.q);channel.value=queryString(query.channel);month.value=queryString(query.month)})
 const channels=computed(()=>[{value:'',label:'全部来源'},...(result.value?.channels??[]).map(value=>({value,label:sourceName(value)}))])
 const mobileDetail=computed(()=>Boolean(selected.value)&&queryString(route.query.id)===selected.value&&!error.value)
@@ -132,18 +134,18 @@ async function removeArchived(){
     <section class="content-panel inbox-workbench" aria-label="消息收件箱">
       <div class="inbox-toolbar">
         <div class="inbox-tabs" role="group" aria-label="消息分类">
-          <button v-for="(label,key) in labels" :key="key" type="button" :aria-pressed="group===key" :disabled="store.editing||store.busy" @click="change({group:key,month:undefined,page:undefined,id:undefined})">{{ label }} <b :class="{attention:key==='pending'&&(result?.counts[key]??0)>0}">{{ result?.counts[key]??0 }}</b></button>
+          <button v-for="(label,key) in labels" :key="key" type="button" :aria-pressed="group===key" :disabled="store.editing||store.busy" @click="change({group:key,month:undefined,page:undefined,id:undefined})">{{ label }} <b :class="{attention:key==='pending'&&(categoryCounts?.[key]??0)>0}">{{ categoryCounts?.[key]??'–' }}</b></button>
         </div>
         <UiButton class="inbox-refresh" aria-label="刷新" title="刷新消息和渠道状态" :disabled="loading||store.editing||store.busy" @click="load();loadChannels()"><WorkspaceIcon name="review"/><span>刷新</span></UiButton>
       </div>
-      <div :class="{ 'show-detail':mobileDetail }" class="inbox-body">
-        <form v-if="!result||result.counts[group]||route.query.q||route.query.channel||route.query.month" class="inbox-search" role="search" aria-label="搜索消息" @submit.prevent="search">
+      <div :class="{ 'show-detail':mobileDetail }" class="inbox-body" :aria-busy="loading">
+        <form v-if="!categoryCounts||categoryCounts[group]||route.query.q||route.query.channel||route.query.month" class="inbox-search" role="search" aria-label="搜索消息" @submit.prevent="search">
           <div class="inbox-search-box"><input v-model="q" type="search" aria-label="搜索消息内容" placeholder="搜索消息原文或任务标题" maxlength="200" :disabled="store.editing||store.busy"><UiButton type="submit" :disabled="store.editing||store.busy">搜索</UiButton></div>
           <UiSelect label="消息月份" compact align-end v-model="month" :options="months" :disabled="store.editing||store.busy" @update:model-value="change({month:month||undefined,page:undefined,id:undefined})" />
           <UiSelect label="消息来源" compact align-end v-model="channel" :options="channels" :disabled="store.editing||store.busy" @update:model-value="change({channel:channel||undefined,page:undefined,id:undefined})" />
         </form>
         <div v-if="route.query.q||route.query.channel||route.query.month" class="inbox-search-status"><span class="muted" role="status">{{ loading?'正在搜索…':result?.total?'已找到 '+result.total+' 条':'没有匹配的消息' }}</span><button type="button" class="text-link" :disabled="store.editing||store.busy" @click="clearSearch">清除搜索</button></div>
-        <p v-if="error" role="alert" class="workspace-notice is-error">{{ error }}</p>
+        <p v-if="error" role="alert" class="workspace-notice is-error">{{ error }} <button type="button" class="text-link" @click="load">重试</button></p>
         <div v-if="groupedMessages.length" class="inbox-columns">
           <section class="inbox-list" aria-label="消息列表">
             <div class="intake-list inbox-rows">
@@ -179,7 +181,7 @@ async function removeArchived(){
             </div>
             <SourceTasks v-if="detail.group!=='task'&&detail.tasks.length" :tasks="detail.tasks" :message-id="detail.id" />
           </section>
-          <section v-else class="inbox-detail"><EmptyState title="选择一条消息" detail="查看原文及处理进度。" /></section>
+          <section v-else class="inbox-detail"><EmptyState :title="loading?'正在读取消息…':'选择一条消息'" :detail="loading?'':'查看原文及处理进度。'" /></section>
         </div>
         <section v-else class="inbox-empty">
           <EmptyState :icon="group==='pending'?'clock':group==='task'?'chat':'archive'" :title="loading?'正在读取消息…':route.query.q||route.query.channel||route.query.month?'没有匹配的消息':group==='pending'?'暂时没有待确认消息':group==='task'?'还没有任务记录':'还没有归档消息'" :detail="!loading&&!route.query.q&&!route.query.channel&&group==='task'?'消息转成任务后，可在这里查看任务进度和原文。':undefined" />

@@ -25,8 +25,13 @@ export function monthDays(month: string) {
   return Array.from({ length: count }, (_, index) => shiftDay(month + '-01', index - shift))
 }
 export const monthLabel = (month: string) => month.slice(0,4) + '年' + Number(month.slice(5)) + '月'
+// Short dates stay unambiguous around New Year, including multi-day tasks.
+export function shortDay(day:string, reference:string) {
+  return (day.slice(0,4)===reference.slice(0,4)?day.slice(5):day).replaceAll('-','/')
+}
+const dateTimeFormat=/* @__PURE__ */ new Intl.DateTimeFormat('zh-CN', {timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
 export function formatDateTime(value: string | number | null | undefined) {
   if(value===null||value===undefined||value==='') return '未设置'
   const date = new Date(value)
-  return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('zh-CN', {timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(date) : '日期待核对'
+  return Number.isFinite(date.getTime()) ? dateTimeFormat.format(date) : '日期待核对'
 }

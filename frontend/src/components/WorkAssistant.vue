@@ -201,7 +201,8 @@ const related=computed(()=>{
 </template>
 <style scoped>
 .assistant{min-width:0;container-type:inline-size;border:1px solid var(--line);background:linear-gradient(105deg,#9280ff12,transparent 75%);border-radius:14px;font-size:14px;overflow-wrap:anywhere;color:var(--text)}
-.assistant>summary{display:flex;gap:9px;align-items:center;list-style:none;padding:12px 16px;font-weight:650;cursor:pointer}
+.assistant>summary{display:flex;white-space:nowrap;gap:9px;align-items:center;list-style:none;padding:12px 16px;font-weight:650;cursor:pointer}
+.assistant>summary small{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .assistant>summary::after{content:'＋';margin-left:auto;color:var(--muted)}.assistant[open]>summary::after{content:'−'}
 .star{font-size:18px;color:var(--accent)}.desk,.editor,.answers{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:0 16px 16px}
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.flex,.bar>input{flex:1 1 160px;min-width:0}.flex{flex-basis:0}
@@ -212,5 +213,6 @@ const related=computed(()=>{
 .meta,small,.record summary{font-size:12px;font-weight:400;color:var(--muted);line-height:1.8}.record summary{cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 p{white-space:pre-wrap;line-height:1.75;margin:0}em,[role=alert]{color:var(--orange,#db9348);font-style:normal}
 .answers,.editor{background:#9c8bed10;border-radius:10px;padding:14px}.answers a{color:var(--accent);font-size:12px}
-@container(max-width:480px){.assistant>summary small{display:none}.record{grid-template-columns:18px minmax(0,1fr)}.record .minor{grid-column:2;justify-self:start}}
+@container (max-width:480px){.assistant>summary small{display:none}.record{grid-template-columns:18px minmax(0,1fr)}.record .minor{grid-column:2;justify-self:start}}
+@media(max-width:420px){.assistant>summary small{display:none}}
 </style>

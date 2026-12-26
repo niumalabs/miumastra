@@ -69,7 +69,11 @@ const projectCards=computed(()=>{
  return [...projects.value.values()].filter(p=>!p.deletedAt&&!p.archivedAt&&map.get(p.id)?.pending)
    .map(p=>({...p,...map.get(p.id)!})).sort((a,b)=>b.late-a.late||b.pending-a.pending).slice(0,3)
 })
-const week=computed(()=>Array.from(weekdays,(label,i)=>({label,count:completed.value.filter(t=>t.completedDate===shiftDay(monday.value,i)).length})))
+const week=computed(()=>{
+ const totals=new Map<string,number>()
+ for(const t of completed.value)if(t.completedDate)totals.set(t.completedDate,(totals.get(t.completedDate)??0)+1)
+ return Array.from(weekdays,(label,i)=>({label,count:totals.get(shiftDay(monday.value,i))??0}))
+})
 const max=computed(()=>Math.max(1,...week.value.map(d=>d.count)))
 const metricNotes=computed(()=>{
  const overdue=metrics.value[1].rows
@@ -121,6 +125,7 @@ const facts=computed(()=>{
  const now=Date.parse(day.value+'T00:00:00+08:00')
  const last=new Map<string,number>()
  for(const a of store.data?.taskActivities||[])if(a.kind==='progress')last.set(a.taskId,Math.max(last.get(a.taskId)||0,a.whenAt))
+ const todaySet=new Set(today.value)
  const risks=open.value.slice().sort((a,b)=>rank(a)-rank(b)||due(a).localeCompare(due(b))).flatMap(t=>{
    const project=projects.value.get(t.projectId||'')?.name
    const since=last.get(t.id)||t.createdAt||t.updatedAt
@@ -128,7 +133,7 @@ const facts=computed(()=>{
    const reason=[late(t)?'已逾期 '+t.dueDate:'',t.status==='waiting'?'等反馈':'',
      project&&age>=7?'已有 '+age+' 天未记录进展':'',
      t.priority==='high'&&!t.startDate&&!t.dueDate?'高优先级未安排日期':''].filter(Boolean)
-   if(!reason.length&&today.value.includes(t))reason.push('今日安排 '+(t.startTime||t.dueTime||''))
+   if(!reason.length&&todaySet.has(t))reason.push('今日安排 '+(t.startTime||t.dueTime||''))
    return reason.length?[{text:[reason.join('、'),project,'#'+t.number+' '+t.title].filter(Boolean).join(' · '),to:taskLink(t)}]:[]
  })
  return [...risks,...meetings.value.filter(m=>m.pending).map(m=>({text:m.title+' · '+m.pending+' 项会议待办',to:{name:'meetings',query:{id:m.id}}})),

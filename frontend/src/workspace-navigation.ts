@@ -1,4 +1,4 @@
-import type { RouteLocationRaw } from 'vue-router'
+import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router'
 
 export type WorkspaceSection = 'tasks'|'projects'|'knowledge'
 type NavEntry = { id:string; formalId:string;formalLabel?:string;label:string;icon:string;to:RouteLocationRaw }
@@ -29,6 +29,23 @@ export const workspaceNav:Record<WorkspaceSection,{label:string;links:NavEntry[]
     {id:'reviews',formalId:'review',formalLabel:'每日复盘',label:'复盘记录',icon:'review',to:{name:'reviews'}},
     {id:'reports',formalId:'reports',label:'日报 / 周报',icon:'report',to:{name:'reports'}},
   ]},
+}
+
+type Destination = Pick<RouteLocationNormalized, 'name' | 'query'>
+
+// Vue Router's active-link test ignores the query. Three views share /tasks.
+export function taskTabFor({name,query}: Destination) {
+  if(name==='tasks') return query.filters==='1'?'filters':query.status==='done'?'done':'tasks'
+  if(name==='today'||name==='upcoming'||name==='inbox') return name
+  return ''
+}
+
+// Search, sorting and date controls update the current page in place.
+export function workspacePageKey(route:Destination) {
+  const {name,query}=route
+  if(name==='tasks') return JSON.stringify([taskTabFor(route),query.list,query.project,query.meeting,query.message,query.scheduled])
+  if(name==='projects') return JSON.stringify([name,query.project])
+  return String(name)
 }
 
 export const formalNavModules = [
