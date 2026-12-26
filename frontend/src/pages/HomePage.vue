@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import WorkPlan from '../components/WorkPlan.vue'
+import WorkAssistant from '../components/WorkAssistant.vue'
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {useWorkspace,statusLabels} from '../stores/workspace'
 import {api} from '../api/client'
@@ -162,6 +164,7 @@ const facts=computed(()=>{
         <span class="metric-key">{{i===3?'周一至周日':'占未完成'}}</span>
       </button>
   </div>
+  <WorkAssistant style="margin:0 18px"/>
   <div class="extras">
     <WorkBrief v-if="visible('跟进与简报')" :facts="facts"/>
     <details class="layout">
@@ -183,6 +186,8 @@ const facts=computed(()=>{
     <div class="stack" v-show="layout.groups[0].some(visible)">
       <article v-show="visible('今日重点')" :style="order(0,'今日重点')">
         <h2><Icon name="bolt"/>{{metrics[current]?.label||'今日重点'}}<button v-if="current>=0" @click="select(current)">返回重点</button><RouterLink v-else to="/tasks">全部任务 ›</RouterLink></h2>
+        <WorkPlan v-if="current<0&&store.data?.backup"/>
+        <template v-else>
         <RouterLink class="line" :class="{urgent:late(t)}" v-for="t in focus.slice(0,more?focus.length:5)" :key="t.id" :to="taskLink(t)">
           <em :class="{risk:late(t)}">#{{t.number}}</em>
           <span><b>{{t.title}}</b><small>{{[projects.get(t.projectId||'')?.name,listOf(t)?.name||'待分类',t.status==='done'?t.completedDate:t.dueDate?'截止 '+t.dueDate.slice(5):''].filter(Boolean).join('　·　')}}</small></span>
@@ -190,11 +195,12 @@ const facts=computed(()=>{
         </RouterLink>
         <p v-if="!focus.length" class="empty">{{current<0?'当前没有需要优先处理的任务':'暂无相关任务'}}</p>
         <button class="expand" v-if="focus.length>5" @click="more=!more">{{more?'收起':'展开其余 '+(focus.length-5)+' 项'}}</button>
+        </template>
       </article>
       <article v-show="visible('项目动态')" :style="order(0,'项目动态')" v-if="projectCards.length">
         <h2><Icon name="folder"/>项目动态<RouterLink to="/projects">全部项目 ›</RouterLink></h2>
         <div class="projects">
-          <RouterLink v-for="p in projectCards" :key="p.id" :to="{name:'tasks',query:{project:p.id}}">
+          <RouterLink v-for="p in projectCards" :key="p.id" :to="{name:'projects',query:{project:p.id}}">
             <div class="meter" :style="{'--fill':(100*p.done/(p.done+p.pending))+'%'}"><span>{{Math.round(100*p.done/(p.done+p.pending))}}%</span></div>
             <b>{{p.name}}</b><small :class="{risk:p.late}">{{p.pending}} 项待办 {{p.late?' · '+p.late+' 项逾期':''}}</small>
             <small>已完成 {{p.done}} / {{p.pending+p.done}}</small>

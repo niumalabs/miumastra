@@ -28,7 +28,7 @@ function setup(t){
       const body=JSON.parse(options.body),system=body.messages[0].content;
       const input=JSON.parse(body.messages.at(-1).content);
       calls.push(input);
-      const output=input.lists?{listId:'client',confidence:'high',evidence:'示例公司总部'}:
+      const output=input.sources&&input.mode?[{ref:'1',evidence:'演示',text:'准备演示'}]:input.lists?{listId:'client',confidence:'high',evidence:'示例公司总部'}:
         system.includes('共同原文')?{assignments:[{taskId:input.tasks[0].id,projectId:input.projects[0].id,
         confidence:'high',evidence:'专用迁移交付材料'}]}:
         system.includes('待办提取器')?{intent:'task',confidence:'high',action:input.text.endsWith('交流样例平台')?'交流样例平台':input.text,timeEvidence:'下午4点'}:
@@ -406,4 +406,15 @@ test('brief binds the confirmed model and drops invented and duplicate reference
   await assert.rejects(send({target:'old',items:['跟进示例']}),/重新确认/);
   assert.deepEqual(await send({target:'current',items:['跟进示例']}),[{ref:'1',advice:'核对进展'}]);
   assert.equal(runs,1);
+});
+
+test('assistant uses the confirmed daily gateway for all modes with a mocked provider',async t=>{
+  const {askAssistant}=await import('../database/work-assistant.mjs');
+  const {models,calls}=setup(t);
+  const {target}=models.reportTarget('daily');
+  for(const mode of ['问答','提取任务','会议决策','承诺排查','日报','周报','项目汇报','客户拜访总结']){
+    const result=await askAssistant(models,{mode,target,question:'如何准备',items:['演示']},65432,AbortSignal.timeout(5000));
+    assert.equal(result[0].evidence,'演示');
+    assert.equal(calls.at(-1).mode,mode);
+  }
 });

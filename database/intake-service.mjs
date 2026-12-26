@@ -256,5 +256,10 @@ export function createIntakeService(db,{clock=Date.now}={}) {
     });
   }
 
-  return {messageOrigins,listMeetings,getMeeting,updateMeeting,deleteMeeting,createMeetingTask,listMessages,getMessage,convertMessage,archiveMessage,deleteArchivedMessage};
+  function searchableMessages(){
+    return db.prepare(messageView+`SELECT c.id,c.channel,c.received_at,c.group_name,m.body,
+      1+CAST((row_number() OVER (PARTITION BY c.group_name ORDER BY c.received_at DESC,c.id)-1)/$size AS INTEGER) AS position
+      FROM classified c JOIN messages m ON c.id=m.id`).iterate({channel:'',q:'',id:'',month:'',size:pageSize});
+  }
+  return {searchableMessages,messageOrigins,listMeetings,getMeeting,updateMeeting,deleteMeeting,createMeetingTask,listMessages,getMessage,convertMessage,archiveMessage,deleteArchivedMessage};
 }

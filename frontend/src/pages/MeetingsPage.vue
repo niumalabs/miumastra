@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkAssistant from '../components/WorkAssistant.vue'
 import PageHeading from '../workbench/core/PageHeading.vue'
 import MeetingOutline from "../components/MeetingOutline.vue"
 import WorkspaceIcon from "../components/WorkspaceIcon.vue"
@@ -206,6 +207,7 @@ async function create(draft:TaskInput,attachments?:AttachmentDraft){
         <section v-else-if="mode==='delete'" class="editor-panel hearing-editor"><h2>删除这条纪要？</h2><p class="muted">删除后停止同步，已关联的任务保留。</p><div class="form-footer"><UiButton :disabled="store.busy" @click="close">取消</UiButton><UiButton variant="danger" :disabled="store.busy" @click="remove">确认删除</UiButton></div></section>
         <div v-else-if="mode==='task'" class="hearing-editor"><TaskEditor heading="新建会议任务" :initial="{notes:detail.title}" @save="create" @cancel="close" /></div>
         <template v-else>
+          <WorkAssistant :key="detail.id" :meeting-id="detail.id"/>
           <div class="hearing-document-grid">
             <section class="hearing-minutes" aria-label="纪要正文">
               <MeetingSummary v-if="reading.points.length" :key="detail.id+detail.revision" :reading="reading"/>

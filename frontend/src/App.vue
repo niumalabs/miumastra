@@ -6,6 +6,7 @@ import WorkspaceIcon from './components/WorkspaceIcon.vue'
 import WorkspaceTodayRail from './components/WorkspaceTodayRail.vue'
 import TaskSearchDialog from './components/TaskSearchDialog.vue'
 import SettingsPage from './pages/SettingsPage.vue'
+import {useWorkAlerts} from './composables/work-plan'
 import { useWorkspace } from './stores/workspace'
 import { createWorkspaceRefreshQueue,subscribeWorkspaceEvents } from './api/workspace-live'
 import { usePreferences } from './stores/preferences'
@@ -16,6 +17,7 @@ import { scopeTask,taskIsOpen } from './composables/task-views'
 import { shiftDay,today,validDay } from './composables/dates'
 
 const store=useWorkspace(),preferences=usePreferences(),route=useRoute(),router=useRouter()
+useWorkAlerts()
 // Hide only the floating notice. Dialogs still need the underlying error and message.
 const noticeVisible=ref(false)
 watch(()=>store.noticeVersion,(_,__,onCleanup)=>{

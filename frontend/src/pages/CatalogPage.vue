@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import WorkPlan from '../components/WorkPlan.vue'
+import WorkAssistant from '../components/WorkAssistant.vue'
 import { useConfirm } from '../components/use-confirm'
 const confirmAction = useConfirm()
 import PageHeading from '../workbench/core/PageHeading.vue'
@@ -126,6 +128,8 @@ async function saveProject(input:ProjectInput){
           <progress aria-label="任务进度" :value="scope.ratio" max="100"/>
         </div>
       </section>
+      <WorkPlan :project-id="scope.id"/>
+      <WorkAssistant :key="scope.id" :project-id="scope.id"/>
     </template>
     <PageHeading v-else :title="isProject?'项目总览':'清单管理'" :summary="isProject?'查看任务进度和逾期情况':rows.length+' 个清单'" :glyph="isProject?'folder':'layers'" tone="planning">
       <UiButton variant="primary" :disabled="store.editing || store.busy" @click="start()">＋ 新建{{ title }}</UiButton>

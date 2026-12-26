@@ -1,6 +1,7 @@
-import {fail,readBody} from './workspace-request.mjs';
+import {askAssistant} from './work-assistant.mjs';
+import {fail,readBody,whileConnected} from './workspace-request.mjs';
 
-export function registerTaskRoutes(routes,{tasks,catalog,board,modelSettings,intake,organizer},
+export function registerTaskRoutes(routes,{tasks,catalog,board,modelSettings,intake,organizer,assistant},
   {projectAssist},{localRelease,workbenchDirectory,projectTarget,withAttachments}){
   const post=(path,command,status=200)=>routes.set('/api/'+path,async context=>{
     if(context.req.method!=='POST')fail(404,'接口不存在');
@@ -31,6 +32,12 @@ export function registerTaskRoutes(routes,{tasks,catalog,board,modelSettings,int
   post('tasks/update',(body,{token})=>({
     task:withAttachments(body,token,()=>tasks.update(body.id,body.patch,actor(body)),body.id)
   }));
+  if(localRelease&&assistant){
+    post('assistant/search',body=>assistant.search(body));
+    post('assistant/apply',body=>({task:assistant.apply(body)}));
+    post('assistant/ask',(body,{port,res})=>whileConnected(res,signal=>
+      askAssistant(modelSettings,{...body,...assistant.verify(body)},port,AbortSignal.any([signal,AbortSignal.timeout(85000)]))));
+  }
   post('tasks/brief-target',()=>{
     const route=localRelease&&modelSettings.reportTarget('daily');
     return route?{target:route.target,host:route.host,label:route.label}:{};

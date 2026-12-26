@@ -1,3 +1,4 @@
+import {createWorkAssistant} from './work-assistant.mjs';
 import {recordModelRun} from './model-runs.mjs';
 import {createWorkbenchModelSettings} from './workbench-model-settings.mjs';
 import {createAttachmentService} from './attachment-service.mjs';
@@ -21,6 +22,7 @@ export function createWorkspaceServices({db,clock,workbenchDirectory,frontendDir
   const attachmentService=(workbenchDirectory||frontendDirectory)&&workspaceDirectory?createAttachmentService(db,{tasks,workspaceDirectory,clock}):null;
   const modelSettings=(workbenchDirectory||frontendDirectory)&&workspaceDirectory?createWorkbenchModelSettings(workspaceDirectory,{clock,record:event=>recordModelRun(db,event)}):null;
   const notificationSettings=(workbenchDirectory||frontendDirectory)?createNotificationSettings(db,{clock}):null;
-  return {tasks,catalog,reports,reminders,intake,organizer,filtersService,board,
+  const assistant=createWorkAssistant(db,{tasks,catalog,intake,clock});
+  return {tasks,catalog,reports,reminders,intake,organizer,filtersService,board,assistant,
     attachmentService,modelSettings,notificationSettings};
 }
