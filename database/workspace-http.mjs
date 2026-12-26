@@ -1,3 +1,4 @@
+import {registerSalesRoutes} from './sales-service.mjs';
 import {recentModelRuns} from './model-runs.mjs';
 import {cloudTrial} from './icloud-trial.mjs';
 import {registerReportRoutes} from './workspace-report-routes.mjs';
@@ -117,6 +118,7 @@ export function createWorkspaceHttpServer(options,compose){
   if(workbenchDirectory||frontendDirectory)registerChannelRoutes(routes,services,options);
   registerTaskRoutes(routes,shared,services,{localRelease,workbenchDirectory,projectTarget,withAttachments});
   const sessions=createWorkspaceSessions({key,clock,localRelease,acceptance,tryout});
+  if(frontendDirectory||localRelease)registerSalesRoutes(routes,shared,sessions);
   const events=createPreviewEvents(db,{clock,sessionActive:sessions.active});
   const importChecks=new Map(), importByteLimit=workspaceBackupLimit+1024*1024;
   const importSummary=({counts,warnings})=>({

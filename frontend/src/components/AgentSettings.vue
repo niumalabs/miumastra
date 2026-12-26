@@ -7,7 +7,7 @@ import {useConfirm} from './use-confirm'
 
 type Grant={assign?:boolean;reminders?:boolean;drafts?:boolean;agent:string;write:boolean;reports:boolean;expiresAt:number}
 const assign=ref(false),reminders=ref(false),drafts=ref(false)
-const actions={assign_task:'调整归属',save_report_draft:'保存报告草稿',create_task:'新建',record_progress:'记录进展',complete_task:'完成',close_task:'关闭'}
+const actions={submit_assignment:'交回委派成果',assign_task:'调整归属',save_report_draft:'保存报告草稿',create_task:'新建',record_progress:'记录进展',complete_task:'完成',close_task:'关闭'}
 type Entry={at:number;agent:string;action:keyof typeof actions;number:number}
 type Access={grants:Grant[];token?:string;writes:Entry[];praxis?:PraxisStatus;warning?:string}
 const praxis=ref<PraxisStatus>(),temporaryOpen=ref(false),loaded=ref(false)

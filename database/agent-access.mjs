@@ -31,6 +31,10 @@ export function createAgentAccess(db,shared,clock,praxis=null){
       const prior=[...grants].find(([,g])=>g.agent===agent);
       if(praxisActions.has(action)){
         const fields=['agent','action','confirmed',...praxisActions.get(action)];
+        if(action==='configure-praxis'&&Object.hasOwn(body,'sales')){
+          fields.push('sales');
+          if(body.sales?.projectId&&!shared.catalog?.listProjects().some(p=>p.id===body.sales.projectId))fail(400,'请选择有效项目。');
+        }
         if(!praxis||agent!==praxisAgent||Object.keys(body).some(k=>!fields.includes(k)))
           fail(400,'请核对本机开物授权范围。');
         if(action!=='revoke-praxis'){
@@ -58,7 +62,7 @@ export function createAgentAccess(db,shared,clock,praxis=null){
           ...(body.drafts===true&&reports?{drafts:true}:{}),expiresAt:clock()+3600000});
       }else fail(400,'无效的授权操作');
     }
-    const writes=recent.all().filter(row=>validId(row.agent)&&(row.action==='save_report_draft'||Number.isSafeInteger(row.number)&&
+    const writes=recent.all().filter(row=>validId(row.agent)&&(['submit_assignment','save_report_draft'].includes(row.action)||Number.isSafeInteger(row.number)&&
       ['create_task','record_progress','complete_task','close_task','assign_task'].includes(row.action)));
     return {writes,grants:[...grants.values()],...(token?{token}:{}),...(praxis?{praxis:praxis.status()}:{}),...(warning?{warning}:{})};
   }

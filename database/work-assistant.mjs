@@ -1,3 +1,4 @@
+import {hashOf} from './sales-fields.mjs';
 import {inTransaction} from './sqlite.mjs';
 import {fail} from './workspace-request.mjs';
 import {questionMatcher} from './assistant-relevance.mjs';
@@ -18,8 +19,8 @@ const addLink=(map,key,t)=>{
 };
 
 // Build a bounded view on demand. No second index containing private messages.
-export function createWorkAssistant(db,{tasks,catalog,intake,clock=Date.now}){
-  function search({q='',question='',projectId='',meetingId='',kind='',from='',until='',page=1}){
+export function createWorkAssistant(db,{tasks,catalog,intake,documents,clock=Date.now}){
+  function search({q='',question='',projectId='',meetingId='',kind='',from='',until='',page=1},scope={}){
     if(![q,projectId,meetingId,kind,from,until].every(v=>typeof v==='string'&&v.length<=240)||
        typeof question!=='string'||question.length>1200||(kind&&!kinds.includes(kind))||!Number.isSafeInteger(page)||page<1||
        [from,until].some(v=>v&&!/^\d{4}-\d\d-\d\d$/.test(v))||(from&&until&&from>until))fail(400,'请核对检索条件');
@@ -41,12 +42,18 @@ export function createWorkAssistant(db,{tasks,catalog,intake,clock=Date.now}){
     const scoped=projectId?[projects.get(projectId)]:anchor?[...related].map(id=>projects.get(id)).filter(Boolean):[];
     const rows=[];
     function add(type,id,at,title,body,ids=[],extra={}){
-      if(kind&&kind!==type)return;
+      if(kind&&kind!==type||scope.ids&&!scope.ids.has(type+':'+id))return;
       const date=at?dayOf(at):'';
       if((from&&date<from)||(until&&(!date||date>until)))return;
       const linked=[...ids].map(key=>all.get(key)).filter(Boolean);
       const pids=[...new Set([...linked.map(t=>t.projectId),extra.projectId].filter(Boolean))];
+      if(scope.strict&&projectId&&(pids.length!==1||pids[0]!==projectId||linked.some(t=>t.projectId!==projectId)))return;
       const names=pids.map(key=>projects.get(key)?.name).filter(Boolean).join('、');
+      if(scope.source){
+        extra.projects=pids;
+        extra.fingerprint=hashOf([type,title,body,extra.digest,extra.position,extra.location]);
+        if(scope.raw)extra.body=body;
+      }
       const text=terms.length||scoped.length?(title+' '+body).toLowerCase():'';
       let mention=false;
       if((projectId||anchor)&&!(type==='meeting'&&id===meetingId)&&!scoped.some(p=>pids.includes(p.id))&&
@@ -71,9 +78,24 @@ export function createWorkAssistant(db,{tasks,catalog,intake,clock=Date.now}){
       const t=all.get(a.task_id);
       if(t)add('progress',a.id,a.occurred_at,'#'+t.number+' '+t.title,a.detail||status[t.status],[t.id],{taskId:t.id});
     }
-    if(!kind||kind==='attachment')for(const a of db.prepare('SELECT id,name,task_id FROM attachments').iterate()){
+    if(!kind||kind==='attachment')for(const a of db.prepare('SELECT id,name,task_id,digest FROM attachments').iterate()){
       const t=all.get(a.task_id);
-      if(t)add('attachment',a.id,t.updatedAt,a.name,'所属任务 #'+t.number+' '+t.title,[t.id],{taskId:t.id});
+      if(!t||projectId&&t.projectId!==projectId||scope.ids&&!scope.ids.has('attachment:'+a.id))continue;
+      const label='所属任务 #'+t.number+' '+t.title;
+      const parts=documents&&(scope.source||terms.length||match)?documents.parts(a.id,a.digest):[];
+      const requested=scope.positions?.get(a.id);
+      let part;
+      if(requested!=null)part=parts[requested];
+      else if(terms.length)part=parts.find(p=>terms.every(term=>[a.name,t.title,p.location,p.text,projects.get(t.projectId)?.name||''].some(s=>s.toLowerCase().includes(term))));
+      else if(match){
+        let best=0;
+        for(const p of parts){
+          const rank=match({type:'attachment',date:dayOf(t.updatedAt),body:p.text,title:a.name,linked:[t],pids:[t.projectId].filter(Boolean)});
+          if(rank&&rank.score>best){part=p;best=rank.score;}
+        }
+      }else part=parts[0];
+      const extra={taskId:t.id,...(scope.source?{digest:a.digest}:{}),...(part?{location:part.location,position:part.position}:{})};
+      add('attachment',a.id,t.updatedAt,a.name,part?part.location+' · '+part.text:label,[t.id],extra);
     }
     if(!kind||kind==='meeting')for(const m of db.prepare('SELECT id,title,summary,recorded_at FROM meetings WHERE deleted_at IS NULL').iterate())
       add('meeting',m.id,Date.parse(m.recorded_at)||0,m.title,m.summary||'',meetings.get(m.id));
@@ -81,10 +103,10 @@ export function createWorkAssistant(db,{tasks,catalog,intake,clock=Date.now}){
       add('message',m.id,m.received_at,m.channel==='weixin'?'微信消息':m.channel==='dingtalk'?'钉钉消息':'消息',m.body||'',messages.get(m.id),{group:m.group_name,page:m.position});
     rows.sort((a,b)=>b.score-a.score||b.at-a.at||a.id.localeCompare(b.id));
     const start=(page-1)*limit;
-    const items=rows.slice(start,start+limit);
+    const items=scope.all?rows:rows.slice(start,start+limit);
     for(const r of items){
       delete r.score;
-      if(r.kind==='meeting'||r.kind==='message'){
+      if(!scope.source&&(r.kind==='meeting'||r.kind==='message')){
         const linked=[...((r.kind==='meeting'?meetings:messages).get(r.id)||[])].map(id=>all.get(id));
         const trail=linked.map(t=>'#'+t.number+' '+status[t.status]+' '+t.title).join('、').slice(0,240);
         if(trail)r.excerpt='关联任务 '+trail+'\n'+r.excerpt;

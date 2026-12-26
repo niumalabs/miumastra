@@ -1,3 +1,4 @@
+import {salesTools,salesRead,salesSubmit} from './sales-agent.mjs';
 import {createHash} from 'node:crypto';
 import {inTransaction} from './sqlite.mjs';
 import {createWorkspaceAdapters} from './workspace-adapters.mjs';
@@ -47,6 +48,8 @@ const outputs={
 };
 const writeReceipt=entity({version,id:string,number,revision:number,status,replayed:{type:'boolean'}});
 for(const [name,spec] of Object.entries(definitions))spec.outputSchema=outputs[name]??writeReceipt;
+const salesDefinitions=salesTools(write);
+Object.assign(definitions,salesDefinitions);
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const problem=code=>{throw Object.assign(Error(code),{agentCode:code});};
 function response(value,isError=false){
@@ -57,11 +60,12 @@ function paginate(rows,{offset=0,limit=20}){
   const items=rows.slice(offset,offset+limit);
   return {items,total:rows.length,nextOffset:offset+items.length<rows.length?offset+items.length:null};
 }
-export function createAgentTools(db,{tasks,catalog,reports,reminders,notificationSettings},clock=Date.now){
+export function createAgentTools(db,{tasks,catalog,reports,reminders,notificationSettings,sales},clock=Date.now){
   const adapters=createWorkspaceAdapters(db,{clock});
   const sources=db.prepare('SELECT DISTINCT source_kind kind FROM task_sources WHERE task_id=? ORDER BY source_kind');
   const receipt=db.prepare("SELECT detail_json FROM audit_logs WHERE id=? AND operation='agent_write_v1'");
-  function read(name,a){
+  function read(grant,name,a){
+    if(Object.hasOwn(salesDefinitions,name))return salesRead(sales,grant,name,a);
     if(name==='list_tasks'){
       for(const date of [a.from,a.until]){
         if(date!==undefined&&(!Number.isFinite(Date.parse(date))||date<'0001-01-01'||new Date(date).toISOString().slice(0,10)!==date))problem('INVALID_INPUT');
@@ -87,7 +91,8 @@ export function createAgentTools(db,{tasks,catalog,reports,reminders,notificatio
       activities:row.activities.map(event=>pick(event,['kind','detail','occurredOn']))}));
     return {...period,...result};
   }
-  function apply(agent,name,a){
+  function apply(grant,name,a){
+    const {agent}=grant;
     const {confirmed,idempotencyKey,...fields}=a;
     const id='agent:v1:'+hash([agent,idempotencyKey]);
     const signature=hash([name,fields]);
@@ -96,6 +101,12 @@ export function createAgentTools(db,{tasks,catalog,reports,reminders,notificatio
       const previous=JSON.parse(old.detail_json);
       if(previous.signature!==signature)problem('KEY_CONFLICT');
       return {...previous.receipt,replayed:true};
+    }
+    if(name==='submit_assignment'){
+      const result=salesSubmit(sales,grant,a);
+      db.prepare("INSERT INTO audit_logs VALUES(?,'agent_write_v1','assignment',?,?,?)")
+        .run(id,result.id,clock(),JSON.stringify({agent,name,signature,receipt:result}));
+      return {...result,replayed:false};
     }
     if(name==='save_report_draft'){
       const saved=reports.saveReport({kind:a.kind,day:a.date,body:a.body,expectedRevision:a.expectedRevision});
@@ -133,6 +144,7 @@ export function createAgentTools(db,{tasks,catalog,reports,reminders,notificatio
   }
   function tools(grant){
     return Object.entries(definitions).filter(([name,def])=>
+      Object.hasOwn(salesDefinitions,name)?!!(sales&&grant.sales&&(def.annotations.readOnlyHint?grant.allowedReads:grant.allowedWrites)?.includes(name)):
       // Persistent grants list individual tools. New tools require a new scope.
       grant.allowedReads?(def.annotations.readOnlyHint?grant.allowedReads:grant.allowedWrites).includes(name):
       name==='assign_task'?grant.assign===true:
@@ -147,10 +159,10 @@ export function createAgentTools(db,{tasks,catalog,reports,reminders,notificatio
     let a;
     try{a=paramsFor(spec.inputSchema,args);}catch{return response({error:'INVALID_INPUT'},true);}
     try{
-      const result=spec.annotations.readOnlyHint?read(name,a):inTransaction(db,()=>apply(grant.agent,name,a));
+      const result=spec.annotations.readOnlyHint?read(grant,name,a):inTransaction(db,()=>apply(grant,name,a));
       return response(result);
     }catch(error){
-      const code=error.agentCode??({400:'INVALID_INPUT',404:'NOT_FOUND',409:'CONFLICT'})[error.status]??'UNAVAILABLE';
+      const code=error.agentCode??({400:'INVALID_INPUT',403:'NOT_ALLOWED',404:'NOT_FOUND',409:'CONFLICT'})[error.status]??'UNAVAILABLE';
       return response({error:code},true);
     }
   }

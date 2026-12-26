@@ -12,6 +12,15 @@ export const pairingExpired=(record,now)=>record?.expiresAt!=null&&now>=record.e
 // An opaque compare-and-swap value. Do not expose the keychain account or MAC.
 export const pairingRevision=record=>record?createHash('sha256').update(record.id).digest('hex').slice(0,24):null;
 
+// A v3 approval names new capabilities explicitly. v1/v2 credentials never
+// imply access to project materials, messages or delegated work.
+export function validSalesScope(s){
+  return !!s&&typeof s==='object'&&!Array.isArray(s)&&Object.keys(s).length===4&&
+    ['none','read','submit'].includes(s.assignments)&&typeof s.materials==='boolean'&&typeof s.only==='boolean'&&
+    typeof s.projectId==='string'&&s.projectId.length<=240&&!/[\u0000-\u001f]/.test(s.projectId)&&s.projectId===s.projectId.trim()&&
+    (s.materials||s.assignments!=='none')&&(!s.only||(!s.materials&&s.assignments!=='none'));
+}
+
 export function privateHome(home){
   const s=lstatSync(home);
   if(!s.isDirectory()||s.mode&0o077||s.uid!==process.getuid())throw Error('UNSAFE_DIRECTORY');
@@ -23,7 +32,8 @@ export function proof(record,secret){
   const {version,id,workspace,reports,issuedAt,write,drafts,reminders,expiresAt}=record;
   // 1.7.13 approvals retain their original read-only scope and signature.
   const fields=[version,praxisAgent,id,workspace,reports,issuedAt];
-  if(version===2)fields.push(write,drafts,reminders,expiresAt);
+  if(version>=2)fields.push(write,drafts,reminders,expiresAt);
+  if(version===3)fields.push(record.sales.materials,record.sales.assignments,record.sales.only,record.sales.projectId);
   return createHmac('sha256',secret).update(JSON.stringify(fields)).digest('hex');
 }
 export function matches(record,secret){
@@ -35,16 +45,17 @@ export function readPairing(home){
   const path=pairingPath(home);
   let s;
   try{s=lstatSync(path);}catch(e){if(e.code==='ENOENT')return null;throw e;}
-  if(!s.isFile()||s.nlink!==1||s.uid!==process.getuid()||s.mode&0o077||s.size>1024)throw Error('UNSAFE_PAIRING');
+  if(!s.isFile()||s.nlink!==1||s.uid!==process.getuid()||s.mode&0o077||s.size>2048)throw Error('UNSAFE_PAIRING');
   const record=JSON.parse(readFileSync(path,'utf8'));
-  if(![1,2].includes(record?.version)||typeof record.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(record.id)||
+  if(![1,2,3].includes(record?.version)||typeof record.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(record.id)||
     typeof record.digest!=='string'||!/^[a-f0-9]{64}$/.test(record.digest)||
     !Number.isSafeInteger(record.issuedAt)||record.issuedAt<0||typeof record.reports!=='boolean'||typeof record.workspace!=='string')throw Error('INVALID_PAIRING');
   if(record.version===1){
     if(Object.keys(record).length!==6)throw Error('INVALID_PAIRING');
   }else{
     const {write,drafts,reminders,reports,expiresAt,issuedAt}=record;
-    if(Object.keys(record).length!==10||![write,drafts,reminders].every(v=>typeof v==='boolean')||
+    if(record.version===3&&(!validSalesScope(record.sales)||record.sales.only&&(write||drafts||reminders||reports)))throw Error('INVALID_PAIRING');
+    if(Object.keys(record).length!==(record.version===3?11:10)||![write,drafts,reminders].every(v=>typeof v==='boolean')||
       (drafts&&(!write||!reports))||
       (expiresAt!==null&&(!Number.isSafeInteger(expiresAt)||expiresAt<=issuedAt||expiresAt-issuedAt>maxMinutes*60000)))
       throw Error('INVALID_PAIRING');

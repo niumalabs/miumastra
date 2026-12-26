@@ -1,7 +1,7 @@
 import {randomBytes,randomUUID} from 'node:crypto';
 import {lstatSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {macCredential,matches,maxMinutes,pairingExpired,pairingPath,pairingRevision,
+import {macCredential,matches,maxMinutes,validSalesScope,pairingExpired,pairingPath,pairingRevision,
   praxisAgent,praxisHome,privateHome,proof,readPairing} from './praxis-credential.mjs';
 import {fail} from './workspace-request.mjs';
 import {praxisTransport} from './praxis-transport.mjs';
@@ -16,17 +16,20 @@ export function localPraxisAccess({workspaceDirectory,clock,acceptance,tryout}){
 }
 
 function permissions(record){
-  return {reports:record.reports,write:record.version===2&&record.write,
-    drafts:record.version===2&&record.drafts,reminders:record.version===2&&record.reminders};
+  return {reports:record.reports,write:record.version>=2&&record.write,
+    drafts:record.version>=2&&record.drafts,reminders:record.version>=2&&record.reminders,...(record.version===3?{sales:record.sales}:{})};
 }
 
 function grantFor(record){
   const scope=permissions(record);
-  const allowedReads=['list_tasks','list_catalog'];
+  const allowedReads=scope.sales?.only?[]:['list_tasks','list_catalog'];
   if(scope.reports)allowedReads.push('get_report','get_report_materials');
   if(scope.reminders)allowedReads.push('list_reminders','get_reminder_settings');
   const allowedWrites=scope.write?['create_task','assign_task','record_progress','complete_task','close_task']:[];
   if(scope.drafts)allowedWrites.push('save_report_draft');
+  if(scope.sales?.materials)allowedReads.push('search_materials','get_project_brief');
+  if(scope.sales&&scope.sales.assignments!=='none')allowedReads.push('list_assignments');
+  if(scope.sales?.assignments==='submit')allowedWrites.push('submit_assignment');
   return {agent:praxisAgent,...scope,allowedReads,allowedWrites};
 }
 
@@ -85,10 +88,14 @@ export function createPraxisAccess(home,credential,clock=Date.now){
   function enable(reports,stillActive){
     return configure({reports,write:false,reminders:false,drafts:false,durationMinutes:null,expectedRevision:null},stillActive);
   }
-  async function configure({reports,write,reminders,drafts,durationMinutes,expectedRevision},stillActive){
+  async function configure({reports,write,reminders,drafts,durationMinutes,expectedRevision,sales},stillActive){
     if(pending)fail(409,'开物授权处理中，请稍后刷新。');
     if(![reports,write,reminders,drafts].every(v=>typeof v==='boolean')||(drafts&&(!reports||!write)))
       fail(400,'请核对开物权限。保存草稿需要读写权限和报告读取权限。');
+    if(sales!==undefined){
+      if(!validSalesScope(sales)||sales.only&&(write||reports||drafts||reminders))fail(400,'请核对资料及委派权限。');
+      sales={...sales};
+    }
     let prior;
     try{prior=current();}catch{fail(409,'开物授权记录异常，请先清除授权。');}
     if(pairingRevision(prior)!==expectedRevision)fail(409,'开物授权已变化，请刷新授权后重试。');
@@ -110,7 +117,7 @@ export function createPraxisAccess(home,credential,clock=Date.now){
         fail(409,'工作区或开物授权已变化，请刷新后重试。');
       const issuedAt=clock();
       const expiresAt=deadline(durationMinutes,prior,issuedAt);
-      const record={version:2,id,workspace,issuedAt,expiresAt,write,reports,drafts,reminders};
+      const record={version:sales?3:2,id,workspace,issuedAt,expiresAt,write,reports,drafts,reminders,...(sales?{sales}:{})};
       record.digest=proof(record,secret);
       // Keep the old approval usable up to an atomic swap. A connection
       // established with a read-only credential never inherits write access.

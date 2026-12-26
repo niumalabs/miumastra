@@ -4,7 +4,9 @@ import UiButton from './UiButton.vue'
 import PraxisGrantForm from './PraxisGrantForm.vue'
 import {useConfirm} from './use-confirm'
 
+export type PraxisSales={materials:boolean;assignments:'none'|'read'|'submit';only:boolean;projectId:string}
 export type PraxisStatus={
+  sales?:PraxisSales
   command:string;active:boolean;revision?:string|null;invalid?:boolean;offline?:boolean
   reports?:boolean;write?:boolean;drafts?:boolean;reminders?:boolean
   issuedAt?:number;expiresAt?:number|null;expired?:boolean
@@ -25,12 +27,15 @@ const label=computed(()=>{
   if(props.access.invalid)return '授权异常'
   if(expired.value)return '已到期'
   if(!active.value)return '未授权'
-  return (editing.value?'当前 · ':'已授权 · ')+(props.access.expiresAt?'':'长期')+(props.access.write?'读写':'只读')
+  return (editing.value?'当前 · ':'已授权 · ')+(props.access.expiresAt?'':'长期')+(props.access.write||props.access.sales?.assignments==='submit'?'读写':'只读')
 })
 const summary=computed(()=>[
-  props.access.write?'任务读写及归属调整':'任务、项目和清单只读',
+  props.access.sales?.only?'仅委派':props.access.write?'任务读写及归属调整':'任务、项目和清单只读',
   props.access.drafts?'可保存报告草稿':props.access.reports?'报告和素材只读':'报告未授权',
-  props.access.reminders?'提醒只读':null
+  props.access.reminders?'提醒只读':null,
+  props.access.sales?.materials?'听记、消息、附件正文和售前资料只读':null,
+  props.access.sales?.assignments==='submit'?'可交回成果':props.access.sales?.assignments==='read'?'委派只读':null,
+  props.access.sales?(props.access.sales.projectId?'限定项目':'不限项目'):null
 ].filter(Boolean).join(' · '))
 let timer:number
 function updateExpiry(){

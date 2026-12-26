@@ -1,3 +1,5 @@
+import {createSalesService} from './sales-service.mjs';
+import {createDocumentIndex} from './document-index.mjs';
 import {createWorkAssistant} from './work-assistant.mjs';
 import {recordModelRun} from './model-runs.mjs';
 import {createWorkbenchModelSettings} from './workbench-model-settings.mjs';
@@ -22,7 +24,9 @@ export function createWorkspaceServices({db,clock,workbenchDirectory,frontendDir
   const attachmentService=(workbenchDirectory||frontendDirectory)&&workspaceDirectory?createAttachmentService(db,{tasks,workspaceDirectory,clock}):null;
   const modelSettings=(workbenchDirectory||frontendDirectory)&&workspaceDirectory?createWorkbenchModelSettings(workspaceDirectory,{clock,record:event=>recordModelRun(db,event)}):null;
   const notificationSettings=(workbenchDirectory||frontendDirectory)?createNotificationSettings(db,{clock}):null;
-  const assistant=createWorkAssistant(db,{tasks,catalog,intake,clock});
-  return {tasks,catalog,reports,reminders,intake,organizer,filtersService,board,assistant,
+  const documents=createDocumentIndex(db,{attachmentService});
+  const assistant=createWorkAssistant(db,{tasks,catalog,intake,documents,clock});
+  const sales=createSalesService(db,{tasks,catalog,assistant,documents,reports,clock});
+  return {sales,documents,tasks,catalog,reports,reminders,intake,organizer,filtersService,board,assistant,
     attachmentService,modelSettings,notificationSettings};
 }

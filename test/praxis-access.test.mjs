@@ -468,3 +468,76 @@ test('开物 10 种权限范围与 9 种时长交叉验证，更换后仅新凭�
   assert.equal((await f.manage({...revoke,expectedRevision})).status,200);
   assert.equal(f.keys.size,0);
 });
+
+test('R18-01 从 1.7 重新授权才可读取限定项目的资料与简报，保留独立的只读和期限',async t=>{
+  const f=await serve(t);
+  const projectId=(await (await f.post('/api/projects/create',{name:'合成客户'})).json()).project.id;
+  const other=(await (await f.post('/api/projects/create',{name:'另一客户'})).json()).project.id;
+  const sales={materials:true,assignments:'none',only:false,projectId};
+  const old=(await (await f.manage({...configure,write:true,reports:true,reminders:true,drafts:true})).json()).praxis;
+  const oldClient=f.client();
+  assert.equal((await oldClient.tools).length,12);
+  assert.equal((await call(oldClient,'search_materials',{})).error,'NOT_ALLOWED');
+  for(const invalid of [null,{}, {...sales,only:true},{...sales,projectId:'invalid'},{...sales,unknown:true}]){
+    assert.equal((await f.manage({...configure,expectedRevision:old.revision,sales:invalid})).status,400);
+  }
+  for(const pid of [projectId,other]){
+    assert.equal((await f.post('/api/sales/write',{requestId:randomUUID(),kind:'log',title:'记录 '+pid,projectId:pid,data:{topic:'progress',when:'2026-12-22'}})).status,200);
+  }
+  const next=await (await f.manage({...configure,sales,expectedRevision:old.revision,durationMinutes:5})).json();
+  assert.deepEqual(next.praxis.sales,sales);
+  assert.equal(readPairing(f.home).version,3);
+  await assert.rejects(oldClient.tools,/AUTH_EXPIRED/);
+  let c=f.client();
+  assert.deepEqual((await c.tools).map(r=>r.name),['list_tasks','list_catalog','search_materials','get_project_brief']);
+  const logs=await call(c,'search_materials',{kind:'log'});
+  assert.equal(logs.total,1);
+  assert.equal(logs.items[0].title,'记录 '+projectId);
+  const source=await call(c,'search_materials',{kind:'project'});
+  assert.equal(source.total,1);
+  const brief=await call(c,'get_project_brief',{projectId});
+  assert.equal(brief.questions.length,3);
+  assert.ok(!brief.brief.includes(other));
+  for(const tool of ['search_materials','get_project_brief'])assert.equal((await call(c,tool,{projectId:other})).error,'NOT_ALLOWED');
+  await f.start();
+  c=f.client();
+  assert.equal((await call(c,'search_materials',{kind:'project'})).items[0].id,projectId);
+  f.advance(300001);
+  await assert.rejects(c.tools,/AUTH_EXPIRED/);
+});
+test('R18-07 仅委派权限只读受托摘录，提交幂等、版本校验及人工退回，不能自行验收',async t=>{
+  const f=await serve(t);
+  const projectId=(await (await f.post('/api/projects/create',{name:'隔离项目'})).json()).project.id;
+  const write=async data=>(await (await f.post('/api/sales/write',{requestId:randomUUID(),projectId,...data})).json()).record;
+  const data={owner:'praxis-mac',target:'agent',due:'2026-12-24',output:'验证清单'};
+  await write({kind:'log',title:'内部底价',data:{topic:'progress',when:'2026-12-22'}});
+  await write({kind:'assignment',title:'其他人',data:{...data,owner:'other'}});
+  const assigned=await write({kind:'assignment',title:'整理验证清单',data});
+  const sales={materials:false,assignments:'submit',only:true,projectId};
+  for(const invalid of [{write:true},{reports:true},{reminders:true}])
+    assert.equal((await f.manage({...configure,...invalid,sales})).status,400);
+  const saved=await (await f.manage({...configure,sales})).json();
+  const c=f.client();
+  assert.deepEqual((await c.tools).map(t=>t.name),['list_assignments','submit_assignment']);
+  for(const tool of ['search_materials','get_project_brief','get_report','list_tasks','list_catalog','create_task','approve_assignment'])
+    assert.equal((await call(c,tool,{})).error,'NOT_ALLOWED');
+  const read=()=>call(c,'list_assignments',{});
+  const first=await read();
+  assert.equal(first.total,1);
+  assert.ok(!JSON.stringify(first).includes('内部底价'));
+  assert.equal(first.items[0].id,assigned.id);
+  const submission={id:assigned.id,expectedRevision:assigned.revision,expectedVersion:assigned.version,result:'含证据的草稿',
+    confirmed:true,idempotencyKey:'sales-submit-001'};
+  assert.equal((await call(c,'submit_assignment',{...submission,confirmed:false})).error,'INVALID_INPUT');
+  assert.equal((await call(c,'submit_assignment',submission)).status,'submitted');
+  assert.equal((await call(c,'submit_assignment',submission)).replayed,true);
+  assert.equal((await call(c,'submit_assignment',{...submission,result:'改稿'})).error,'KEY_CONFLICT');
+  assert.equal((await read()).total,0);
+  const current=(await (await f.post('/api/sales/workspace',{projectId})).json()).items.find(i=>i.id===assigned.id);
+  assert.equal(current.delivery,submission.result);
+  await write({id:current.id,action:'return',note:'补上出处',expectedVersion:current.version,expectedRevision:current.revision});
+  assert.equal((await read()).items[0].feedback,'补上出处');
+  assert.equal((await call(c,'submit_assignment',{...submission,idempotencyKey:'sales-submit-002'})).error,'CONFLICT');
+  assert.equal((await f.manage({...revoke,expectedRevision:saved.praxis.revision})).status,200);
+  await assert.rejects(c.tools,/AUTH_EXPIRED/);
+});
