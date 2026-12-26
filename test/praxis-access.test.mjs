@@ -1,0 +1,239 @@
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {chmodSync,existsSync,mkdtempSync,readFileSync,renameSync,rmSync,statSync,symlinkSync,unlinkSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {test} from 'node:test';
+import {createAgentAccess} from '../database/agent-access.mjs';
+import {createAgentClient} from '../database/agent-client.mjs';
+import {createPraxisAccess,localPraxisAccess} from '../database/praxis-access.mjs';
+import {pairingPath,praxisAgent,readPairing} from '../database/praxis-credential.mjs';
+import {createPraxisClient} from '../database/praxis-transport.mjs';
+import {migrateLegacy} from '../database/legacy-import.mjs';
+import {openPreviewWorkspace} from '../database/preview-mcp.mjs';
+import {createWorkspaceHttpServer} from '../database/workspace-http.mjs';
+
+const grant={agent:praxisAgent,action:'enable-praxis',confirmed:true,reports:false};
+const revoke={agent:praxisAgent,action:'revoke-praxis',confirmed:true};
+function isolated(t){
+  const home=mkdtempSync(join(tmpdir(),'praxis-approval-')),workspace=join(home,'workspace');
+  t.after(()=>rmSync(home,{recursive:true,force:true}));
+  migrateLegacy({browser:{tasks:[],lists:[]},output:workspace});
+  const keys=new Map();
+  const options={locked:false};
+  const credential=async(action,id,bytes)=>{
+    if(options.locked)throw Error('locked');
+    if(action==='add'){assert.equal(bytes.length,32);keys.set(id,Buffer.from(bytes));}
+    if(action==='remove'){keys.delete(id);}
+    if(action==='read')return Buffer.from(keys.get(id));
+  };
+  let time=Date.parse('2026-12-22T10:00:00+08:00');
+  const clock=()=>time;
+  const pairing=()=>createPraxisAccess(home,credential,clock);
+  const token=()=>keys.get(readPairing(home).id).toString('base64url');
+  return {home,workspace,path:pairingPath(home),keys,credential,options,clock,pairing,token,advance:ms=>time+=ms};
+}
+
+async function serve(t){
+  const f=isolated(t);
+  let db,server,origin,cookie;
+  async function stop(){
+    if(server){
+      server.closeEventStreams();
+      await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
+      db.close();server=null;
+    }
+  }
+  const post=(path,body,extra={cookie})=>fetch(origin+path,{method:'POST',headers:{origin,'content-type':'application/json',...extra},body:JSON.stringify(body)});
+  async function start(){
+    await stop();
+    db=openPreviewWorkspace(f.workspace,{writable:true});
+    server=createWorkspaceHttpServer({db,workspaceDirectory:f.workspace,key:'synthetic-owner',localRelease:true,clock:f.clock},
+      (_,shared)=>({agents:createAgentAccess(db,shared,f.clock,f.pairing())}));
+    server.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    origin='http://127.0.0.1:'+server.address().port;
+    const login=await post('/api/desktop-session',{ticket:server.issueDesktopLaunch()},{});
+    assert.equal(login.status,200);cookie=login.headers.get('set-cookie').split(';')[0];
+  }
+  t.after(stop);
+  await start();
+  const manage=(body,extra)=>post('/api/settings/agents',body,extra);
+  const status=async()=>await (await fetch(origin+'/api/settings/agents',{headers:{cookie}})).json();
+  const tcp=token=>createAgentClient({NIUMA_AGENT_PORT:String(server.address().port),NIUMA_AGENT_TOKEN:token});
+  const client=(token=f.token())=>createPraxisClient(f.home,token);
+  async function backup(){
+    const response=await fetch(origin+'/api/workspace-backup',{headers:{cookie}});
+    assert.equal(response.status,200);
+    return response.text();
+  }
+  return {...f,post,start,manage,status,client,tcp,backup,stop};
+}
+
+test('开物长期授权须明确确认，不延长旧授权，不新增任何写权限',async t=>{
+  const f=await serve(t);
+  assert.equal((await f.manage(grant,{})).status,401);
+  for(const bad of [{confirmed:false},{agent:'other'},{reports:1},{write:true},{assign:true},{drafts:true},{reminders:true}]){
+    assert.equal((await f.manage({...grant,...bad})).status,400);
+  }
+  assert.equal(f.keys.size,0);
+  const short={agent:praxisAgent,action:'grant',write:true,reports:true,confirmed:true};
+  const old=f.tcp((await (await f.manage(short)).json()).token);
+  assert.ok((await old.tools).some(tool=>tool.name==='create_task'));
+  const response=await f.manage(grant);
+  assert.equal(response.status,200);
+  const visible=await response.json();
+  assert.equal(visible.praxis.active,true);
+  assert.equal(visible.praxis.reports,false);
+  assert.deepEqual(visible.grants,[]);
+  assert.equal(visible.token,undefined);
+  assert.equal((await f.manage(grant)).status,409);
+  assert.equal((await f.manage(short)).status,409);
+  await assert.rejects(old.tools,/AUTH_EXPIRED/);
+  await assert.rejects(f.tcp(f.token()).tools,/AUTH_EXPIRED/);
+  const client=f.client();
+  assert.deepEqual((await client.tools).map(t=>t.name),['list_tasks','list_catalog']);
+  for(const name of ['create_task','complete_task','record_progress','assign_task','close_task','save_report_draft',
+    'list_reminders','get_reminder_settings','get_report','get_report_materials']){
+    const result=await client.call(name,{});
+    assert.equal(result.isError,true);
+    assert.equal(JSON.parse(result.content[0].text).error,'NOT_ALLOWED');
+  }
+  assert.equal(statSync(f.path).mode&0o777,0o600);
+  const record=readPairing(f.home);
+  for(const data of [JSON.stringify(visible),JSON.stringify(await f.status()),await f.backup()]){
+    for(const value of [record.id,record.digest,f.token()])assert.ok(!data.includes(value));
+  }
+  assert.ok(!readFileSync(f.path,'utf8').includes(f.token()));
+});
+
+test('临时授权与长期凭证的通道互不通用，撤销开物不会撤销其他客户端',async t=>{
+  const f=await serve(t);
+  const other={action:'grant',agent:'another',confirmed:true,write:true,reports:true,reminders:true};
+  const {token}=await (await f.manage(other)).json();
+  await f.manage(grant);
+  await assert.rejects(f.client(token).tools,/AUTH_EXPIRED/);
+  const long=f.client();
+  assert.equal((await long.call('list_tasks',{})).structuredContent.total,0);
+  assert.ok((await f.tcp(token).tools).some(t=>t.name==='create_task'));
+  f.options.locked=true;
+  const result=await (await f.manage(revoke)).json();
+  assert.equal(result.praxis.active,false);
+  assert.match(result.warning,/已撤销/);
+  await assert.rejects(long.tools,/AUTH_EXPIRED/);
+  assert.ok((await f.tcp(token).tools).some(t=>t.name==='list_reminders'));
+  assert.equal((await f.manage(revoke)).status,200);
+});
+
+test('开物授权跨服务重启、长期离线仍可只读，临时授权独立到期，撤销后原连接失效',async t=>{
+  const f=await serve(t);
+  const issued=await f.manage({...grant,reports:true});
+  assert.equal(issued.status,200);
+  const token=f.token();
+  const temporary=f.tcp((await (await f.manage({agent:'short-lived',action:'grant',write:false,reports:false,confirmed:true})).json()).token);
+  f.advance(3600000);
+  await assert.rejects(temporary.tools,/AUTH_EXPIRED/);
+  const client=f.client(token);
+  assert.equal((await client.tools).length,4);
+  await f.stop();
+  await assert.rejects(client.tools);
+  f.advance(365*86400000);
+  await f.start();
+  assert.equal((await f.status()).praxis.reports,true);
+  assert.deepEqual((await client.tools).map(t=>t.name),['list_tasks','list_catalog','get_report','get_report_materials']);
+  assert.ok((await client.tools).every(t=>t.annotations.readOnlyHint));
+  for(const name of ['save_report_draft','get_reminder_settings','create_task']){
+    assert.equal(JSON.parse((await client.call(name,{})).content[0].text).error,'NOT_ALLOWED');
+  }
+  assert.equal((await client.call('get_report_materials',{kind:'week',date:'2026-12-22'})).structuredContent.total,0);
+  assert.equal((await f.manage(revoke)).status,200);
+  assert.equal(f.keys.size,0);
+  await assert.rejects(client.tools,/AUTH_EXPIRED/);
+  assert.equal((await f.manage(grant)).status,200);
+  assert.notEqual(f.token(),token);
+  await assert.rejects(client.tools,/AUTH_EXPIRED/);
+  assert.equal((await f.client().tools).length,2);
+});
+
+test('开物授权不随备份恢复，预览无影响，导入后重启也不能访问新数据',async t=>{
+  const f=await serve(t);
+  await f.manage(grant);
+  const token=f.token();
+  const backup={tasks:[{id:'synth',done:false,created:1,title:'恢复后才出现的任务'}],lists:[]};
+  const preview=await (await f.post('/api/legacy-import/check',{backup})).json();
+  assert.equal((await f.client().tools).length,2);
+  const applied=await f.post('/api/legacy-import/apply',{backup,previewId:preview.previewId});
+  assert.equal(applied.status,201);
+  assert.ok(!existsSync(f.path));
+  await f.start();
+  assert.equal((await f.status()).praxis.active,false);
+  await assert.rejects(f.client(token).tools);
+});
+
+test('锁定、取消、重复授权与清理失败均不遗留可用的长期权限',async t=>{
+  const f=isolated(t),p=f.pairing();
+  f.options.locked=true;
+  await assert.rejects(p.enable(false,()=>true),{status:409});
+  assert.equal(p.status().active,false);
+  f.options.locked=false;
+  await assert.rejects(p.enable(false,()=>false),{status:401});
+  assert.equal(f.keys.size,0);
+  const enabling=p.enable(false,()=>true);
+  await assert.rejects(p.enable(true,()=>true),{status:409});
+  await enabling;
+  const token=f.token();
+  f.options.locked=true;
+  assert.equal(await p.revoke(),false);
+  assert.equal(p.authorize(token),null);
+  assert.equal(f.pairing().authorize(token),null);
+});
+
+test('授权等待钥匙串时拒绝覆盖、恢复与同标识临时写权限，会话退出后停止签发',async t=>{
+  const f=isolated(t),db=openPreviewWorkspace(f.workspace,{writable:true});
+  t.after(()=>db.close());
+  const gate=Promise.withResolvers();
+  const access=createPraxisAccess(f.home,async(...args)=>{
+    if(args[0]==='add')await gate.promise;
+    return f.credential(...args);
+  },f.clock);
+  const agents=createAgentAccess(db,{},f.clock,access);
+  let active=true;
+  const granting=agents.settings(grant,()=>active);
+  await assert.rejects(agents.settings({...grant,action:'grant',write:true}),{status:409});
+  assert.throws(()=>agents.beforeRestore(),{status:409});
+  active=false;
+  gate.resolve();
+  await assert.rejects(granting,{status:401});
+  assert.equal(f.keys.size,0);
+  assert.equal(existsSync(f.path),false);
+  assert.equal(access.reserved(),false);
+});
+
+test('开物凭据与工作区、权限绑定。变更范围、关联链接或损坏的记录拒绝访问',async t=>{
+  const f=isolated(t),p=f.pairing();
+  assert.equal(localPraxisAccess({workspaceDirectory:f.workspace,clock:f.clock}),null);
+  await p.enable(false,()=>true);
+  const token=f.token(),record=readPairing(f.home);
+  writeFileSync(f.path,JSON.stringify({...record,reports:true}));
+  assert.equal(p.authorize(token),null);
+  writeFileSync(f.path,JSON.stringify(record));
+  chmodSync(f.path,0o644);
+  assert.equal(p.authorize(token),null);
+  chmodSync(f.path,0o600);
+  assert.equal(p.authorize(token).write,false);
+  const db=join(f.workspace,'workspace.sqlite');
+  renameSync(db,db+'.old');
+  writeFileSync(db,'',{mode:0o600});
+  assert.equal(p.authorize(token),null);
+  assert.equal(p.status().invalid,true);
+  const target=join(f.home,'other');
+  renameSync(f.path,target);symlinkSync(target,f.path);
+  assert.equal(p.authorize(token),null);
+  assert.equal(p.status().invalid,true);
+  await p.revoke();
+  assert.equal(readFileSync(target,'utf8'),JSON.stringify(record));
+  writeFileSync(f.path,'{broken',{mode:0o600});
+  assert.equal(p.status().invalid,true);
+  assert.equal(p.authorize(token),null);
+  unlinkSync(f.path);
+});

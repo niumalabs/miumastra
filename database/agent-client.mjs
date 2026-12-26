@@ -16,7 +16,14 @@ export function createAgentClient({NIUMA_AGENT_TOKEN:token,NIUMA_AGENT_PORT:port
       headers:{origin,authorization:'Bearer '+token,'content-type':'application/json'},
       body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
     if(!res.ok)throw Error(res.status===401?'AUTH_EXPIRED':'UNAVAILABLE');
-    const result=await res.json();
+    return res.json();
+  }
+  return toolBridge(request);
+}
+
+export function toolBridge(transport){
+  async function request(body){
+    const result=await transport(body);
     if(body.method==='tools/list'?!Array.isArray(result?.tools):
       typeof result?.isError!=='boolean'||!Array.isArray(result.content))throw Error('UNAVAILABLE');
     return result;

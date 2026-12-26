@@ -2,13 +2,15 @@
 import {onMounted,onUnmounted,ref} from 'vue'
 import {requestWorkspaceJson} from '../api/transport'
 import UiButton from './UiButton.vue'
+import PraxisAccess, {type PraxisStatus} from './PraxisAccess.vue'
 import {useConfirm} from './use-confirm'
 
 type Grant={assign?:boolean;reminders?:boolean;drafts?:boolean;agent:string;write:boolean;reports:boolean;expiresAt:number}
 const assign=ref(false),reminders=ref(false),drafts=ref(false)
 const actions={assign_task:'调整归属',save_report_draft:'保存报告草稿',create_task:'新建',record_progress:'记录进展',complete_task:'完成',close_task:'关闭'}
 type Entry={at:number;agent:string;action:keyof typeof actions;number:number}
-type Access={grants:Grant[];token?:string;writes:Entry[]}
+type Access={grants:Grant[];token?:string;writes:Entry[];praxis?:PraxisStatus;warning?:string}
+const praxis=ref<PraxisStatus>(),temporaryOpen=ref(false),loaded=ref(false)
 const writes=ref<Entry[]>([])
 const confirm=useConfirm()
 const agent=ref(''),write=ref(false),reports=ref(false),busy=ref(false),error=ref('')
@@ -22,8 +24,11 @@ async function refresh(body?:object){
   busy.value=true;error.value=''
   try{
     const data=await requestWorkspaceJson<Access>('/api/settings/agents',body,{signal:controller.signal})
-    grants.value=data.grants;writes.value=data.writes
-    token.value=data.token??''
+    const issued=grants.value.find(g=>g.agent===issuedTo.value)
+    const preserve=body&&issued&&data.grants.some(g=>g.agent===issued.agent&&g.expiresAt===issued.expiresAt)
+    grants.value=data.grants;writes.value=data.writes;praxis.value=data.praxis;error.value=data.warning??''
+    loaded.value=true
+    token.value=data.token??(preserve?token.value:'')
     if(data.token){issuedTo.value=agent.value;agent.value='';write.value=false;reports.value=false;assign.value=false;reminders.value=false;drafts.value=false}
   }catch(cause){error.value=cause instanceof Error?cause.message:'无法读取授权，请刷新。'}
   finally{busy.value=false}
@@ -47,8 +52,15 @@ onUnmounted(()=>{controller.abort();window.clearInterval(timer);token.value=''})
 <template>
   <section class="agent-settings">
     <div class="section-heading"><h2>Agent 接入</h2><UiButton :disabled="busy" @click="refresh()">刷新授权</UiButton></div>
-    <p class="muted">通过本机 MCP 连接，端口 {{port}}。授权一小时后或工作台服务重启后失效。工具不提供消息发送或报告发布。</p>
-    <form @submit.prevent="grant">
+    <p v-if="!loaded&&busy" role="status" class="muted">正在读取授权…</p>
+    <PraxisAccess v-if="praxis" :access="praxis" :busy="busy" :replace-temporary="grants.some(g=>g.agent==='praxis-mac')" @change="refresh"/>
+    <p v-if="error" role="alert">{{error}}</p>
+    <button v-if="praxis" type="button" class="temporary-toggle" aria-controls="temporary-agent" :aria-expanded="temporaryOpen" @click="temporaryOpen=!temporaryOpen">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m6 3 5 5-5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      临时授权 <span>其他客户端或写入操作 · 1 小时</span>
+    </button>
+    <form v-if="loaded" id="temporary-agent" v-show="!praxis||temporaryOpen" @submit.prevent="grant">
+      <p class="muted">本机 MCP 端口 {{port}}。临时授权一小时后或服务重启后失效，不能发消息或发布报告。</p>
       <label class="ui-field"><span>Agent 标识</span><input required v-model.trim="agent" :disabled="busy" maxlength="40" pattern="[a-z][a-z0-9_\-]{1,39}" placeholder="例如 project-helper" autocomplete="off"></label>
       <p class="muted">以小写字母开头，限 2 至 40 个小写字母、数字、下划线或短横线。每个客户端使用独立标识，续授权时沿用原标识。</p>
       <strong>访问权限</strong><p class="muted">默认可读取全部任务、项目和清单。按需开启以下权限。</p>
@@ -59,14 +71,13 @@ onUnmounted(()=>{controller.abort();window.clearInterval(timer);token.value=''})
       <label class="settings-row"><span>允许读取报告和素材</span><input type="checkbox" v-model="reports" :disabled="busy"></label>
       <div class="form-footer"><UiButton type="submit" variant="primary" :disabled="busy||!agent||!!token">生成临时凭证</UiButton></div>
     </form>
-    <p v-if="error" role="alert">{{error}}</p>
     <div v-if="token">
       <label class="ui-field"><span>{{issuedTo}} 的临时凭证</span><input readonly :value="token" @focus="($event.target as HTMLInputElement).select()" autocomplete="off"></label>
       <p class="muted">仅本次显示。请存入客户端的密钥配置，勿发送到聊天中。离开页面不会撤销授权。</p>
       <UiButton @click="token=''">隐藏凭证</UiButton>
     </div>
-    <h3>当前授权（{{grants.length}}）</h3>
-    <p v-if="!grants.length" class="muted">暂无有效授权。</p>
+    <h3 v-if="loaded&&(!praxis||grants.length)">{{praxis?'有效的临时授权':'当前授权'}}（{{grants.length}}）</h3>
+    <p v-if="loaded&&!grants.length&&!praxis" class="muted">暂无有效授权。</p>
     <article class="settings-row" v-for="g in grants" :key="g.agent">
       <div><strong>{{g.agent}}</strong> · {{new Date(g.expiresAt).toLocaleTimeString()}} 到期<p class="muted">{{scope(g)}}</p></div>
       <UiButton :disabled="busy" @click="revoke(g.agent)">撤销授权</UiButton>
@@ -88,7 +99,12 @@ onUnmounted(()=>{controller.abort();window.clearInterval(timer);token.value=''})
 .agent-settings .form-footer { margin-top:2px; }
 .agent-settings h3 { border-top:1px solid var(--line); padding-top:12px; }
 .agent-settings input[readonly] { font-family:ui-monospace,monospace; }
-.agent-settings input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;flex:none}
+.agent-settings :deep(input[type=checkbox]){accent-color:var(--accent);width:16px;height:16px;flex:none}
+.temporary-toggle{display:flex;align-items:center;gap:8px;flex-wrap:wrap;cursor:pointer;background:transparent;border:0;color:var(--text);font:inherit;font-weight:600;padding:6px 0;text-align:left}
+.temporary-toggle span{font-size:12px;color:var(--muted);font-weight:400}
+.temporary-toggle svg,.temporary-toggle:hover{color:var(--accent)}
+.temporary-toggle[aria-expanded=true] svg{transform:rotate(90deg)}
+.temporary-toggle:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
 .agent-settings article button{flex:none}
 .agent-settings form strong{margin-top:4px;color:var(--aqua)}
 .agent-settings form .form-footer{margin:0}

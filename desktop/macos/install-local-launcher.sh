@@ -39,6 +39,17 @@ version="$(/usr/libexec/PlistBuddy -c 'Print NIUMAReleaseVersion' "$bundle/Conte
 /usr/bin/lipo -archs "$bundle/Contents/Helpers/node" | /usr/bin/grep -Fxq arm64
 /bin/mkdir "$stage/release"
 /usr/bin/install -m 700 "$bundle/Contents/Helpers/node" "$stage/release/node"
+helper="$bundle/Contents/Helpers/NiumaCredential"
+if [[ -f "$helper" ]]; then
+  /usr/bin/codesign --verify --strict "$helper"
+  /usr/bin/install -m 700 "$helper" "$stage/release/NiumaCredential"
+  gateway="$launcher/开物连接.zsh"
+  if [[ -e "$gateway" || -L "$gateway" ]]; then
+    [[ -f "$gateway" && ! -L "$gateway" ]] && /usr/bin/grep -Fxq '# NIUMA_MANAGED_PRAXIS=1' "$gateway" ||
+      { echo '开物连接脚本路径已被占用，未覆盖。' >&2;exit 2; }
+  fi
+  /usr/bin/install -m 700 "$bundle/Contents/Resources/workbench/开物连接.zsh" "$stage/praxis"
+fi
 /usr/bin/ditto "$bundle/Contents/Resources/workbench" "$stage/release/workbench"
 /usr/bin/install -m 600 "$project/database/local-command-entry.mjs" "$stage/release/workbench/database/local-command-entry.mjs"
 /usr/bin/install -m 600 "$bundle/Contents/Resources/Node-LICENSE.txt" "$stage/release/Node-LICENSE.txt"
@@ -49,11 +60,13 @@ release="$launcher/releases/$generation"
 if [[ -e "$release" || -L "$release" ]]; then
   [[ -d "$release" && ! -L "$release" ]] || { echo '目标程序目录不安全。' >&2;exit 2; }
   /usr/bin/cmp "$stage/release/node" "$release/node"
+  if [[ -f "$helper" ]]; then /usr/bin/cmp "$stage/release/NiumaCredential" "$release/NiumaCredential";fi
   /usr/bin/diff -rq "$stage/release/workbench" "$release/workbench"
 else
   /bin/mv "$stage/release" "$release"
 fi
 # Atomic pointer swap: an already running release keeps its own files.
+if [[ -f "$helper" ]]; then /bin/mv -f "$stage/praxis" "$gateway";fi
 printf '%s\n' "$generation" > "$stage/active-release"
 /bin/mv -f "$stage/active-release" "$launcher/active-release"
 shortcut_tmp="$(/usr/bin/mktemp "$HOME/Desktop/.niuma-launcher.XXXXXXXX")"

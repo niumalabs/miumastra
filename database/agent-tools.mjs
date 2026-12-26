@@ -133,6 +133,8 @@ export function createAgentTools(db,{tasks,catalog,reports,reminders,notificatio
   }
   function tools(grant){
     return Object.entries(definitions).filter(([name,def])=>
+      // New read tools need fresh consent before they can enter a persistent scope.
+      grant.allowedReads?def.annotations.readOnlyHint===true&&grant.allowedReads.includes(name):
       name==='assign_task'?grant.assign===true:
       (name==='list_reminders'||name==='get_reminder_settings')?grant.reminders===true:
       name==='save_report_draft'?grant.drafts===true&&grant.reports:

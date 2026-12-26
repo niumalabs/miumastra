@@ -77,6 +77,10 @@ install -m 644 "$project/im-intake.mjs" "$project/archive-search.mjs" "$project/
 mkdir -p "$workbench/vendor/QRCode"
 install -m 644 "$project"/vendor/QRCode/* "$workbench/vendor/QRCode/"
 if [[ -n "$local_port" ]]; then
+  /usr/bin/clang "${flags[@]}" -mmacosx-version-min=13.5 -fobjc-arc -Wall -fmodules-cache-path="$stage/clang-cache" \
+    -framework Foundation -framework Security "$desktop/AgentCredential.m" -o "$bundle/Helpers/NiumaCredential"
+  /usr/bin/codesign --force --sign - "$bundle/Helpers/NiumaCredential"
+  install -m 755 "$desktop/开物连接.zsh" "$workbench/开物连接.zsh"
   mkdir -p "$workbench/integrations/deepseek-harness"
   install -m 644 "$project"/integrations/deepseek-harness/{server,workspace-bridge}.mjs "$workbench/integrations/deepseek-harness/"
   # Only the server-side classification rules and icon are needed by the local release.

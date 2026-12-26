@@ -182,7 +182,7 @@ export function createWorkspaceHttpServer(options,compose){
         if(searchParams.size)fail(400,'授权管理不接受查询参数');
         const body=req.method==='POST'?await readBody(req,1024):undefined;
         if(!sessions.active(token))fail(401,'请重新打开工作台');
-        return send(200,services.agents.settings(body));
+        return send(200,await services.agents.settings(body,()=>sessions.active(token)&&!res.destroyed));
       }
       const handler=routes.get(pathname);
       if(handler)return await handler({req,res,searchParams,port,token,send});
@@ -213,6 +213,7 @@ export function createWorkspaceHttpServer(options,compose){
           fail(409,'导入预览已失效或文件已变化，请重新选择备份');
         importChecks.delete(token);
         try{
+          services.agents?.beforeRestore();
           const restored=nativeBackup?restoreWorkspaceBackup(db,workspaceDirectory,backup):
             importLegacyIntoEmptyWorkspace({db,browser:backup,workspace:workspaceDirectory});
           services.agents?.clear();
@@ -323,6 +324,7 @@ export function createWorkspaceHttpServer(options,compose){
   // Issuance is available only to the parent desktop launcher through its private pipes, never HTTP.
   if(localRelease)server.issueDesktopLaunch=sessions.issueDesktopLaunch;
   server.closeEventStreams=events.close;
+  services.agents?.attach(server);
   server.once('close',events.close);
   if(attachmentService)server.once('close',attachmentService.close);
   services.attach?.(server);

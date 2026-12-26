@@ -1,5 +1,6 @@
 import {createCloudWorkspace} from './cloud-workspace.mjs';
 import {createAgentAccess} from './agent-access.mjs';
+import {localPraxisAccess} from './praxis-access.mjs';
 import {createWorkspaceRunner} from './workspace-runner.mjs';
 import {createWorkspaceAi} from './workspace-ai.mjs';
 import {createWorkbenchDingtalk} from './workbench-dingtalk.mjs';
@@ -29,7 +30,7 @@ function desktopServices(options,shared){
   const {modelSettings,reports,notificationSettings}=shared;
   const reportSettings=createReportDeliverySettings(db,{clock});
   if(!localRelease)return {reportSettings,reportBody:createReportBodyUpdate(db,reports)};
-  const agents=createAgentAccess(db,shared,clock);
+  const agents=createAgentAccess(db,shared,clock,localPraxisAccess(options));
   const hearingReceiver=createWorkbenchHearingReceiver(db,{workspace:workspaceDirectory,clock});
   const manualMaterial=(kind,day)=>makeManualReportMaterial(reports,kind,day,
     reportSettings.templateFor(kind==='daily'||kind==='day'?'daily':'weekly'),period=>manualDailyNotes(db,reports,period),true);
