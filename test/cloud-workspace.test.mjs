@@ -174,3 +174,14 @@ test('两套桌面服务通过正式会话配对，工作区重启后继续同�
   assert.equal((await a.cloud({action:'sync'})).error,'');
   assert.equal((await a.tasks()).length,2);
 });
+
+test('备用端显示剩余接管等待，暂停后旧心跳不再授权',t=>{
+  const {a,b,pair,tick}=setup(t);
+  pair();tick(a,b);tick(a,b);
+  for(let i=0;i<4;i++)tick(b);
+  assert.equal(b.status().waitSeconds,60);
+  assert.equal(b.command({action:'pause'}).verified,false);
+  assert.equal(b.command({action:'resume'}).active,false);
+  tick(a,b);tick(a,b);
+  assert.ok(a.active()&&!b.active());
+});

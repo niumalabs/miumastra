@@ -5,7 +5,7 @@ import {usePreferences} from '../stores/preferences'
 import UiButton from './UiButton.vue'
 type Status={
   enabled?:boolean; side:number; paused:boolean;active:boolean;peerOnline:boolean;peerActive:boolean
-  verified:boolean;last:number;peerTime:number;paired:boolean;checked:number;confirmed:number
+  waitSeconds?:number;verified:boolean;last:number;peerTime:number;paired:boolean;checked:number;confirmed:number
   error?:string;broken?:boolean;backup:string;code?:string;conflicts:{id:string;kind:string;created:number}[]
 }
 const prefs=usePreferences()
@@ -68,6 +68,9 @@ onUnmounted(()=>clearInterval(timer))
           <div class="line"><b>本机 · {{status.side?'备用设备':'首选设备'}}</b><span>{{status.active?'主设备 · 执行中':status.paused?'暂停中':'后台待命'}}</span></div>
           <div class="line"><b>{{status.side?'首选设备':'备用设备'}}</b><span>{{status.peerActive?'主设备 · 执行中':status.peerOnline?'在线待命':status.paired?'未收到近期心跳':'未配对'}}</span></div>
         </div>
+        <p v-if="status.paired&&!status.active&&!status.error&&!status.paused" role="status">
+          {{!status.verified?'等待本机心跳上传，后台任务暂不执行。':status.waitSeconds?'首选设备失联，约 '+status.waitSeconds+' 秒后尝试接管。':status.peerActive?'由对端执行后台任务，本机继续同步。':'正在核对对端心跳和变更，等待交接。'}}
+        </p>
         <p>最近检查 {{time(status.last)}}<br>对端心跳 {{time(status.peerTime)}} · 已确认 {{status.confirmed}} / {{status.checked}} 批变更</p>
         <div class="line"><UiButton v-if="!status.paused" variant="primary" :loading="busy" @click="run('sync')">立即同步</UiButton>
           <UiButton :disabled="busy" @click="run(status.paused?'resume':'pause')">{{status.paused?'恢复同步':'暂停本机同步与后台任务'}}</UiButton></div>

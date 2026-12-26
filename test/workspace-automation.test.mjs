@@ -347,3 +347,23 @@ test('重发不覆盖人工编辑，也不把旧任务描述发送给新授权�
   assert.equal(f.tasks.get(task.id).listId,null);
   assert.equal(f.calls.filter(c=>c.lists).length,0);
 });
+
+test('直接分类临时失败后复用原任务重试，不覆盖用户后续选择',async t=>{
+  const f=setup(t);
+  f.catalog.createList({id:'client',name:'客户项目'});
+  f.authorize('smart');
+  const make=()=>f.tasks.create({title:'参与客户会议',...f.catalog.matchAssignment({title:'参与客户会议'})});
+  const first=make(),second=make();
+  let calls=0;
+  f.models.assistAssignment=async()=>{
+    if(++calls<=2)throw Error('offline');
+    return {listId:'client',confidence:'high',evidence:'客户会议'};
+  };
+  await f.ai.tick();await f.ai.tick();await f.ai.tick();
+  assert.equal(calls,2);
+  f.tasks.update(second.id,{title:'已手工修改'},{expectedRevision:1});
+  f.advance();await f.ai.tick();await f.ai.tick();
+  assert.equal(calls,3);
+  assert.equal(f.tasks.get(first.id).listId,'client');
+  assert.equal(f.tasks.get(second.id).listId,null);
+});

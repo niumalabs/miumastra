@@ -25,6 +25,7 @@ export function createWorkspaceAi(db,{workspace,models,board,primary=()=>true,cl
     }
   }catch{/* Missing or unreadable consent never enables inference. */}
   const jobs=createJobService(db,{clock,leaseMs:90000,maxAttempts:1});
+  const smartJobs=createJobService(db,{clock,leaseMs:90000,maxAttempts:3,retryMs:60000});
   const controllers=new Map();
   function grant(kind){
     const entry=grants[kind];
@@ -101,7 +102,8 @@ export function createWorkspaceAi(db,{workspace,models,board,primary=()=>true,cl
     const kind=grant('smart')?'smart':'project';
     const permission=grant(kind);
     if(!permission||models.busy())return;
-    const lease=jobs.claim({kind:kind+'-assist'});
+    const queue=kind==='smart'?smartJobs:jobs;
+    const lease=queue.claim({kind:kind+'-assist'});
     if(!lease)return;
     const [grantId,number,fields]=lease.idempotencyKey.split(':');
     const task=db.prepare('SELECT t.id,t.revision FROM tasks t JOIN task_numbers n ON n.task_id=t.id WHERE n.number=?').get(Number(number));
@@ -122,7 +124,7 @@ export function createWorkspaceAi(db,{workspace,models,board,primary=()=>true,cl
         jobs.cancel(lease.id,!result.remaining||latest?.revision!==task.revision?'SOURCE_CHANGED':'EVIDENCE_INSUFFICIENT');
       }
       else jobs.complete(lease);
-    }catch{jobs.fail({...lease,code:'MODEL_UNAVAILABLE'});}
+    }catch{queue.fail({...lease,code:'MODEL_UNAVAILABLE',retryable:kind==='smart'&&grant(kind)===permission});}
   }
   const active=new Set();
   function receive(event){

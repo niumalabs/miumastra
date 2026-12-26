@@ -104,21 +104,22 @@ export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir
     busy=true;
     try{
       const now=clock(),{side,secret,device}=config;
-      if(last&&now-last>75000){role(false);started=now;proof=0;}
+      if(last&&(now<last||now-last>75000)){role(false);started=now;proof=0;}
       const files=cloudFiles(drive,local,secret,false);
       const mine='heartbeat-'+side,other='heartbeat-'+(1-side);
       const prior=files.read(mine);
+      if(last&&!prior)throw Error('本机心跳文件缺失，请检查 iCloud 云盘');
       if(prior&&prior.time>now+15000)throw Error('本机时间回退，请校准系统时间');
       if(prior&&prior.device!==device)throw Error('该设备位置已被占用，已暂停');
       if(prior&&prior.time>=started&&prior.time>proof&&verify(files.path(mine)))proof=prior.time;
       peer=files.read(other);
       if(config.peer&&(!peer||peer.device!==config.peer))throw Error('对端心跳缺失或设备身份变化');
       if(peer&&!config.peer){config.peer=peer.device;persist();}
-      if(peer&&(!Number.isSafeInteger(peer.seq)||peer.seq<1||peer.time>now+15000))throw Error('请校准两端时间并检查同步版本');
+      if(peer&&(!Number.isSafeInteger(peer.seq)||peer.seq<1||!Number.isSafeInteger(peer.time)||!Number.isSafeInteger(peer.seen)||peer.seen<0||peer.time>now+15000))throw Error('请校准两端时间并检查同步版本');
       if(side===1&&!peer)throw Error('等待首选设备发布同步数据');
       syncRoutes(false);
       let state=merge.publish(files);
-      if(prior&&prior.seq>state.seq||peer&&peer.seq<state.seen)throw Error('版本回退，暂停同步以保护数据');
+      if(prior&&prior.seq>state.seq||peer&&(peer.seq<state.seen||peer.seen>state.seq||peer.seen<confirmed))throw Error('版本回退，暂停同步以保护数据');
       for(let i=0;peer&&state.seen<peer.seq&&i<25;i++){
         const delta=files.read((1-side)+'-'+(state.seen+1));
         if(!delta)throw Error('等待 iCloud 传输变更包');
@@ -141,10 +142,13 @@ export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir
   function status(){
     if(broken)return {broken,error};
     if(!config)return {enabled:false};
-    const online=peer&&clock()-peer.time<90000;
+    const now=clock(),online=peer&&now-peer.time<90000;
+    const verified=!!proof&&now>=proof&&now-proof<=75000&&!config.paused&&!error;
+    const waitSeconds=config.side&&peer&&!online&&!active()&&verified?
+      Math.max(0,Math.ceil((Math.max(peer.time+180000,started+30000)-now)/1000)):0;
     return {enabled:true,side:config.side,paused:config.paused,active:active(),peerActive:!!(online&&peer.leader),
       peerOnline:!!online,peerTime:peer?.time||0,paired:!!config.peer,last,error,backup:config.backup,
-      verified:!!proof&&clock()-proof<=75000,checked,confirmed,conflicts:merge.conflicts(),preferences:pref('layout')};
+      verified,waitSeconds,checked,confirmed,conflicts:merge.conflicts(),preferences:pref('layout')};
   }
   function command(body){
     if(broken)return status();
@@ -174,7 +178,7 @@ export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir
       put('layout',body.layout);
       return {ok:true};
     }
-    if(action==='pause'){config.paused=true;role(false);persist();}
+    if(action==='pause'){config.paused=true;proof=0;role(false);persist();}
     else if(action==='resume'){config.paused=false;started=clock();proof=0;persist();cycle();}
     else if(action==='sync')cycle();
     else throw Error('操作不可用');
