@@ -57,7 +57,7 @@ onUnmounted(()=>{controller.abort();window.clearInterval(timer);token.value=''})
     <p v-if="error" role="alert">{{error}}</p>
     <button v-if="praxis" type="button" class="temporary-toggle" aria-controls="temporary-agent" :aria-expanded="temporaryOpen" @click="temporaryOpen=!temporaryOpen">
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m6 3 5 5-5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      临时授权 <span>其他客户端或写入操作 · 1 小时</span>
+      临时授权 <span>其他 MCP 客户端 · 1 小时</span>
     </button>
     <form v-if="loaded" id="temporary-agent" v-show="!praxis||temporaryOpen" @submit.prevent="grant">
       <p class="muted">本机 MCP 端口 {{port}}。临时授权一小时后或服务重启后失效，不能发消息或发布报告。</p>
@@ -92,7 +92,7 @@ onUnmounted(()=>{controller.abort();window.clearInterval(timer);token.value=''})
 <style scoped>
 .agent-settings { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
 .agent-settings .section-heading { margin-bottom:0; }
-.agent-settings form { display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }
+#temporary-agent { display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }
 .agent-settings .settings-row { gap:12px; padding-top:10px; line-height:1.5; }
 .agent-settings label.settings-row { cursor:pointer; min-height:38px; }
 .agent-settings .settings-row > div { min-width:0; }

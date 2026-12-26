@@ -21,7 +21,7 @@ int main(int argc, const char *argv[]) {
         if ([action isEqualToString:@"add"]) {
             NSData *secret = [[NSFileHandle fileHandleWithStandardInput] readDataOfLength:33];
             if (secret.length != 32) return 2;
-            query[(__bridge id)kSecAttrLabel] = @"牛马罗盘 · 开物只读授权";
+            query[(__bridge id)kSecAttrLabel] = @"牛马罗盘 · 开物授权";
             query[(__bridge id)kSecValueData] = secret;
             return SecItemAdd((__bridge CFDictionaryRef)query, NULL) == errSecSuccess ? 0 : 1;
         }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createHmac,randomBytes,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {chmodSync,existsSync,mkdtempSync,readFileSync,renameSync,rmSync,statSync,symlinkSync,unlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -10,11 +11,15 @@ import {createPraxisAccess,localPraxisAccess} from '../database/praxis-access.mj
 import {pairingPath,praxisAgent,readPairing} from '../database/praxis-credential.mjs';
 import {createPraxisClient} from '../database/praxis-transport.mjs';
 import {migrateLegacy} from '../database/legacy-import.mjs';
+import {createNotificationSettings} from '../database/notification-settings.mjs';
 import {openPreviewWorkspace} from '../database/preview-mcp.mjs';
 import {createWorkspaceHttpServer} from '../database/workspace-http.mjs';
 
 const grant={agent:praxisAgent,action:'enable-praxis',confirmed:true,reports:false};
 const revoke={agent:praxisAgent,action:'revoke-praxis',confirmed:true};
+const configure={...grant,action:'configure-praxis',expectedRevision:null,write:false,drafts:false,reminders:false,durationMinutes:null};
+const task={confirmed:true,idempotencyKey:'praxis-task-001',title:'开物演示复盘'};
+const call=async(client,name,params)=>JSON.parse((await client.call(name,params)).content[0].text);
 function isolated(t){
   const home=mkdtempSync(join(tmpdir(),'praxis-approval-')),workspace=join(home,'workspace');
   t.after(()=>rmSync(home,{recursive:true,force:true}));
@@ -49,7 +54,7 @@ async function serve(t){
     await stop();
     db=openPreviewWorkspace(f.workspace,{writable:true});
     server=createWorkspaceHttpServer({db,workspaceDirectory:f.workspace,key:'synthetic-owner',localRelease:true,clock:f.clock},
-      (_,shared)=>({agents:createAgentAccess(db,shared,f.clock,f.pairing())}));
+      (_,shared)=>({agents:createAgentAccess(db,{...shared,notificationSettings:createNotificationSettings(db,{clock:f.clock})},f.clock,f.pairing())}));
     server.listen(0,'127.0.0.1');
     await once(server,'listening');
     origin='http://127.0.0.1:'+server.address().port;
@@ -236,4 +241,190 @@ test('开物凭据与工作区、权限绑定。变更范围、关联链接或�
   assert.equal(p.status().invalid,true);
   assert.equal(p.authorize(token),null);
   unlinkSync(f.path);
+});
+
+test('升级前的 1.7.13 配对始终只读。修改时换证，旧会话和过期页面不能沿用新权限',async t=>{
+  const f=await serve(t);
+  const s=statSync(join(f.workspace,'workspace.sqlite'),{bigint:true});
+  const workspace=s.ino+'-'+s.birthtimeNs;
+  const id=randomUUID(),issuedAt=f.clock(),secret=randomBytes(32);
+  f.keys.set(id,secret);
+  const digest=createHmac('sha256',secret).update(JSON.stringify([1,praxisAgent,id,workspace,true,issuedAt])).digest('hex');
+  const record={version:1,id,workspace,issuedAt,reports:true,digest};
+  writeFileSync(f.path,JSON.stringify(record),{mode:0o600});
+  await f.start();
+  const old=f.client();
+  const {praxis:prior}=await f.status();
+  assert.equal(prior.expiresAt,null);
+  assert.equal(prior.active,true);
+  assert.equal(prior.write,false);
+  assert.equal(prior.reports,true);
+  assert.equal((await call(old,'create_task',task)).error,'NOT_ALLOWED');
+  writeFileSync(f.path,JSON.stringify({...record,write:true}));
+  await assert.rejects(old.tools,/AUTH_EXPIRED/);
+  writeFileSync(f.path,JSON.stringify(record));
+  const edit={...configure,write:true,expectedRevision:prior.revision};
+  f.options.locked=true;
+  assert.equal((await f.manage(edit)).status,409);
+  assert.equal((await old.tools).length,4);
+  assert.equal((await f.status()).praxis.revision,prior.revision);
+  f.options.locked=false;
+  const result=await f.manage(edit);
+  assert.equal(result.status,200);
+  const updated=await result.json();
+  assert.equal(updated.praxis.write,true);
+  assert.equal(updated.praxis.expiresAt,null);
+  assert.notEqual(updated.praxis.revision,prior.revision);
+  assert.equal(updated.token,undefined);
+  assert.ok(!f.keys.has(id));
+  assert.equal(f.keys.size,1);
+  assert.equal((await f.manage(edit)).status,409);
+  assert.equal((await f.manage({...revoke,expectedRevision:prior.revision})).status,409);
+  await assert.rejects(old.tools,/AUTH_EXPIRED/);
+  const writer=f.client();
+  const created=await call(writer,'create_task',task);
+  assert.equal(created.revision,1);
+  f.advance(365*86400000);
+  await f.start();
+  assert.equal((await call(writer,'create_task',task)).replayed,true);
+  const reader=await f.manage({...configure,expectedRevision:updated.praxis.revision});
+  assert.equal(reader.status,200);
+  assert.equal((await call(writer,'create_task',task)).error,'AUTH_EXPIRED');
+  assert.equal((await call(f.client(),'create_task',task)).error,'NOT_ALLOWED');
+  assert.equal((await call(f.client(),'list_tasks',{})).total,1);
+});
+
+test('读写授权包含任务操作。报告、草稿和提醒的附加权限各自检查',async t=>{
+  const f=await serve(t);
+  const basic={...configure,write:true,durationMinutes:60};
+  assert.equal((await f.manage(basic)).status,200);
+  const client=f.client();
+  assert.deepEqual((await client.tools).map(t=>t.name),
+    ['list_tasks','list_catalog','create_task','assign_task','record_progress','complete_task','close_task']);
+  assert.equal((await call(client,'create_task',{...task,confirmed:false})).error,'INVALID_INPUT');
+  assert.equal((await call(client,'create_task',{title:'缺少幂等键',confirmed:true})).error,'INVALID_INPUT');
+  const {number}=await call(client,'create_task',task);
+  const args={number,expectedRevision:1,idempotencyKey:'progress-1',progress:'已完成部署',confirmed:true};
+  assert.equal((await call(client,'record_progress',args)).status,'doing');
+  assert.equal((await call(client,'record_progress',args)).replayed,true);
+  assert.equal((await call(client,'record_progress',{...args,idempotencyKey:'progress-2'})).error,'REVISION_CONFLICT');
+  const done={number,expectedRevision:2,idempotencyKey:'complete-1',result:'核对通过',confirmed:true};
+  assert.equal((await call(client,'complete_task',done)).status,'done');
+  for(const name of ['save_report_draft','get_report','list_reminders','get_reminder_settings','delete_task','send_report'])
+    assert.equal((await call(client,name,{})).error,'NOT_ALLOWED');
+  const add=async next=>{
+    const {praxis}=await f.status();
+    const response=await f.manage({...basic,expectedRevision:praxis.revision,reports:true,...next});
+    assert.equal(response.status,200);
+    return f.client();
+  };
+  const readReport=await add({reminders:true});
+  assert.equal((await call(readReport,'get_reminder_settings',{})).first,24);
+  const day={kind:'day',date:'2026-12-22'};
+  const save={...day,confirmed:true,expectedRevision:0,idempotencyKey:'save-draft-1',body:'回顾部署进度'};
+  assert.equal((await call(readReport,'save_report_draft',save)).error,'NOT_ALLOWED');
+  const drafts=await add({drafts:true});
+  assert.equal((await call(drafts,'get_reminder_settings',{})).error,'NOT_ALLOWED');
+  assert.equal((await call(drafts,'save_report_draft',save)).revision,1);
+  assert.equal((await call(drafts,'save_report_draft',save)).replayed,true);
+  assert.equal((await call(drafts,'get_report',day)).report.body,save.body);
+  const {writes}=await f.status();
+  assert.equal(writes.length,4);
+  assert.ok(writes.every(w=>w.agent===praxisAgent));
+});
+
+test('自定义期限精确到分钟，调整权限不强制续期，已连接、休眠和重启后都严格到期',async t=>{
+  const f=await serve(t);
+  const start=f.clock();
+  assert.equal((await f.manage({...configure,durationMinutes:37})).status,200);
+  const first=(await f.status()).praxis;
+  assert.equal(first.expiresAt,start+37*60000);
+  f.advance(15*60000);
+  const change={...configure,write:true,durationMinutes:'keep',expectedRevision:first.revision};
+  assert.equal((await f.manage(change)).status,200);
+  const changed=(await f.status()).praxis;
+  assert.equal(changed.issuedAt,f.clock());
+  assert.equal(changed.expiresAt,first.expiresAt);
+  const client=f.client();
+  await f.start();
+  f.advance(22*60000-1);
+  assert.ok((await client.tools).some(t=>t.name==='create_task'));
+  f.advance(1);
+  assert.equal((await call(client,'create_task',task)).error,'AUTH_EXPIRED');
+  const expired=(await f.status()).praxis;
+  assert.equal(expired.active,false);
+  assert.equal(expired.expired,true);
+  assert.equal((await f.manage({...change,expectedRevision:expired.revision})).status,409);
+  await f.start();
+  await assert.rejects(client.tools);
+  const renew={...configure,durationMinutes:1,expectedRevision:expired.revision};
+  assert.equal((await f.manage(renew)).status,200);
+  assert.equal((await f.status()).praxis.expiresAt,f.clock()+60000);
+  assert.equal((await call(f.client(),'list_tasks',{})).total,0);
+  await assert.rejects(client.tools,/AUTH_EXPIRED/);
+  f.advance(86400000);
+  assert.equal((await f.status()).praxis.expired,true);
+  assert.equal((await f.manage(revoke)).status,200);
+  assert.equal(f.keys.size,0);
+});
+
+test('钥匙串确认期间到期，保留期限的改权不能续期。重新授权从保存成功时起算',async t=>{
+  const f=isolated(t),first=f.pairing();
+  await first.configure({...configure,durationMinutes:1},()=>true);
+  const prior=first.status(),token=f.token();
+  const slow=createPraxisAccess(f.home,async(...args)=>{
+    if(args[0]==='add')f.advance(60000);
+    return f.credential(...args);
+  },f.clock);
+  const change={...configure,write:true,expectedRevision:prior.revision,durationMinutes:'keep'};
+  await assert.rejects(slow.configure(change,()=>true),{status:409});
+  assert.equal(f.keys.size,1);
+  assert.equal(slow.status().revision,prior.revision);
+  assert.equal(slow.status().expired,true);
+  assert.equal(slow.authorize(token),null);
+  await slow.configure({...change,durationMinutes:1},()=>true);
+  assert.equal(f.keys.size,1);
+  assert.equal(slow.status().expiresAt,f.clock()+60000);
+  assert.equal(slow.authorize(f.token()).write,true);
+  assert.equal(slow.authorize(token),null);
+});
+
+test('收回写权限后即使无法清理旧钥匙串，旧会话也不能继续写入',async t=>{
+  const f=isolated(t);
+  const access=createPraxisAccess(f.home,async(...args)=>{
+    if(args[0]==='remove')throw Error('locked');
+    return f.credential(...args);
+  },f.clock);
+  await access.configure({...configure,write:true,reports:true,drafts:true},()=>true);
+  const token=f.token();
+  const edit={...configure,reminders:true,expectedRevision:access.status().revision};
+  assert.equal(await access.configure(edit,()=>true),false);
+  assert.equal(f.keys.size,2);
+  const restarted=f.pairing();
+  assert.equal(restarted.authorize(token),null);
+  const reader=restarted.authorize(f.token());
+  assert.deepEqual(reader.allowedWrites,[]);
+  assert.deepEqual(reader.allowedReads,['list_tasks','list_catalog','list_reminders','get_reminder_settings']);
+});
+
+test('非法配置、过期时间和写权限篡改均拒绝访问',async t=>{
+  const f=await serve(t);
+  assert.equal((await f.manage(configure,{})).status,401);
+  for(const invalid of [
+    {confirmed:false},{agent:'another'},{write:1},{drafts:true},{write:true,drafts:true},{drafts:true,reports:true},
+    {reminders:1},{reports:null},{assign:true},{expiresAt:null},{allowedWrites:['create_task']},{durationMinutes:undefined},
+    {expectedRevision:undefined},...[0,-2,'60',true,'keep',1.5,3650*1440+1].map(durationMinutes=>({durationMinutes}))
+  ]){
+    const res=await f.manage({...configure,...invalid});
+    assert.equal(res.status,invalid.durationMinutes==='keep'?409:400);
+  }
+  assert.equal(f.keys.size,0);
+  assert.equal((await f.manage({...configure,reports:true,durationMinutes:60})).status,200);
+  const client=f.client(),record=readPairing(f.home);
+  for(const patch of [{expiresAt:null},{expiresAt:record.expiresAt+1},{reminders:true},{write:true},{write:true,drafts:true},{assign:true}]){
+    writeFileSync(f.path,JSON.stringify({...record,...patch}));
+    await assert.rejects(client.tools,/AUTH_EXPIRED/);
+  }
+  writeFileSync(f.path,JSON.stringify(record));
+  assert.equal((await client.tools).length,4);
 });

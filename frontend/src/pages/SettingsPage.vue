@@ -28,7 +28,7 @@ const tabs=[
   {key:'automation',label:'测试与授权',icon:'checkcircle',group:'智能助手',hint:'AI 自动化 后台 连接测试'},
   ...(desktop?[{key:'cloud',label:'设备与同步',icon:'layers',group:'数据与安全',hint:'iCloud 云盘 同步 配对 主设备 Mac mini'}] as const:[]),
   {key:'backup',label:'数据与备份',icon:'archive',group:'数据与安全',hint:'导出 恢复 导入 JSON iCloud 云盘 同步'},
-  ...(desktop?[{key:'agents',label:'Agent 接入',icon:'settings',group:'数据与安全',hint:'开物 Praxis MCP 长期只读 授权 凭证 权限'}] as const:[]),
+  ...(desktop?[{key:'agents',label:'Agent 接入',icon:'settings',group:'数据与安全',hint:'开物 Praxis MCP 只读 读写 授权 有效期 长期 凭证 权限'}] as const:[]),
   {key:'about',label:'关于牛马罗盘',icon:'info',group:'',hint:'版本 帮助 更新'}
 ] as const
 type Tab=typeof tabs[number]['key']
@@ -156,7 +156,7 @@ function moveTab(event:KeyboardEvent){
 .settings-pane :deep(h3){font-size:14px}
 .settings-pane :deep(.ui-button){font-size:13px;min-height:32px;padding:6px 11px}
 .settings-pane :deep(.ui-field){min-width:0;gap:5px}
-.settings-pane :deep(:is(.model-card,.connection-card,.backup-block,.agent-settings form,#classic-preferences-form)){
+.settings-pane :deep(:is(.model-card,.connection-card,.backup-block,#temporary-agent,#classic-preferences-form)){
   background:var(--surface);padding:16px;border-radius:12px;border:1px solid var(--line);min-width:0
 }
 .settings-pane :deep(:is(.connection-card,.model-card,.backup-block,.agent-settings) h3){display:flex;align-items:center;gap:8px}
@@ -176,7 +176,7 @@ function moveTab(event:KeyboardEvent){
 #classic-setting-backup :deep(svg){color:var(--green)}
 #classic-setting-agents :deep(svg){color:var(--aqua)}
 @container settings (max-width:335px){
-  .settings-pane :deep(:is(.model-card,.connection-card,.backup-block,.agent-settings form,#classic-preferences-form)){padding:10px}
+  .settings-pane :deep(:is(.model-card,.connection-card,.backup-block,#temporary-agent,#classic-preferences-form)){padding:10px}
   #classic-preferences-form .settings-row:first-child{align-items:stretch;flex-direction:column;gap:5px}
 }
 .settings-footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:12px}

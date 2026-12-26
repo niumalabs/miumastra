@@ -1,17 +1,43 @@
 import {randomBytes,randomUUID} from 'node:crypto';
-import {lstatSync,unlinkSync,writeFileSync} from 'node:fs';
+import {lstatSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {macCredential,matches,pairingPath,praxisAgent,praxisHome,privateHome,proof,readPairing} from './praxis-credential.mjs';
+import {macCredential,matches,maxMinutes,pairingExpired,pairingPath,pairingRevision,
+  praxisAgent,praxisHome,privateHome,proof,readPairing} from './praxis-credential.mjs';
 import {fail} from './workspace-request.mjs';
 import {praxisTransport} from './praxis-transport.mjs';
 
-// There is just one managed, read-only connection per local Mac. Never select
+// There is just one managed connection per local Mac. Never select
 // the user's keychain in a preview, an acceptance build or a test workspace.
 export function localPraxisAccess({workspaceDirectory,clock,acceptance,tryout}){
   const home=praxisHome();
   if(acceptance||tryout||workspaceDirectory!==join(home,'workspace'))return null;
   const credential=macCredential();
   return credential?createPraxisAccess(home,credential,clock):null;
+}
+
+function permissions(record){
+  return {reports:record.reports,write:record.version===2&&record.write,
+    drafts:record.version===2&&record.drafts,reminders:record.version===2&&record.reminders};
+}
+
+function grantFor(record){
+  const scope=permissions(record);
+  const allowedReads=['list_tasks','list_catalog'];
+  if(scope.reports)allowedReads.push('get_report','get_report_materials');
+  if(scope.reminders)allowedReads.push('list_reminders','get_reminder_settings');
+  const allowedWrites=scope.write?['create_task','assign_task','record_progress','complete_task','close_task']:[];
+  if(scope.drafts)allowedWrites.push('save_report_draft');
+  return {agent:praxisAgent,...scope,allowedReads,allowedWrites};
+}
+
+function deadline(minutes,prior,now){
+  if(minutes===null)return null;
+  if(minutes==='keep'){
+    if(!prior?.expiresAt||pairingExpired(prior,now))fail(409,'原授权已到期或没有截止时间，请重新选择有效期。');
+    return prior.expiresAt;
+  }
+  if(!Number.isSafeInteger(minutes)||minutes<1||minutes>maxMinutes)fail(400,'授权有效期应为 1 分钟至 3650 天，或选择长期有效。');
+  return now+minutes*60000;
 }
 
 export function createPraxisAccess(home,credential,clock=Date.now){
@@ -41,50 +67,72 @@ export function createPraxisAccess(home,credential,clock=Date.now){
   function status(){
     try{
       const record=current();
-      return {command,active:!!record,...record&&{reports:record.reports,issuedAt:record.issuedAt,offline}};
+      if(!record)return {command,active:false,revision:null};
+      const expired=pairingExpired(record,clock());
+      return {command,active:!expired,expired,revision:pairingRevision(record),...permissions(record),
+        issuedAt:record.issuedAt,expiresAt:record.expiresAt??null,offline};
     }catch{return {command,active:false,invalid:true};}
   }
   function authorize(token){
     try{
       const record=current();
       const secret=Buffer.from(token,'base64url');
-      if(record&&secret.toString('base64url')===token&&matches(record,secret))
-        return {agent:praxisAgent,write:false,reports:record.reports,
-          allowedReads:record.reports?['list_tasks','list_catalog','get_report','get_report_materials']:['list_tasks','list_catalog']};
+      if(record&&!pairingExpired(record,clock())&&secret.toString('base64url')===token&&matches(record,secret))
+        return grantFor(record);
     }catch{/* Missing, unsafe or damaged local approval must never grant access. */}
     return null;
   }
-  async function enable(reports,stillActive){
+  function enable(reports,stillActive){
+    return configure({reports,write:false,reminders:false,drafts:false,durationMinutes:null,expectedRevision:null},stillActive);
+  }
+  async function configure({reports,write,reminders,drafts,durationMinutes,expectedRevision},stillActive){
     if(pending)fail(409,'开物授权处理中，请稍后刷新。');
-    if(status().invalid)fail(409,'开物授权记录异常，请先清除授权。');
-    if(current())fail(409,'已授权开物，请先撤销再变更范围。');
+    if(![reports,write,reminders,drafts].every(v=>typeof v==='boolean')||(drafts&&(!reports||!write)))
+      fail(400,'请核对开物权限。保存草稿需要读写权限和报告读取权限。');
+    let prior;
+    try{prior=current();}catch{fail(409,'开物授权记录异常，请先清除授权。');}
+    if(pairingRevision(prior)!==expectedRevision)fail(409,'开物授权已变化，请刷新授权后重试。');
+    deadline(durationMinutes,prior,clock());
     const secret=randomBytes(32);
     const id=randomUUID();
+    const temp=path+'.'+id;
     let saved=false;
     pending=true;
     try{
-      const record={version:1,id,workspace:identity(),issuedAt:clock(),reports};
+      const workspace=identity();
       if(dispatch)await transport.open(dispatch).catch(()=>fail(409,'无法建立本机连接，请检查罗盘目录权限。'));
       offline=false;
-      record.digest=proof(record,secret);
       await credential('add',id,secret);
       saved=true;
       if(!stillActive())fail(401,'会话已结束，请重新打开罗盘后授权。');
       privateHome(home);
-      if(record.workspace!==identity())fail(409,'工作区已变化，请刷新后重试。');
-      writeFileSync(path,JSON.stringify(record),{mode:0o600,flag:'wx'});
+      if(workspace!==identity()||pairingRevision(current())!==expectedRevision)
+        fail(409,'工作区或开物授权已变化，请刷新后重试。');
+      const issuedAt=clock();
+      const expiresAt=deadline(durationMinutes,prior,issuedAt);
+      const record={version:2,id,workspace,issuedAt,expiresAt,write,reports,drafts,reminders};
+      record.digest=proof(record,secret);
+      // Keep the old approval usable up to an atomic swap. A connection
+      // established with a read-only credential never inherits write access.
+      writeFileSync(temp,JSON.stringify(record),{mode:0o600,flag:'wx',flush:true});
+      renameSync(temp,path);
     }catch(error){
+      try{unlinkSync(temp);}catch{/* No published record. */}
       if(saved)await credential('remove',id).catch(()=>{});
       if(error.status)throw error;
-      fail(409,'无法完成长期授权。请检查本机目录权限，解锁登录钥匙串后重试。');
+      fail(409,'无法保存开物授权。请检查本机目录权限，解锁登录钥匙串后重试。');
     }finally{secret.fill(0);pending=false;}
+    if(prior)return credential('remove',prior.id).then(()=>true,()=>false);
+    return true;
   }
   // Invalidate on disk before touching Keychain. A locked keychain cannot
   // postpone revocation. A later pairing always uses a fresh ID and secret.
-  function revoke(){
+  function revoke(expectedRevision){
     if(pending)fail(409,'开物授权处理中，请稍后重试。');
     let id;
-    try{id=readPairing(home)?.id;}catch{/* Permit removal of a corrupt record only in the private app directory. */}
+    let record;
+    try{record=readPairing(home);id=record?.id;}catch{/* Permit removal of a corrupt record only in the private app directory. */}
+    if(expectedRevision!==undefined&&pairingRevision(record)!==expectedRevision)fail(409,'开物授权已变化，请刷新授权后重试。');
     try{
       privateHome(home);
       unlinkSync(path);
@@ -92,5 +140,5 @@ export function createPraxisAccess(home,credential,clock=Date.now){
     if(id)return credential('remove',id).then(()=>true,()=>false);
     return Promise.resolve(true);
   }
-  return {attach,status,authorize,enable,revoke,reserved:()=>pending||status().active};
+  return {attach,status,authorize,enable,configure,revoke,reserved:()=>pending||status().active};
 }

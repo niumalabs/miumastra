@@ -4,13 +4,13 @@
 
 ## 从这里开始
 
-**从旧版升级到 1.7.13**　先保存旧页面中的编辑，再双击桌面「启动牛马罗盘.command」。在新页面核对左下角版本和原有任务。安装更新后，已经运行的旧服务会保留到下次打开启动器。详见[版本切换和备份](docs/QUICKSTART.md#upgrade)。
+**从旧版升级到 1.7.14**　先保存旧页面中的编辑，再双击桌面「启动牛马罗盘.command」。在新页面核对左下角版本和原有任务。安装更新后，已经运行的旧服务会保留到下次打开启动器。详见[版本切换和备份](docs/QUICKSTART.md#upgrade)。
 
-**[打开使用指南](docs/QUICKSTART.md)** · [备份与恢复](docs/QUICKSTART.md#backup) · [查找任务来源](docs/QUICKSTART.md#sources) · [配置钉钉机器人](docs/V1.6-CHANNELS.md#dingtalk) · [创建第一条任务](docs/QUICKSTART.md#first-task) · [试用 AI 归类和报告](docs/QUICKSTART.md#automation) · [开物长期只读授权](docs/QUICKSTART.md#praxis) · [连接 Harness](docs/QUICKSTART.md#agent)
+**[打开使用指南](docs/QUICKSTART.md)** · [备份与恢复](docs/QUICKSTART.md#backup) · [查找任务来源](docs/QUICKSTART.md#sources) · [配置钉钉机器人](docs/V1.6-CHANNELS.md#dingtalk) · [创建第一条任务](docs/QUICKSTART.md#first-task) · [试用 AI 归类和报告](docs/QUICKSTART.md#automation) · [开物权限与有效期](docs/QUICKSTART.md#praxis) · [连接 Harness](docs/QUICKSTART.md#agent)
 
 | 本机版本 | 怎么打开 | 适合做什么 |
 | --- | --- | --- |
-| 1.7.13 正式版 | 桌面「启动牛马罗盘.command」，端口 65432 | 日常任务、项目、听记、日报周报、AI 归类及 Agent 接入 |
+| 1.7.14 正式版 | 桌面「启动牛马罗盘.command」，端口 65432 | 日常任务、项目、听记、日报周报、AI 归类及 Agent 接入 |
 | 1.5.0-rc.1 独立验收版 | 验收包内「启动牛马罗盘验收版.command」，端口 64154 | 试用消息补判、后台归类、归类撤回与 AI 调用记录。首次启动为空库 |
 | 1.6.0-rc.1 联合验收版 | 双击包内「启动牛马罗盘验收版.command」，端口 64156 | 隔离测试自动化、Agent 与渠道。首次为空库，后续保留测试数据 |
 | 1.6 开发版 | 双击[试用牛马罗盘1.6.command](试用牛马罗盘1.6.command) · [使用说明](docs/V1.6-LOCAL-TRYOUT.md) | 个人设置 → Agent 接入。给 Harness 或其他 MCP 客户端单独授权 |
@@ -21,7 +21,7 @@
 
 ## 本机版本与维护说明
 
-### 本地正式版 v1.7.13（Apple Silicon）
+### 本地正式版 v1.7.14（Apple Silicon）
 
 打开具体清单，顶部直接显示清单名称和统计，任务行保留所属项目。点击「全部任务」可跨清单查看，六个全局视图都在「我的任务」里。详见[清单内查找与切换](docs/QUICKSTART.md#task-lists)。
 
@@ -33,7 +33,7 @@
 
 新增「AI 直接分类（清单与项目）」。授权后，新任务按标题与描述独立匹配清单、项目，跳过关键词归属判断。已有任务可在编辑时点「AI 分类」，核对建议后保存。
 
-构建号 `17013`。在「个人设置 → 设备与同步」可选择开启 iCloud Drive 业务数据同步和主设备自动切换测试。首次使用请阅读[双机配置说明](docs/QUICKSTART.md)。仓库保存源码和构建步骤。
+构建号 `17014`。在「个人设置 → 设备与同步」可选择开启 iCloud Drive 业务数据同步和主设备自动切换测试。首次使用请阅读[双机配置说明](docs/QUICKSTART.md)。仓库保存源码和构建步骤。
 
 双击桌面「启动牛马罗盘.command」打开 65432 工作台。沿用原本地正式工作区，保留上一版程序用于回退。新入口只加载 Vue Router 构建产物。正式包使用本机签名，未经 Apple 公证。
 

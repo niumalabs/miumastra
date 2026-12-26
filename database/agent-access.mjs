@@ -6,8 +6,13 @@ import {praxisAgent} from './praxis-credential.mjs';
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const validId=value=>typeof value==='string'&&/^[a-z][a-z0-9_-]{1,39}$/.test(value);
 
-// General MCP grants remain process-local. The optional Mac pairing can
-// supply only a read-only identity, never a set of caller-provided scopes.
+const praxisActions=new Map([
+  ['enable-praxis',['reports']], // v1.7.13 only, read-only, no scope changes.
+  ['configure-praxis',['reports','write','drafts','reminders','durationMinutes','expectedRevision']],
+  ['revoke-praxis',['expectedRevision']]
+]);
+// General MCP grants remain process-local. A Mac pairing is configured only
+// through the authenticated settings route, never by an MCP tool call.
 export function createAgentAccess(db,shared,clock,praxis=null){
   const tools=createAgentTools(db,shared,clock);
   const grants=new Map();
@@ -24,21 +29,27 @@ export function createAgentAccess(db,shared,clock,praxis=null){
       const {agent,action,confirmed,write,reports}=body;
       if(!validId(agent)||confirmed!==true)fail(400,'请确认 Agent 标识与授权范围');
       const prior=[...grants].find(([,g])=>g.agent===agent);
-      if(action==='enable-praxis'||action==='revoke-praxis'){
-        if(!praxis||agent!==praxisAgent||Object.keys(body).some(k=>!['agent','action','confirmed','reports'].includes(k)))
-          fail(400,'开物长期授权仅支持本机只读查询。');
-        if(action==='enable-praxis'){
-          if(typeof reports!=='boolean')fail(400,'请确认报告读取范围。');
-          await praxis.enable(reports,stillActive);
+      if(praxisActions.has(action)){
+        const fields=['agent','action','confirmed',...praxisActions.get(action)];
+        if(!praxis||agent!==praxisAgent||Object.keys(body).some(k=>!fields.includes(k)))
+          fail(400,'请核对本机开物授权范围。');
+        if(action!=='revoke-praxis'){
+          if(action==='enable-praxis'){
+            if(typeof reports!=='boolean')fail(400,'请确认报告读取范围。');
+            await praxis.enable(reports,stillActive);
+          }else{
+            if(!fields.every(k=>Object.hasOwn(body,k)))fail(400,'请确认授权范围和有效期。');
+            if(!await praxis.configure(body,stillActive))warning='授权已更新。钥匙串中的旧凭证未能删除，已无法使用。';
+          }
           // Replacing a temporary grant must also retire its old write token.
           if(prior)grants.delete(prior[0]);
-        }else if(!await praxis.revoke()){
+        }else if(!await praxis.revoke(body.expectedRevision)){
           warning='授权已撤销。钥匙串中的旧凭证未能删除，已无法使用。';
         }
       }else if(action==='revoke'){
         if(prior)grants.delete(prior[0]);
       }else if(action==='grant'&&typeof write==='boolean'&&typeof reports==='boolean'){
-        if(agent===praxisAgent&&praxis?.reserved())fail(409,'请先撤销开物长期授权，或使用其他标识。');
+        if(agent===praxisAgent&&praxis?.reserved())fail(409,'请先撤销开物授权，或使用其他标识。');
         if(prior)fail(409,'已有同名授权，请先撤销');
         if(grants.size>=16)fail(409,'临时授权已满');
         token=randomBytes(32).toString('base64url');
