@@ -42,10 +42,10 @@ function add(){
    {{projects.find(p=>p.value===r.project)?.label||'项目已移除'}} · {{r.trigger}}{{r.trigger===triggers[3]?' ≥ '+r.days+' 天':''}} → {{r.action}}
    <button @click="save(rules.filter((_,n)=>n!==i))">移除</button>
   </div>
-  <div class="rule">
+  <div class="rule-form control-line">
    <UiSelect v-model="project" label="适用范围" :options="projects"/>
    <UiSelect v-model="trigger" label="触发条件" :options="options(triggers)"/>
-   <UiSelect v-if="trigger===triggers[3]" v-model="days" label="天数" :options="['1','3','7','14','30'].map(value=>({value,label:value+' 天'}))"/>
+   <UiSelect v-if="trigger===triggers[3]" class="rule-days" v-model="days" label="天数" :options="['1','3','7','14','30'].map(value=>({value,label:value+' 天'}))"/>
    <UiSelect v-model="action" label="执行动作" :options="options(actions)"/>
    <UiButton :disabled="rules.length>=8&&!rules.some(r=>r.trigger===trigger&&r.project===project)" @click="add">{{rules.some(r=>r.trigger===trigger&&r.project===project)?'更新规则':'添加规则'}}</UiButton>
   </div>
@@ -55,7 +55,21 @@ function add(){
 <style scoped>
 .work-plan{min-width:0;container-type:inline-size;font-size:13px;overflow-wrap:anywhere}
 .top,.rule{display:flex;flex-wrap:wrap;align-items:center;gap:9px;padding:6px 0}
-.top strong{font-size:15px}.top span,p,summary{color:var(--muted)}button,summary{cursor:pointer}button{margin-left:auto;border:0;background:none;color:var(--accent)}
+.top strong{font-size:15px}.top span,p,summary{color:var(--muted)}summary{cursor:pointer}
+.top button,.rule button{margin-left:auto;border:0;background:none;color:var(--accent)}
+details[open] summary{margin-bottom:8px}
+.rule-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:10px;margin-top:12px}
+.rule-form:has(.rule-days){grid-template-columns:repeat(2,minmax(0,1fr)) 82px minmax(0,1fr) auto}
+.rule-form :deep(.picker-trigger){font-size:13px;gap:5px;padding-inline:9px}
+.rule-form .ui-button{color:var(--focus);background:var(--active);border-color:var(--line-strong)}
+@container(max-width:610px){
+ .rule-form,.rule-form:has(.rule-days){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .rule-form:has(.rule-days) .ui-button{grid-column:1/-1}
+}
+@container(max-width:306px){
+ .rule-form,.rule-form:has(.rule-days){grid-template-columns:minmax(0,1fr)}
+ .rule-form :deep(.ui-field){grid-template-columns:4.5em minmax(0,1fr);align-items:center}
+}
 .choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:5px 0 10px}
 .choices a{display:grid;gap:5px;padding:6px 12px;color:inherit;text-decoration:none;border-left:2px solid #998afa77}
 .choices a:hover{background:#9784fc16}.choices b{line-height:1.5}.choices .context{color:var(--muted)}.context:empty{display:none}.choices small{font-size:12px;color:var(--accent)}.choices .hot{color:#ef9864}.rule>*{max-width:100%}

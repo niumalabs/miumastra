@@ -52,14 +52,16 @@ async function apply(){
 }
 </script>
 <template>
-  <div class="batch" role="group" aria-label="批量操作">
+  <div class="batch control-line" role="group" aria-label="批量操作">
     <label><input type="checkbox" :checked="all" :disabled="!available.length" @change="selected=all?[]:available.map(t=>t.id)">全选当前显示 · 已选 {{ targets.length }}</label>
     <UiSelect compact label="批量操作类型" :options="actions" v-model="action"/>
-    <UiDate v-if="action==='dueDate'" label="截止日期" v-model="value" :clearable="false"/>
+    <UiDate v-if="action==='dueDate'" compact label="截止日期" v-model="value" :clearable="false"/>
     <input v-else-if="action==='tags'" v-model="value" placeholder="标签名称" aria-label="添加标签" maxlength="100">
     <UiSelect v-else-if="action!=='complete'&&action!=='delete'" compact label="目标值" :options="options" v-model="value"/>
-    <UiButton :variant="action==='delete'?'danger':'primary'" :disabled="store.busy||store.editing||!targets.length||targets.length>500||(['tags','dueDate'].includes(action)&&!value.trim())" @click="apply">{{ action==='delete'?'删除所选':'应用' }}</UiButton>
-    <UiButton @click="emit('close')">取消</UiButton>
+    <div class="batch-actions">
+      <UiButton :variant="action==='delete'?'danger':'primary'" :disabled="store.busy||store.editing||!targets.length||targets.length>500||(['tags','dueDate'].includes(action)&&!value.trim())" @click="apply">{{ action==='delete'?'删除所选':'应用' }}</UiButton>
+      <UiButton @click="emit('close')">取消</UiButton>
+    </div>
     <small v-if="targets.length>500">每次最多处理 500 项</small>
   </div>
 </template>
@@ -68,5 +70,12 @@ async function apply(){
 .batch label{font-size:13px;color:var(--focus);display:flex;gap:7px;align-items:center;margin-right:auto}
 .batch input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
 .batch>input,.batch :deep(.ui-popover){width:auto;max-width:min(200px,100%);min-width:0}
-.batch :deep(.ui-popover:not(.ui-popover-compact)>span:first-child){display:none}
+.batch-actions{display:flex;gap:8px}
+@media(max-width:915px){
+ .batch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:9px}
+ .batch label,.batch-actions,.batch small,.batch :deep(.ui-popover:has(+.batch-actions):nth-child(2)){grid-column:1/-1}
+ .batch>input,.batch :deep(.ui-popover){max-width:none;width:100%}
+ .batch :deep(.picker-trigger){gap:4px;padding-inline:7px}
+ .batch-actions .ui-button{flex:1}
+}
 </style>

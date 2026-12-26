@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import {checkAssistantControls,checkControls,checkRouteControls} from './control-alignment.mjs'
+import {checkDirectQuestions} from './assistant-direct.mjs'
 import {checkRouteExperience,checkBoardBounds,checkIntakeSelection,checkDeletedToolbar} from './route-experience.mjs'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
@@ -86,11 +88,11 @@ try{
   await waitFor(()=>evaluate("document.querySelector('.classic-nav-link')!==null"),'workspace')
   await waitText('.home h2','今日重点')
   if(formal){
-    await click('.home .assistant summary')
+    await click('.home .assistant .source-toggle')
     await waitText('.assistant','条记录')
-    for(const width of [375,1280]){
+    for(const width of [320,375,641,768,1080,1440]){
       await command('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false})
-      assert(await evaluate("document.querySelector('.assistant').scrollWidth<=document.querySelector('.assistant').clientWidth+2"),'assistant width '+width)
+      await checkAssistantControls(evaluate,width)
     }
     await command('Emulation.clearDeviceMetricsOverride')
     await fill('.assistant input[type=search]','隔离关键词')
@@ -99,8 +101,12 @@ try{
     await textClick('新建任务','.assistant button')
     await waitText('.assistant .editor','确认任务')
     await textClick('取消','.assistant .editor button')
-    await click('.home .assistant summary')
+    await click('.home .assistant .source-toggle')
     await click('.home .work-plan summary')
+    await checkControls(evaluate,'.rule-form','.picker-trigger,.ui-button',4)
+    await click('.rule-form>:nth-child(2) .picker-trigger')
+    await textClick('长期无进展','[role=option]')
+    await checkControls(evaluate,'.rule-form','.picker-trigger,.ui-button',5)
     await textClick('添加规则','.work-plan button')
     await waitText('.work-plan','移除')
     await textClick('移除','.work-plan button')
@@ -221,6 +227,7 @@ try{
   await command('Page.reload',{ignoreCache:true})
   await waitFor(()=>evaluate("!window.beforeInboxReload"),"new inbox document")
   await waitText('.inbox-project','中移物联网')
+  await checkControls(evaluate,'.inbox-search','input[type=search],.ui-button,.picker-trigger',4)
   const inboxPosition=()=>evaluate("document.querySelector('.inbox-actions').getBoundingClientRect().top")
   const beforeConvert=await inboxPosition()
   await textClick('转成任务')
@@ -276,6 +283,7 @@ try{
       await evaluate("location.hash='#/"+route+"';true")
       await waitFor(()=>evaluate(`document.querySelector('main[data-page="${route}"] h1')?.textContent`),route)
       await evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))")
+      await checkRouteControls(evaluate,route)
       if(width<=390&&route==='calendar'){
         assert(await evaluate("document.querySelector('.month-frame').scrollHeight<=340&&document.querySelector('.month-frame').scrollWidth<=document.querySelector('.month-frame').clientWidth"))
       }
@@ -701,6 +709,16 @@ try{
   await waitText('.hearing-minutes .point-heading','需求目标')
   await waitText('.hearing-minutes blockquote strong','范围')
   await waitText('.meeting-summary','核对迁移')
+  if(formal){
+    await click('.hearing-archive .assistant .source-toggle')
+    await waitText('.assistant .timeline','听记回链验证')
+    for(const width of [320,375,1440]){
+      await resize(width,900)
+      await checkAssistantControls(evaluate,width,true)
+      await checkControls(evaluate,'.hearing-assistant-panel .assistant-question','input,.ui-button',2,true)
+    }
+    await click('.hearing-archive .assistant .source-toggle')
+  }
   await click('.summary-jump')
   await waitText('.meeting-summary','本地摘录')
   await click('.reading-toggle')
@@ -855,6 +873,12 @@ try{
     await click('.deleted-list article button')
     await waitFor(async()=>await visible()===2,'restored original task')
     await textClick('批量处理','.task-list-title button')
+    await checkControls(evaluate,'.batch','.picker-trigger,.ui-button',4)
+    for(const action of ['修改截止日期','添加标签']){
+      await click('.batch .picker-trigger')
+      await textClick(action,'[role=option]')
+      await checkControls(evaluate,'.batch','.picker-trigger,input:not([type=checkbox]),.ui-button',4)
+    }
     await click('.batch input[type=checkbox]')
     await click('.batch .picker-trigger')
     await textClick('删除任务','[role=option]')
@@ -902,7 +926,7 @@ try{
     await waitFor(()=>evaluate("!!document.querySelector('.classic-side')"),'resume authenticated desktop tab')
     await click('[data-nav=home]')
     await waitText('.home h2','今日重点')
-    await click('.home .assistant summary')
+    await click('.home .assistant .source-toggle')
     await waitText('.assistant','条记录')
     await textClick('新建任务','.assistant button')
     await fill('.assistant .editor input[aria-label="待确认内容"]','隔离助理核验任务')
@@ -917,6 +941,9 @@ try{
     await textClick('确认保存','.assistant .editor button')
     await textClick('确认','.ui-confirm button')
     await waitText('.assistant .timeline','已检查配置')
+    const number=await evaluate("document.querySelector('.assistant .timeline a').textContent.match(/#[0-9]+/)[0]")
+    await textClick('重置范围','.assistant .source-summary button')
+    await checkDirectQuestions({evaluate,command,waitFor,fill,textClick,click,waitText},number+' 进展怎么样？')
   }
   console.log((tryout?'Tryout Router':acceptance?'Acceptance Router':formal?'Formal Router':'Preview Router')+' workbench: filters, reports, task extras, attachments/history, notification plans, isolated channel controls, offline model settings and responsive layout passed.')
 }finally{

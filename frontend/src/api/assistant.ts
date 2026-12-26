@@ -5,8 +5,8 @@ export type Source={text:string;kind:keyof typeof types;id:string;revision?:numb
 export type Result={items:Source[];total:number;pages:number;today:string}
 export type Answer={text:string;ref:string;evidence:string;task:string}
 export const assistant={
- search:(params:object)=>post<Result>('/api/assistant/search',params),
- target:()=>post<{target:string;host:string;label:string}>('/api/tasks/brief-target',{}),
+ search:(params:object,signal?:AbortSignal)=>post<Result>('/api/assistant/search',params,{signal}),
+ target:(signal?:AbortSignal)=>post<{target?:string;host:string;label:string}>('/api/tasks/brief-target',{},{signal}),
  ask:(params:object,signal:AbortSignal)=>post<Answer[]>('/api/assistant/ask',params,{signal}),
  apply:(params:object)=>post<{task:Task}>('/api/assistant/apply',{...params,confirmed:true})
 }

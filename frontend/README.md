@@ -74,6 +74,12 @@ bash preview/启动预览.command --ui vue
 各模块复用 `src/workbench/core/PageHeading.vue`：传入标题、可选说明、模块图标和色调，模块专属操作使用默认插槽。原界面的 CSS 尺寸统一在 `dist/style.css` 中维护，避免在业务组件重新定义标题字号、边距或图标块。顶栏固定「提醒中心」「新建任务」，创建任务继承当前清单、项目和日期；页面内不要重复添加同名入口。旧版兼容渲染继续使用相同 DOM 类名。新增页面需通过 `npm run test:layout` 并补充浏览器对齐断言。
 
 
+### 工具栏和工作助理回归
+
+同一组搜索框、日期、选择器和按钮复用 `.control-line`。给控件保留可访问的名称。对照实际输入框和按钮的上边缘、下边缘及高度，允许窄屏整行换行。新工具栏在 `checks/control-alignment.mjs` 注册浏览器检查，覆盖展开、附加筛选项、长名称、禁用与空结果。
+
+在仓库根目录先执行 `npm --prefix frontend run build`，再运行 `NIUMA_ROUTER_FORMAL=1 npm --prefix frontend run test:router-workbench` 和 `npm --prefix frontend run test:router-workbench`。正式入口在临时工作区使用无密钥的回环模拟模型，验证输入法选词、取消、勾选范围、追问、停止和引用回跳。不要在日常工作区运行模拟模型测试。
+
 ### v1.4.0 正式入口迁移约定（第二批）
 
 在原工作台中使用 `api/workspace-live.ts` 共享 SSE 和刷新队列；不要在新页面另造全局 EventSource。任务快照从 `workbench/workspace-projection.ts` 投影，列表分组/筛选/分页使用 `workbench/core/task-list-model.ts`。普通任务区域 keyed 更新保留节点身份；第四批：任务范围、日程边界与完成档案共享模型；任务状态/排序/完成时间范围选择改用 Vue 通用 compact picker，正式兼容 change 桥不再由旧控件增强器管理，支持 keyed patch 与导航卸载。其他旧增强表单暂保留 remount 行为。数据写入仍走授权 API，修订号必须保持。迁移边界见 [v1.4.0 清册](../docs/V1.4.0-FRONTEND-MIGRATION.md)。

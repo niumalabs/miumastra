@@ -424,6 +424,11 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); }
   min-height:36px;height:36px;font-size:13px;
 }
 .planner-secondary .ui-popover { max-width:min(260px,100%); }
+/* Align the actual control boxes. A field may also have a visible label above it. */
+.control-line { --control-height:36px; align-items:end; }
+.control-line :is(.picker-trigger,.ui-button,input:not([type=checkbox],[type=radio])) {
+  height:var(--control-height);min-height:var(--control-height);padding-block:0
+}
 .picker-panel.compact-options .picker-option { font-size:13px;gap:12px;min-height:32px;padding:5px 9px; }
 @media(pointer:coarse){.picker-panel.compact-options .picker-option{min-height:44px}}
 @media(max-width:560px){

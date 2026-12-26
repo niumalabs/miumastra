@@ -191,7 +191,7 @@ svg:not(.sketch){width:16px;height:16px;flex:none}
 .idea-quick input,.idea-search input{min-width:0;flex:1;padding:8px 0;background:none;color:inherit;border:none;outline:none}
 .idea-quick input{font-size:18px}
 .idea-quick input::placeholder{color:#dbc9b9}
-.idea-quick button{padding:9px 14px;color:#301f10;background:#ffca89;font-weight:600;border:0;border-radius:8px;cursor:pointer}
+.idea-quick button{height:40px;padding:9px 14px;color:#301f10;background:#ffca89;font-weight:600;border:0;border-radius:8px;cursor:pointer}
 .idea-quick button:disabled{opacity:1;color:#d9bfa4;background:#483931;cursor:default}
 .idea-quick button span{margin-left:6px}
 .idea-tools,.categories,.category-confirm,.tags,.note-actions,.category-row,.idea-note header{display:flex;flex-wrap:wrap;gap:8px;align-items:center}

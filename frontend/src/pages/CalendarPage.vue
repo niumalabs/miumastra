@@ -107,7 +107,7 @@ function hourTarget(hour:number){
     <PageHeading class="calendar-heading" :title="timeline?'日历时间轴':'日历月视图'" :summary="timeline?dayLabel(selected):monthLabel(month)" glyph="calendar" tone="planning">
       <div class="planner-controls">
         <PeriodNavigation :period="timeline?'day':'month'" @move="move" @reset="select(current)"/>
-        <UiDate label="跳转日期" :model-value="selected" :clearable="false" @update:model-value="select"/>
+        <UiDate label="跳转日期" compact :model-value="selected" :clearable="false" @update:model-value="select"/>
       </div>
     </PageHeading>
     <div class="planner-controls planner-secondary">
@@ -155,7 +155,7 @@ function hourTarget(hour:number){
   </section>
 </template>
 <style scoped>
-.planner-controls,.planner-tabs,.agenda-label{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.planner-controls{align-items:end}.planner-secondary{margin-bottom:12px}.planner-controls :deep(.picker-trigger){height:36px}
+.planner-controls,.planner-tabs,.agenda-label{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.planner-secondary{margin-bottom:12px}.planner-controls :deep(.picker-trigger){height:38px;font-size:13px}
 .planner-tabs{padding:3px;gap:2px;border-radius:9px;background:var(--surface-raised)}
 .planner-tabs .ui-button{min-height:32px;border-color:transparent;background:transparent;padding:0 10px;color:var(--muted)}
 .planner-tabs .ui-button[aria-pressed=true]{color:var(--focus);background:var(--surface);border-color:var(--line)}

@@ -169,7 +169,7 @@ const facts=computed(()=>{
         <span class="metric-key">{{i===3?'周一至周日':'占未完成'}}</span>
       </button>
   </div>
-  <WorkAssistant style="margin:0 18px"/>
+  <WorkAssistant class="home-assistant"/>
   <div class="extras">
     <WorkBrief v-if="visible('跟进与简报')" :facts="facts"/>
     <details class="layout">
@@ -240,7 +240,9 @@ const facts=computed(()=>{
 
 <style scoped>
 .home{position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr);font-size:14px;color:var(--text);font-variant-numeric:tabular-nums}
-.home :is(a,button){color:inherit;text-decoration:none;cursor:pointer}
+.home-assistant{margin:0 18px}
+@media(max-width:650px){.home-assistant{margin-inline:9px}}
+.home a,.home button{color:inherit;text-decoration:none;cursor:pointer}
 .home button{background:none;border:0;font:inherit}
 .home svg{width:18px;height:18px;flex:none}
 .vista,article,.home .review{border:1px solid var(--line);border-radius:16px;background:var(--panel);overflow:hidden;min-width:0}
