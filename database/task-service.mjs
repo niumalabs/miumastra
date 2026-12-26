@@ -3,6 +3,10 @@ import { inTransaction } from './sqlite.mjs';
 import { editSchedule, nextTaskSchedule, taskSchedule, validMoment } from './task-schedule.mjs';
 import { checklistMetadata, taskChecklist } from './task-checklist.mjs';
 
+// Paired devices reserve disjoint number lanes even while both Macs are offline.
+const numberLane=new WeakMap();
+export function setNumberLane(db,side){numberLane.set(db,side);}
+
 const open = new Set(['todo', 'doing', 'waiting']);
 const kinds = new Set(['web', 'weixin', 'dingtalk', 'feishu', 'hearing', 'harness', 'mcp', 'legacy']);
 const fields = Object.freeze({ title:'title', notes:'notes', status:'status', listId:'list_id', projectId:'project_id',
@@ -105,6 +109,18 @@ export function createTaskService(db,{clock=Date.now,id=randomUUID}={}) {
     }
     return db.prepare(select+(predicates.length?' WHERE '+predicates.join(' AND '):'')+' ORDER BY n.number').all(...bindings).map(asTask);
   }
+  function deletedPage(page=1){
+    if(!Number.isSafeInteger(page)||page<1)throw invalid('无效页码');
+    const total=db.prepare('SELECT count(*) AS n FROM tasks WHERE deleted_at IS NOT NULL').get().n;
+    const pages=Math.max(1,Math.ceil(total/30));
+    page=Math.min(page,pages);
+    const items=db.prepare(select+' WHERE t.deleted_at IS NOT NULL ORDER BY t.deleted_at DESC,n.number DESC LIMIT 30 OFFSET ?')
+      .all((page-1)*30).map(row=>{
+        const {id,number,title,status,revision,deletedAt}=asTask(row);
+        return {id,number,title,status,revision,deletedAt};
+      });
+    return {items,total,page,pages};
+  }
   function currentTime() {
     const now=clock();
     if(!Number.isSafeInteger(now)||now<0||now>8640000000000000-8*3600000) throw invalid('Invalid current time');
@@ -183,7 +199,10 @@ export function createTaskService(db,{clock=Date.now,id=randomUUID}={}) {
       task.closedAt=task.deletedAt=null;
       const high=sequence.get().high_water;
       if(!Number.isSafeInteger(high)||high>=Number.MAX_SAFE_INTEGER) throw conflict('No available task number');
-      reserve.run(task.id,high+1);
+      const lane=numberLane.get(db);
+      const next=high+(lane!==undefined&&high%2!==lane?2:1);
+      if(!Number.isSafeInteger(next))throw conflict('No available task number');
+      reserve.run(task.id,next);
       insert.run(...insertColumns.map((_,i)=>i===0?task.id:task[Object.keys(fields)[i-1]]));
       const metadata=editSchedule(input,task,null,editorMetadata(input,{}),invalid);
       if(input.milestone===true)metadata.milestone=true;
@@ -192,7 +211,7 @@ export function createTaskService(db,{clock=Date.now,id=randomUUID}={}) {
       if(src) sourceWrite.run(...src,task.id);
       event(task.id,'created',task.status==='done'?{...input,occurredOn:task.completedDate}:input,now);
       const saved=get(task.id);
-      creationHandlers.get(db)?.(saved);
+      creationHandlers.get(db)?.(saved,input.aiFields);
       return saved;
     });
   }
@@ -276,10 +295,10 @@ export function createTaskService(db,{clock=Date.now,id=randomUUID}={}) {
         const options={expectedRevision,actor:'web'};
         const current=get(id);
         if(!current||current.deletedAt!==null||!open.has(current.status))throw conflict('任务状态已变更，请刷新');
-        if(action!==undefined&&action!=='complete')throw invalid('无效的批量操作');
-        if(action==='complete'){
-          if(patch!==undefined)throw invalid('完成任务不能同时修改字段');
-          transition(id,'complete',options);
+        if(action!==undefined&&!['complete','delete'].includes(action))throw invalid('无效的批量操作');
+        if(action==='complete'||action==='delete'){
+          if(patch!==undefined)throw invalid('批量完成或删除时不能同时修改字段');
+          transition(id,action,options);
           continue;
         }
         const keys=Object.keys(object(patch,'batch patch'));
@@ -374,5 +393,5 @@ export function createTaskService(db,{clock=Date.now,id=randomUUID}={}) {
     });
   }
   const activities=taskId=>activitiesRead.all(text(taskId,'task id',240,true)).map(asObject);
-  return {create,get,getByNumber,list,update,batch,transition,moveBoardStage,recordProgress,setStep,recordAttachmentChange,activities};
+  return {create,get,getByNumber,list,deletedPage,update,batch,transition,moveBoardStage,recordProgress,setStep,recordAttachmentChange,activities};
 }

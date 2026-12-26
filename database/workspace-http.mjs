@@ -1,4 +1,5 @@
 import {recentModelRuns} from './model-runs.mjs';
+import {cloudTrial} from './icloud-trial.mjs';
 import {registerReportRoutes} from './workspace-report-routes.mjs';
 import {registerChannelRoutes} from './workspace-channel-routes.mjs';
 import {registerTaskRoutes} from './workspace-task-routes.mjs';
@@ -146,6 +147,7 @@ export function createWorkspaceHttpServer(options,compose){
         if(req.method==='GET'?searchParams.size!==1||!searchParams.has('id'):searchParams.size) fail(400,'听记请求查询参数无效');
         const body=req.method==='POST'?await readBody(req,hearingRoute==='record'?80000:16000):null;
         if(localRelease&&body)hearingImport.guard(req,port); // revocation during upload takes effect before SQLite writes
+        if(body&&services.cloud&&!services.cloud.active())fail(409,'请向主设备导入听记');
         const result=req.method==='GET'?hearingImport.readTask(searchParams.get('id')):hearingImport.write(hearingRoute,body);
         return send(result.httpStatus,result.body);
       }
@@ -161,6 +163,21 @@ export function createWorkspaceHttpServer(options,compose){
       const now=clock();
       const token=await sessions.authenticate({req,res,pathname,searchParams,now,send});
       if(!token)return;
+      if(services.cloud&&pathname==='/api/settings/cloud'){
+        if(searchParams.size)fail(400,'配对信息不能放在网址中');
+        const body=req.method==='POST'?await readBody(req,8192):{action:'status'};
+        if(!sessions.active(token))fail(401,'请重新打开工作台');
+        try{return send(200,services.cloud.command(body));}
+        catch(e){fail(409,/^[一-龥]/u.test(e.message)?e.message:'操作未完成，请检查目录权限、可用空间或配对信息。');}
+      }
+      if(localRelease&&req.method==='POST'&&pathname==='/api/settings/icloud-trial'){
+        if(searchParams.size)fail(400,'测试码不能放在网址中');
+        const body=await readBody(req,1024);
+        if(!sessions.active(token))fail(401,'请重新打开工作台');
+        if(!['create','check'].includes(body?.action))fail(400,'无效的测试操作');
+        try{return send(200,cloudTrial(workspaceDirectory,body));}
+        catch{fail(409,'无法读写测试文件。请检查 iCloud 云盘是否已开启，并在访达中保留 Niuma-Sync-Test 的下载。');}
+      }
       if(services.agents&&pathname==='/api/settings/agents'){
         if(searchParams.size)fail(400,'授权管理不接受查询参数');
         const body=req.method==='POST'?await readBody(req,1024):undefined;

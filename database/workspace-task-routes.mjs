@@ -31,6 +31,12 @@ export function registerTaskRoutes(routes,{tasks,catalog,board,modelSettings,int
   post('tasks/update',(body,{token})=>({
     task:withAttachments(body,token,()=>tasks.update(body.id,body.patch,actor(body)),body.id)
   }));
+  post('tasks/suggest-assignment',({target,title,notes,fields},{port})=>{
+    if(!localRelease||typeof target!=='string'||target!==projectTarget()?.target)
+      fail(409,'归类模型配置已变更，请刷新工作台');
+    return board.suggestAssignment({title,notes,fields},(input,signal)=>modelSettings.assistAssignment(target,port,input,signal));
+  });
+  post('tasks/deleted',body=>tasks.deletedPage(body.page));
   post('tasks/batch',body=>tasks.batch(body.items));
   post('tasks/transition',body=>({task:tasks.transition(body.id,body.action,{...actor(body),result:body.result})}));
   post('tasks/checklist',body=>({task:tasks.setStep(body.id,body.stepId,body.done,actor(body))}));

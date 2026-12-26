@@ -92,7 +92,7 @@ onBeforeUnmount(()=>{seq++})
     </details>
     <p v-if="undoNotice" role="status">{{undoNotice}}</p>
     <details class="content-panel" v-if="result?.assignments?.length">
-      <summary>近期项目归类</summary>
+      <summary>近期任务归类</summary>
       <article v-for="batch in result.assignments" :key="batch.batchId" class="source-task-row">
         <span>{{formatDateTime(batch.at)}} · {{batch.count}} 项</span>
         <UiButton :disabled="store.busy" @click="undo(batch.batchId)">撤回归类</UiButton>

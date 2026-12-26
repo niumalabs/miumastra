@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import {inToday,overdueAt,paused} from '../composables/task-focus'
+import DeletedTasks from '../components/DeletedTasks.vue'
+import {useTaskDelete} from '../composables/use-task-delete'
 import TaskBatch from '../components/TaskBatch.vue'
 import { matchesTaskSearch, normalizeSearch } from '../composables/task-search'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import PageHeading from '../workbench/core/PageHeading.vue'
-import { computed, nextTick, ref, watch } from 'vue'
+import {workspaceNav} from '../workspace-navigation'
+import { computed, onMounted, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
 import type { Task, TaskInput } from '../api/types'
@@ -31,6 +34,10 @@ import { buildTaskListGroups } from '../workbench/core/task-list-model'
 
 const props = defineProps<{ scope?: TaskView }>()
 const store = useWorkspace()
+const deleteTask=useTaskDelete()
+const showDeleted=ref(false)
+watch(()=>route.fullPath,()=>{showDeleted.value=false})
+watch(()=>store.data?.hasDeletedTasks,has=>{if(!has)showDeleted.value=false})
 const minute=computed(()=>store.minute)
 const day=computed(()=>minute.value.slice(0,10))
 const batching=ref(false)
@@ -287,11 +294,27 @@ async function reopen(task: Task) {
   await store.write(() => api.transition(task, 'reopen'), '任务已重新打开。')
 }
 const taskEditor = ref<InstanceType<typeof TaskEditor>>()
+const tabs=['today','upcoming','tasks','inbox','done','filters'].map(id=>workspaceNav.tasks.links.find(item=>item.id===id)!)
+const tab=computed(()=>props.scope||(filterMode.value?'filters':completeOnly.value?'done':'tasks'))
+onMounted(()=>{
+ const target=history.state?.homeTask
+ if(!target)return
+ history.replaceState({...history.state,homeTask:null},'')
+ if(target==='new')edit('create')
+ else{
+   const task=tasks.value.find(t=>t.id===target)
+   if(task)edit('edit',task)
+   else store.tell('任务已变更，请重新查看。',true)
+ }
+})
 </script>
 
 <template>
   <section class="page legacy-task-page">
-    <div class="task-intro" :class="{'day-cover':props.scope==='today'}">
+    <nav v-if="props.scope!=='quadrants'" class="task-tabs" aria-label="任务视图">
+      <RouterLink v-for="item in tabs" :key="item.id" :to="item.to" :class="{chosen:item.id===tab}">{{item.id==='inbox'?'待分类':item.label}}</RouterLink>
+    </nav>
+    <div class="task-intro"  :class="{'day-cover':props.scope==='today'}">
       <svg v-if="props.scope==='today'" class="sunrise" aria-hidden="true" viewBox="0 0 510 160" preserveAspectRatio="xMaxYMid slice">
         <defs>
           <linearGradient id="morning168" x2=".24" y2="1">
@@ -337,6 +360,7 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
           </div>
           <div v-else class="task-list-title">
             <h2>任务清单 <small>{{ visible.length }} 项</small></h2>
+            <UiButton v-if="route.name==='tasks' && !sourceId && !batching && store.data?.hasDeletedTasks" class="show-deleted" :disabled="store.busy||store.editing" :aria-expanded="showDeleted" @click="showDeleted=!showDeleted">{{showDeleted?'收起已删除':'已删除'}}</UiButton>
             <UiButton v-if="pending||batching" :aria-pressed="batching" :disabled="store.busy||store.editing" @click="batching?stopBatch():batching=true">
               <WorkspaceIcon name="checkcircle"/>{{ batching?'退出批量':'批量处理' }}
             </UiButton>
@@ -363,6 +387,7 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
           <RouterLink class="text-link" :to="{name:'tasks'}">查看全部任务</RouterLink>
         </div>
         <p v-if="projectId || listId" class="legacy-task-scope">{{ lookup('projects', projectId) || lookup('lists', listId) || '指定归属' }}<span v-if="archivedList">（已归档）</span> <UiButton :disabled="store.editing || store.busy" @click="clearScope">清除归属筛选</UiButton></p>
+        <DeletedTasks v-if="showDeleted && !batching && store.data?.hasDeletedTasks"/>
         <TaskBatch v-if="batching" v-model="selected" :available="selectable" @close="stopBatch"/>
         <form v-if="!batching && !sourceId && !filterMode && !completeOnly && props.scope!=='quadrants' && !archivedList" class="legacy-quick-task" @submit.prevent="quickCreate">
           <span aria-hidden="true">＋</span><input v-model="quickTitle" aria-label="快速新建任务" placeholder="快速新建任务，回车保存" maxlength="120" required :disabled="store.editing || store.busy"><UiButton type="submit" variant="primary" :disabled="store.editing || store.busy || !quickTitle.trim()">添加</UiButton>
@@ -381,10 +406,11 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
                 <label v-if="batching" class="select-task">
                   <input v-if="isOpen(task)" type="checkbox" v-model="selected" :value="task.id" :aria-label="'选择任务 #'+task.number">
                 </label>
-                <button v-else type="button" class="legacy-task-complete" :data-priority="task.priority" :aria-label="task.status==='done'?'重新打开任务':task.status==='closed'?'重新打开已关闭任务':'完成任务'" :disabled="store.editing || store.busy" @click="isOpen(task)?edit('complete',task):reopen(task)"><span>{{ task.status==='done'?'✓':task.status==='closed'?'−':'' }}</span></button>
+                <button v-else type="button" class="legacy-task-complete" :class="{pending:isOpen(task)}" :data-priority="task.priority" :aria-label="task.status==='done'?'重新打开任务':task.status==='closed'?'重新打开已关闭任务':'完成任务'" :disabled="store.editing || store.busy" @click="isOpen(task)?edit('complete',task):reopen(task)"><span>{{ task.status==='done'?'✓':task.status==='closed'?'−':'' }}</span></button>
                 <div class="legacy-task-main">
                   <button class="legacy-task-open" type="button" :disabled="store.editing || store.busy" @click="edit('edit',task)"><span class="task-title"><span class="task-number">#{{ task.number }}</span><strong>{{ task.title }}</strong></span>
-                    <span class="legacy-task-meta">
+                  </button>
+                  <div class="legacy-task-meta">
                       <StatusBadge :status="task.status" />
                       <span v-if="paused(task,minute)" class="wake">稍后 · {{ task.snoozeUntil?.slice(5).replace('T',' ') }}</span>
                       <span v-if="!meetingId&&origins.has(task.id)" class="meeting-origin"><WorkspaceIcon name="mic"/>{{ origins.get(task.id)?.hearingRecordTitle }}</span>
@@ -392,17 +418,17 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
                       <span v-if="task.projectId">{{ lookup('projects',task.projectId) || '已归档项目' }}</span>
                       <span v-if="task.dueDate || task.startDate" class="legacy-task-date" :class="{ late:overdue(task) }">{{ taskSchedule(task) }}</span>
 
-                    </span>
-                  </button>
-                  <TaskChecklist :task="task" :disabled="store.editing || store.busy" @toggle="(id,done)=>setStep(task,id,done)" />
+                      <TaskChecklist :task="task" :disabled="store.editing || store.busy" @toggle="(id,done)=>setStep(task,id,done)" />
+                  </div>
                 </div>
-                <UiPopover v-if="isOpen(task)&&!batching" class="legacy-task-more" compact align-end display="⋯" :label="'更多任务操作 #'+task.number" :disabled="store.editing || store.busy">
+                <UiPopover v-if="!batching" class="legacy-task-more" compact align-end display="⋯" :label="'更多任务操作 #'+task.number" :disabled="store.editing || store.busy">
                   <template #chevron><span hidden/></template>
                   <template #default="{close}">
                     <div class="task-action-menu">
-                      <UiButton data-initial-focus :disabled="store.editing || store.busy" @click="close();edit('progress',task)">记进展</UiButton>
+                      <UiButton v-if="isOpen(task)" data-initial-focus :disabled="store.editing || store.busy" @click="close();edit('progress',task)">记进展</UiButton>
                       <UiButton v-if="paused(task,minute)" :disabled="store.editing || store.busy" @click="close();cancelSnooze(task)">取消稍后处理</UiButton>
-                      <UiButton :disabled="store.editing || store.busy" @click="close();edit('close',task)">关闭</UiButton>
+                      <UiButton v-if="isOpen(task)" :disabled="store.editing || store.busy" @click="close();edit('close',task)">关闭</UiButton>
+                      <UiButton class="delete-task" variant="danger" :disabled="store.editing || store.busy" @click="close();deleteTask(task)">删除任务</UiButton>
                     </div>
                   </template>
                 </UiPopover>
@@ -414,7 +440,7 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
         <PaginationBar v-if="completeOnly" :page="completion.model.page" :pages="completion.model.pages" :total="completion.model.totalChosen" :disabled="store.editing || store.busy" @change="completedPage=$event;collapsed={}"/>
       </section>
       <dialog ref="taskDialog" class="classic-dialog legacy-task-dialog" aria-label="任务详情" @cancel.prevent="taskEditor ? taskEditor.requestCancel() : !store.busy&&cancel()">
-      <TaskEditor ref="taskEditor" v-if="editor?.mode === 'create' || editor?.mode === 'edit'" :key="editor.mode === 'edit' ? editor.task.id : 'create'" :task="editor.mode === 'edit' ? editor.task : undefined" :project-id="projectId || undefined" :list-id="props.scope === 'inbox' ? '' : listId || undefined" :initial="{...initialSchedule,dueDate:initialDue||null}" @save="saveTask" @cancel="cancel" />
+      <TaskEditor ref="taskEditor" @deleted="close" v-if="editor?.mode === 'create' || editor?.mode === 'edit'" :key="editor.mode === 'edit' ? editor.task.id : 'create'" :task="editor.mode === 'edit' ? editor.task : undefined" :project-id="projectId || undefined" :list-id="props.scope === 'inbox' ? '' : listId || undefined" :initial="{...initialSchedule,dueDate:initialDue||null}" @save="saveTask" @cancel="cancel" />
       <TaskProgress v-else-if="editor" :key="editor.task.id + editor.mode" :task="editor.task" :mode="editor.mode" @save="saveProgress" @cancel="cancel" />
       </dialog>
     </div>
@@ -479,17 +505,39 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
 .legacy-task-open .task-title strong{font-size:var(--body-size);font-weight:600;line-height:1.55}
 .legacy-task-row+.legacy-task-row{border-top:1px solid var(--line,#2b2b35)}
 .legacy-task-complete{width:26px;height:32px;padding:0;margin:10px 0 0 6px;display:grid;place-items:center;border:0;background:none}.legacy-task-complete span{width:16px;height:16px;line-height:15px;border:1px solid #777386;border-radius:4px;font-size:12px;color:#cbbfff}.legacy-task-complete[data-priority=high] span{border-color:#f48da3}.legacy-task-complete[data-priority=medium] span{border-color:#efbd80}.legacy-task-complete[data-priority=low] span{border-color:#9db2ff}
-.legacy-task-main{min-width:0;padding-bottom:5px}.legacy-task-main :deep(.checklist){font-size:11px;margin-top:0;padding-bottom:3px}
+.legacy-task-main{position:relative;min-width:0;padding-bottom:7px}
+.legacy-task-open::after{content:"";position:absolute;inset:0}
+.legacy-task-open{position:static}
+.legacy-task-main :deep(.checklist){position:relative}
 .legacy-task-open{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;padding:7px 8px 2px 0;font-size:13px;text-align:left;width:100%;background:none;border:0;color:inherit;overflow-wrap:anywhere}.legacy-task-done .legacy-task-open strong{color:var(--muted,#9b99ad);text-decoration:line-through}
 .legacy-task-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;color:var(--muted,#9b99ad);font-size:11px}.legacy-task-date{color:var(--muted);padding:1px 0;font-variant-numeric:tabular-nums}.legacy-task-date.late{color:#ffc0cb;background:#49303c;border-radius:4px;padding-inline:5px}
 .legacy-task-cards .legacy-task-row:first-child{border-top-left-radius:inherit;border-top-right-radius:inherit}
 .legacy-task-cards .legacy-task-row:last-child{border-bottom-left-radius:inherit;border-bottom-right-radius:inherit}
 .task-list-title,.select-task{display:flex;align-items:center}
-.task-list-title{gap:12px}
+.task-list-title{gap:10px;flex-wrap:wrap}
+.task-action-menu .delete-task{color:var(--red)}
 .task-list-title .ui-button{font-size:12px;padding:4px 9px;gap:6px;min-height:30px}
 .task-list-title svg{width:14px;height:14px}
 .wake{color:var(--blue)}
 .select-task{justify-content:center;height:46px;cursor:pointer}
+@media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)){
+  .legacy-task-row{
+    --task-gutter:44px;
+    grid-template-columns:var(--task-gutter) minmax(0,1fr) auto;
+  }
+  .legacy-task-row .legacy-task-meta{padding-left:0}
+  .legacy-task-row .task-number{
+    position:absolute;left:calc(-1 * var(--task-gutter));top:7px;width:var(--task-gutter);
+    line-height:22px;text-align:center;font-size:11px;pointer-events:none;
+    overflow:hidden;text-overflow:ellipsis;
+  }
+  .legacy-task-row > .legacy-task-complete,
+  .legacy-task-row > .select-task{justify-self:center;margin:2px 0 0;height:32px}
+  .legacy-task-row:not(:hover):not(:focus-within) > .legacy-task-complete.pending,
+  .legacy-task-row:not(:hover):not(:focus-within) > .select-task input:not(:checked){opacity:0}
+  .legacy-task-row:is(:hover,:focus-within):has(> .legacy-task-complete.pending, > .select-task input:not(:checked)) .task-number{opacity:0}
+  .legacy-task-row:has(> .legacy-task-complete:not(.pending), > .select-task input:checked) .task-number{top:30px;line-height:18px}
+}
 .select-task input{width:17px;height:17px;accent-color:var(--accent)}
 .legacy-task-row:has(.select-task input:checked){background:var(--active)}
 .legacy-task-more{padding:7px 7px 0 0;align-self:start}
@@ -547,6 +595,7 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
   .legacy-task-more :deep(.picker-trigger){color:var(--muted)}
 }
 .legacy-task-page{container:tasks / inline-size}
+:global(.classic-canvas:has(>div>.legacy-task-page):not(.has-right-rail)){max-width:1180px}
 .task-intro{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;min-width:0}
 .task-intro :deep(.workbench-page-heading){margin:0}
 .task-intro.day-cover{display:grid;position:relative;grid-template-columns:minmax(0,1fr);isolation:isolate;overflow:hidden;border-radius:14px;padding:17px 20px;background:linear-gradient(110deg,#242138,#423356)}
@@ -584,4 +633,10 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
   .legacy-quick-task>span{display:none}
   .legacy-quick-task input{font-size:12px}
 }
+</style>
+
+<style scoped>
+.task-tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:8px}
+.task-tabs a{font-size:13px;color:var(--muted);padding:7px 12px;border-radius:8px}
+.task-tabs a:hover,.task-tabs .chosen{color:var(--focus);background:var(--active)}
 </style>

@@ -98,7 +98,7 @@ export function createWorkspaceAdapters(db, options={}) {
       const key=current?.id??hash([kind,scope,id]);
       if(!current) message.run(key,kind,scope,id,stamp(),body??null,draft?'ready':'review');
       if(!draft?.title) return {state:'review'};
-      const {projectId,listId}=catalog.matchAssignment({kind,title:draft.title,notes:draft.notes??body??'',
+      const {projectId,listId,aiFields}=catalog.matchAssignment({kind,title:draft.title,notes:draft.notes??body??'',
         projectName:draft.projectName??'',listName:draft.listName??'',
         ...(Object.hasOwn(draft,'projectId')?{projectId:draft.projectId}:{}),
         ...(Object.hasOwn(draft,'listId')?{listId:draft.listId}:{})});
@@ -127,7 +127,7 @@ export function createWorkspaceAdapters(db, options={}) {
         }
         if(draft.progressDate)throw Object.assign(inputError(409,'进展缺少唯一对应任务'),{ambiguous:true});
       }
-      const task=tasks.create({title:draft.title,notes:draft.notes??body??'',projectId,listId,
+      const task=tasks.create({title:draft.title,notes:draft.notes??body??'',projectId,listId,aiFields,
         ...(draft.completedDate?{completedDate:draft.completedDate,status:'done'}:{}),
         dueDate:draft.dueDate||draft.date||null,dueTime:draft.dueTime||draft.time||null,
         startDate:draft.startDate||null,startTime:draft.startTime||null,

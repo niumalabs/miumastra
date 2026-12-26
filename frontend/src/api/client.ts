@@ -36,12 +36,13 @@ export const api = {
   assignBoardTasks: (target?:string) => request<{assigned:number;remaining:number;batchId:string|null}>('board/assign-unassigned',target?{target}:{}),
   undoBoardAssignment: (batchId:string) => request<{undone:number;skipped:number}>('board/undo-assignment',{batchId}),
   createTask: (input: TaskInput,attachments?:AttachmentDraft) => withAttachmentDraft(attachments,edit=>sendTaskCommand(taskCommands.create(input,undefined,edit))),
-  batchTasks: (items:{id:string;expectedRevision:number;action?:'complete';patch?:Partial<Pick<Task,'starred'|'tags'|'priority'|'projectId'|'listId'|'dueDate'|'status'>> & {snoozeUntil?:string|null}}[]) =>
+  batchTasks: (items:{id:string;expectedRevision:number;action?:'complete'|'delete';patch?:Partial<Pick<Task,'starred'|'tags'|'priority'|'projectId'|'listId'|'dueDate'|'status'>> & {snoozeUntil?:string|null}}[]) =>
     request<{count:number}>('tasks/batch',{items}),
   updateTask: (task: Task, patch: TaskInput,attachments?:AttachmentDraft) => withAttachmentDraft(attachments,edit=>sendTaskCommand(taskCommands.update(task,patch,edit))),
   setTaskStep: (task: Task, stepId: string, done: boolean) => sendTaskCommand(taskCommands.checklist(task,stepId,done)),
   progress: (task: Task, text: string) => sendTaskCommand(taskCommands.progress(task,text)),
-  transition: (task: Task, action: TaskAction, result = '') => sendTaskCommand(taskCommands.transition(task,action,result)),
+  deletedTasks: (page:number)=>request<{items:Pick<Task,'id'|'number'|'title'|'status'|'revision'|'deletedAt'>[];page:number;pages:number;total:number}>('tasks/deleted',{page}),
+  transition: (task: Pick<Task,'id'|'revision'>, action: TaskAction, result = '') => sendTaskCommand(taskCommands.transition(task,action,result)),
   saveList: (name:string,color:string,id?:string) => id?request<{list:CatalogEntry}>('lists/update',{id,patch:{name,color}}):request<{list:CatalogEntry}>('lists/create',{name,color}),
   markReminder: (id:string) => request('task-reminders/read',{id}),
   archiveList: (id:string,restore=false) => request<{list:CatalogEntry}>('lists/'+(restore?'restore':'archive'),{id}),

@@ -6,7 +6,9 @@ const sha=s=>createHash('sha256').update(s).digest();
 const same=(a,b)=>timingSafeEqual(sha(a),sha(b));
 
 export function createWorkspaceSessions({key,clock,localRelease,acceptance,tryout}){
-  const sessions=new Map(), ttl=12*3600000, maxSessions=10;
+  const desktop=localRelease&&!acceptance&&!tryout;
+  const hour=3600000, ttl=(desktop?7*24:12)*hour;
+  const sessions=new Map(), maxSessions=10;
   const sessionCookie=tryout?'niuma_tryout_160':acceptance?acceptanceRelease.sessionCookie:localRelease?'niuma_desktop_local':'niuma_preview';
   const sessionPattern=new RegExp('(?:^|;\\s*)'+sessionCookie+'=([A-Za-z0-9_-]{43})(?:;|$)');
   const launchTickets=new Map(), ticketLifetime=60_000;
@@ -14,9 +16,12 @@ export function createWorkspaceSessions({key,clock,localRelease,acceptance,tryou
   const establishSession=(res,now)=>{
     while(sessions.size>=maxSessions)sessions.delete(sessions.keys().next().value);
     const id=randomBytes(32).toString('base64url');
+    renewSession(res,id,now);
+  };
+  function renewSession(res,id,now){
     sessions.set(id,now+ttl);
     res.setHeader('Set-Cookie',sessionCookie+'='+id+'; Path=/api/; HttpOnly; SameSite=Strict; Max-Age='+ttl/1000);
-  };
+  }
   let failures=[];
 
   function active(token,now=clock()){return (sessions.get(token)??0)>now;}
@@ -44,6 +49,10 @@ export function createWorkspaceSessions({key,clock,localRelease,acceptance,tryou
     }
     const token=(req.headers.cookie??'').match(sessionPattern)?.[1];
     if(!sessions.has(token)) fail(401,'请先解锁预览');
+    // Only authenticated snapshot reads extend desktop access. Event heartbeats never renew it.
+    if(desktop&&req.method==='GET'&&pathname==='/api/workspace'&&sessions.get(token)<=now+ttl-hour){
+      renewSession(res,token,now);
+    }
     return token;
   }
   function issueDesktopLaunch(){

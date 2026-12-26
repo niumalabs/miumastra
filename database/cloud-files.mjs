@@ -1,0 +1,77 @@
+import {createCipheriv,createDecipheriv,createHash,randomBytes,randomUUID} from 'node:crypto';
+import {lstatSync,readFileSync,writeFileSync,mkdirSync,renameSync,unlinkSync,linkSync} from 'node:fs';
+import {join,basename} from 'node:path';
+import {execFile} from 'node:child_process';
+import {gzipSync,gunzipSync} from 'node:zlib';
+
+export const digest=data=>createHash('sha256').update(data).digest('hex');
+export const stat=path=>lstatSync(path,{throwIfNoEntry:false});
+export function directory(path,create=false){
+  if(create&&!stat(path))mkdirSync(path,{mode:0o700});
+  if(!stat(path)?.isDirectory())throw Error('目录不可用，请检查 iCloud 云盘和工作区权限');
+  return path;
+}
+export function atomic(path,bytes){
+  const temp=path+'.'+randomUUID()+'.tmp';
+  writeFileSync(temp,bytes,{flag:'wx',mode:0o600,flush:true});
+  renameSync(temp,path);
+}
+const fetching=new Set();
+function request(path){
+  if(process.platform==='darwin'&&!fetching.has(path)){
+    fetching.add(path);
+    execFile('/usr/bin/brctl',['download',path],{timeout:15000},()=>fetching.delete(path));
+  }
+  throw Error('等待 iCloud 下载文件，稍后自动重试');
+}
+export function cloudFiles(drive,workspace,secret,create=true){
+  const key=Buffer.from(secret,'base64url');
+  if(key.length!==32)throw Error('配对密钥无效');
+  const group=digest(key).slice(0,32);
+  const parent=join(directory(drive),'Niuma-Sync');
+  if(!create&&(!stat(parent)?.isDirectory()||!stat(join(parent,group))?.isDirectory()))
+    throw Error('尚未找到同步空间，请检查配对码并等待 iCloud 同步');
+  const dir=directory(join(directory(parent,create),group),create);
+  const path=name=>join(dir,name+'.nm2');
+  const aad=name=>Buffer.from('niuma/2/'+group+'/'+name);
+  function exists(name){
+    const file=path(name),s=stat(file);
+    if(!s&&stat(join(dir,'.'+basename(file)+'.icloud')))request(file);
+    if(!s)return false;
+    if(!s.isFile()||s.size>128*1024*1024)throw Error('同步文件类型或大小异常');
+    if(!s.size||process.platform==='darwin'&&s.blocks===0)request(file);
+    return true;
+  }
+  function write(name,data,binary=false){
+    const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);
+    cipher.setAAD(aad(name));
+    const bytes=binary?data:gzipSync(JSON.stringify(data));
+    atomic(path(name),Buffer.concat([iv,cipher.update(bytes),cipher.final(),cipher.getAuthTag()]));
+  }
+  function read(name,binary=false){
+    if(!exists(name))return null;
+    const bytes=readFileSync(path(name));
+    const cipher=createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));
+    cipher.setAAD(aad(name));
+    cipher.setAuthTag(bytes.subarray(-16));
+    const plain=Buffer.concat([cipher.update(bytes.subarray(12,-16)),cipher.final()]);
+    return binary?plain:JSON.parse(gunzipSync(plain,{maxOutputLength:128*1024*1024}));
+  }
+  function blob(row,upload){
+    const id=row.digest;
+    if(!/^[0-9a-f]{64}$/.test(id)||row.storage_key!=='blobs/'+id)throw Error('附件路径校验失败');
+    const local=join(directory(join(workspace,'blobs')),id);
+    const name='blob-'+digest(Buffer.concat([key,Buffer.from(id)]));
+    const s=stat(local);
+    if(s&&(!s.isFile()||s.size!==row.byte_length))throw Error('本地附件异常');
+    const bytes=s?readFileSync(local):read(name,true);
+    if(!bytes||bytes.length!==row.byte_length||digest(bytes)!==id)throw Error('等待完整附件，稍后重新校验');
+    if(!s){
+      const temp=local+'.'+randomUUID()+'.tmp';
+      writeFileSync(temp,bytes,{flag:'wx',mode:0o600,flush:true});
+      try{linkSync(temp,local);}finally{unlinkSync(temp);}
+    }
+    if(upload&&!exists(name))write(name,bytes,true);
+  }
+  return {write,read,blob,path,group,dir};
+}

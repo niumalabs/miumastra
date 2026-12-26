@@ -195,3 +195,21 @@ test('batch actions roll back on stale revisions, preserve metadata and use norm
   assert.equal(service.get(a.id).status,'done');
   assert.equal(service.list().length,3);
 });
+
+test('批量删除原子回滚，已删除列表分页且按原编号恢复',gate,t=>{
+  const {service}=fixture(t)
+  const rows=Array.from({length:31},(_,i)=>service.create({title:'样例'+i}))
+  const items=rows.map(t=>({id:t.id,expectedRevision:t.revision,action:'delete'}))
+  assert.throws(()=>service.batch([items[0],{...items[1],expectedRevision:999}]))
+  assert.equal(service.deletedPage().total,0)
+  service.batch(items)
+  assert.equal(service.list().length,0)
+  assert.equal(service.deletedPage().items.length,30)
+  const last=service.deletedPage(2)
+  assert.equal(last.items.length,1)
+  const task=last.items[0]
+  const restored=service.transition(task.id,'restore',{expectedRevision:task.revision})
+  assert.equal(restored.number,task.number)
+  assert.equal(service.deletedPage(2).page,1)
+  assert.equal(service.list().length,1)
+})

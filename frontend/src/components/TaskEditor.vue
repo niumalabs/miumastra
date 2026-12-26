@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import type { Task, TaskInput, CatalogEntry, TaskStatus } from '../api/types'
+import { modelSettingsApi } from '../api/model-commands'
 import { useRouter } from 'vue-router'
 import { useWorkspace } from '../stores/workspace'
 import { useConfirm } from './use-confirm'
+import { useTaskDelete } from '../composables/use-task-delete'
+import WorkspaceIcon from './WorkspaceIcon.vue'
 import UiButton from './UiButton.vue'
 import UiField from './UiField.vue'
 import UiSelect from './UiSelect.vue'
@@ -16,8 +19,9 @@ import type {AttachmentDraft} from '../api/attachment-commands'
 import {taskExtras,taskExtrasPayload,taskRepeatOptions} from '../workbench/core/task-extras-model'
 
 const props = defineProps<{ task?: Task; projectId?: string; listId?: string; initial?: Partial<TaskInput>; heading?: string }>()
-const emit = defineEmits<{ save: [TaskInput, AttachmentDraft?]; cancel: [] }>()
+const emit = defineEmits<{ save: [TaskInput, AttachmentDraft?]; cancel: []; deleted: [] }>()
 const store = useWorkspace()
+const deleteTask = useTaskDelete()
 const readOnly=computed(()=>props.task?.status==='done'||props.task?.status==='closed')
 const titleInput = ref<HTMLInputElement>()
 const extras=ref(taskExtras(props.task,props.initial))
@@ -57,6 +61,29 @@ const values = ref({
   dueTime: props.task?.dueTime ?? props.initial?.dueTime ?? '',
 })
 const confirm = useConfirm()
+const suggesting=ref(false)
+const suggestion=ref('')
+async function suggest(){
+  const route=store.data?.projectAi
+  const {title,notes,projectId,listId}=values.value
+  const fields=(!projectId?'p':'')+(!listId?'l':'')
+  if(!route||!fields||suggesting.value||store.busy)return
+  if(!await confirm('将标题、描述和候选清单或项目信息发送至 '+route.label+'（'+route.host+'）？仅填入空缺项，保存后生效。'))return
+  suggesting.value=true
+  suggestion.value=''
+  try{
+    const result=await modelSettingsApi.suggest({target:route.target,title,notes,fields})
+    const form=values.value
+    if(title!==form.title||notes!==form.notes||projectId!==form.projectId||listId!==form.listId){
+      suggestion.value='内容已变化，请重新分类。'
+      return
+    }
+    if(result.listId&&!listId)form.listId=result.listId
+    if(result.projectId&&!projectId)form.projectId=result.projectId
+    suggestion.value=result.listId||result.projectId?'已填入建议，请核对后保存。':'没有明确归属，已保留原设置。'
+  }catch{suggestion.value='分类失败，请检查模型设置后重试。'}
+  finally{suggesting.value=false}
+}
 const snapshot = () => JSON.stringify([values.value, extras.value])
 const initial = snapshot()
 const dirty = computed(() => !readOnly.value && (attachmentChanged.value || snapshot() !== initial))
@@ -88,7 +115,7 @@ function revealInvalid(event:Event) {
   if(group)group.open=true
 }
 function submit() {
-  if(readOnly.value || store.busy || scheduleError.value || !values.value.title.trim()) return
+  if(readOnly.value || store.busy || suggesting.value || scheduleError.value || !values.value.title.trim()) return
   const form = values.value
   let extraFields:ReturnType<typeof taskExtrasPayload>
   try{extraFields=taskExtrasPayload(extras.value,form.startDate,form.dueDate);error.value=''}catch(cause){error.value=cause instanceof Error?cause.message:'请检查任务信息';return}
@@ -111,8 +138,8 @@ onMounted(() => nextTick(() => titleInput.value?.focus({preventScroll:true})))
 <template>
   <form class="editor-panel task-editor" @invalid.capture="revealInvalid" @submit.prevent="submit">
     <div class="section-heading"><h2>{{ task ? (readOnly?'任务详情 #':'编辑 #') + task.number : heading || '新建任务' }}<small v-if="dirty" class="dirty-mark">未保存</small></h2><UiButton :disabled="store.busy" @click="requestCancel">{{ readOnly?'关闭详情':'取消' }}</UiButton></div>
-    <button v-for="origin in origins" :key="origin.hearingRecordId" type="button" class="text-link task-hearing" :disabled="store.busy" @click="openMeeting(origin.hearingRecordId)">关联听记 · {{ origin.hearingRecordTitle }} ›</button>
-    <button v-for="link in messages" :key="link.messageId" type="button" class="text-link task-message" :disabled="store.busy" @click="openMessage(link.messageId,link.inboxGroup,link.page)">来源消息 · {{ ['weixin','wechat'].includes(link.channel)?'微信':link.channel==='dingtalk'?'钉钉':link.channel==='feishu'?'飞书':link.channel }} ›</button>
+    <button v-for="origin in origins" :key="origin.hearingRecordId" type="button" class="text-link task-hearing" :disabled="store.busy" @click="openMeeting(origin.hearingRecordId)"><WorkspaceIcon name="mic"/>关联听记 · {{ origin.hearingRecordTitle }} ›</button>
+    <button v-for="link in messages" :key="link.messageId" type="button" class="text-link task-message" :disabled="store.busy" @click="openMessage(link.messageId,link.inboxGroup,link.page)"><WorkspaceIcon name="chat"/>来源消息 · {{ ['weixin','wechat'].includes(link.channel)?'微信':link.channel==='dingtalk'?'钉钉':link.channel==='feishu'?'飞书':link.channel }} ›</button>
     <fieldset class="task-editor-fields" :disabled="readOnly">
     <UiField label="任务名称"><input ref="titleInput" autofocus @blur="touched=true" :aria-invalid="touched && !values.title.trim()" v-model="values.title" :disabled="store.busy" required maxlength="240"></UiField>
     <span v-if="touched && !values.title.trim()" role="alert" class="field-error">请输入任务名称</span>
@@ -126,6 +153,10 @@ onMounted(() => nextTick(() => titleInput.value?.focus({preventScroll:true})))
           <UiField label="标签"><input v-model="extras.tags" maxlength="100" placeholder="输入标签，逗号分隔" :disabled="store.busy||readOnly"></UiField>
           </div>
           <UiField label="描述"><textarea v-model="values.notes" :disabled="store.busy" rows="3" maxlength="40000"></textarea></UiField>
+          <div v-if="task&&!readOnly&&store.data?.projectAi" class="assignment-tools">
+            <UiButton v-if="!values.projectId||!values.listId" type="button" :disabled="store.busy||suggesting||!values.title.trim()" @click="suggest">{{suggesting?'分类中…':'AI 分类'}}</UiButton>
+            <small role="status" class="muted">{{suggestion}}</small>
+          </div>
         </details>
         <TaskExtrasFields section="steps" v-model="extras" :disabled="store.busy" :read-only="readOnly"/>
         <TaskAttachmentsField v-model="attachmentDraft" :files="files" :enabled="!!store.data?.attachmentFiles" :read-only="readOnly" :disabled="store.busy"/>
@@ -149,12 +180,21 @@ onMounted(() => nextTick(() => titleInput.value?.focus({preventScroll:true})))
     </div>
     </fieldset>
     <p v-if="error || store.error" role="alert" class="is-error">{{ error || store.notice }}</p>
-    <footer v-if="!readOnly" class="form-footer"><span v-if="scheduleError" class="field-error" role="alert">{{ scheduleError }}</span><UiButton variant="primary" type="submit" :loading="store.busy" :disabled="!!scheduleError || !values.title.trim()">{{ task ? '保存任务' : '创建任务' }}</UiButton></footer>
+    <footer class="form-footer">
+      <UiButton v-if="task" class="editor-delete" variant="danger" :disabled="store.busy||suggesting" @click="deleteTask(task,dirty,()=>emit('deleted'))"><WorkspaceIcon name="trash"/>删除任务</UiButton>
+      <span v-if="!readOnly && scheduleError" class="field-error" role="alert">{{ scheduleError }}</span>
+      <UiButton v-if="!readOnly" variant="primary" type="submit" :loading="store.busy" :disabled="suggesting || !!scheduleError || !values.title.trim()">{{ task ? '保存任务' : '创建任务' }}</UiButton>
+    </footer>
   </form>
 </template>
 
 <style scoped>
-.task-hearing{justify-self:start;text-align:left;white-space:normal;overflow-wrap:anywhere;color:var(--focus);background:var(--active);padding:6px 10px;border:0;border-radius:6px;margin:0}
+.assignment-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.assignment-tools:has(small:empty:only-child){display:none}
+.editor-delete{margin-right:auto}
+.task-message,.task-hearing{display:inline-flex;align-items:center;gap:6px;width:fit-content;max-width:100%;justify-self:start;text-align:left;white-space:normal;overflow-wrap:anywhere;color:var(--focus);background:var(--active);padding:6px 10px;border:0;border-radius:6px;margin:0}
+.task-message{color:var(--green);background:color-mix(in srgb,currentColor 10%,transparent)}
+.task-message:hover,.task-hearing:hover{background:color-mix(in srgb,currentColor 18%,transparent)}
+.task-message:focus-visible,.task-hearing:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .task-editor-fields{border:0;padding:0;margin:0;min-width:0;display:grid;gap:10px}.task-milestone-field{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}.task-milestone-field input{width:16px;height:16px;margin:0;accent-color:var(--accent)}
 @media (min-width:360px) {
   .task-schedule { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:10px; }

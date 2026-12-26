@@ -19,6 +19,7 @@ export function readWorkspaceSnapshot({db,kind,day,extended,localRelease,project
   const taskAttachments=db.prepare(`SELECT a.task_id AS taskId,a.id,a.name,a.mime AS type,a.byte_length AS size
     FROM attachments a JOIN tasks t ON t.id=a.task_id WHERE t.deleted_at IS NULL ORDER BY a.task_id,a.id`).all();
   return {
+    hasDeletedTasks:extended?!!db.prepare('SELECT 1 FROM tasks WHERE deleted_at IS NOT NULL LIMIT 1').get():undefined,
     tasks:tasks.list({includeClosed:true}),
     projects:catalog.listProjects(),
     lists:catalog.listLists({includeArchived:true}),

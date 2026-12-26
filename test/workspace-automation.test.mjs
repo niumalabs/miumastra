@@ -28,9 +28,10 @@ function setup(t){
       const body=JSON.parse(options.body),system=body.messages[0].content;
       const input=JSON.parse(body.messages.at(-1).content);
       calls.push(input);
-      const output=system.includes('共同原文')?{assignments:[{taskId:input.tasks[0].id,projectId:input.projects[0].id,
+      const output=input.lists?{listId:'client',confidence:'high',evidence:'示例公司总部'}:
+        system.includes('共同原文')?{assignments:[{taskId:input.tasks[0].id,projectId:input.projects[0].id,
         confidence:'high',evidence:'专用迁移交付材料'}]}:
-        system.includes('待办提取器')?{intent:'task',confidence:'high',action:input.text}:
+        system.includes('待办提取器')?{intent:'task',confidence:'high',action:input.text.endsWith('交流样例平台')?'交流样例平台':input.text,timeEvidence:'下午4点'}:
         {sections:[{name:'产品方案建设',items:[{project:'示例航空',summary:'准备架构设计资料。'}]}]};
       return Response.json({usage:{prompt_tokens:39,completion_tokens:18},choices:[{finish_reason:'stop',message:{content:JSON.stringify(output)}}]});
     }});
@@ -250,4 +251,99 @@ test('新任务归类区分模型失败、依据不足和人工更新，避免�
     assert.equal(job.state,code==='MODEL_UNAVAILABLE'?'failed':'cancelled');
     assert.equal(f.tasks.get(task.id).projectId,null);
   }
+});
+
+test('AI 直接分类跳过关键词，按描述独立选清单，可撤回并尊重手动留空',async t=>{
+  const f=setup(t);
+  f.catalog.createList({id:'client',name:'客户项目'});
+  f.catalog.createList({id:'test',name:'POC 与测试'});
+  f.authorize('smart');
+  const title='交流测试环境',notes='示例公司总部 今天下午4点交流测试环境';
+  const create=(extra={})=>f.tasks.create({title,notes,...f.catalog.matchAssignment({title,notes,...extra})});
+  const task=create();
+  assert.equal(task.listId,null);
+  await f.ai.tick();
+  assert.equal(f.calls[0].notes,notes);
+  assert.equal(f.tasks.get(task.id).listId,'client');
+  assert.equal(f.tasks.get(task.id).projectId,null);
+  f.board.undoAssignment(f.board.recentAssignments()[0].batchId);
+  assert.equal(f.tasks.get(task.id).listId,null);
+  const manual=create({listId:null,projectId:null});
+  await f.ai.tick();
+  assert.equal(f.calls.length,1);
+  assert.equal(f.tasks.get(manual.id).listId,null);
+  f.ai.change({kind:'smart',enabled:false,confirmed:true});
+  assert.equal(create().listId,'test');
+});
+
+test('微信提取短标题后，按完整原文分类，保留时间，无对应项目也可分清单',async t=>{
+  const f=setup(t);
+  f.catalog.createList({id:'client',name:'客户项目'});
+  f.authorize('im');
+  f.authorize('smart');
+  const body='示例公司总部 今天下午4点交流样例平台';
+  await f.ai.receive({kind:'weixin',scope:'verified-provider:test',id:'short',body});
+  await f.ai.tick();
+  const [task]=f.tasks.list();
+  assert.equal(task.title,'交流样例平台');
+  assert.equal(task.dueTime,'16:00');
+  assert.equal(f.calls.at(-1).notes,body);
+  assert.equal(task.listId,'client');
+  assert.equal(task.projectId,null);
+});
+
+test('直接分类拒绝凭空归属、撤权结果及异步期间的人工改动',async t=>{
+  const f=setup(t);
+  f.catalog.createList({id:'client',name:'客户项目'});
+  const task=f.tasks.create({title:'样例沟通'});
+  const valid={listId:'client',confidence:'high',evidence:task.title};
+  for(const bad of [{confidence:'low'},{evidence:'无关内容'},{listId:'unknown'}]){
+    assert.equal(await f.board.directAssignment(task.id,'pl',async()=>({...valid,...bad}),()=>true),false);
+  }
+  let enabled=true;
+  assert.equal(await f.board.directAssignment(task.id,'pl',async()=>{enabled=false;return valid},()=>enabled),false);
+  assert.equal(await f.board.directAssignment(task.id,'pl',async()=>{
+    f.tasks.update(task.id,{title:'新标题'},{expectedRevision:1});
+    return valid;
+  },()=>true),false);
+  assert.equal(f.tasks.get(task.id).listId,null);
+});
+
+test('启用直接分类后重发同一微信，补分原任务且不重复分类',async t=>{
+  const f=setup(t);
+  f.catalog.createList({id:'client',name:'客户项目'});
+  f.authorize('im');
+  f.authorize('project');
+  const body='示例公司总部 今天下午4点交流样例平台';
+  const send=id=>f.ai.receive({kind:'weixin',scope:'verified-provider:test',id,body});
+  await send('before');
+  await f.ai.tick();
+  const [original]=f.tasks.list();
+  assert.equal(original.listId,null);
+  f.authorize('smart');
+  await send('again');
+  await send('again2');
+  await f.ai.tick();
+  await f.ai.tick();
+  const [saved]=f.tasks.list();
+  assert.equal(f.tasks.list().length,1);
+  assert.equal(saved.id,original.id);
+  assert.equal(saved.listId,'client');
+  assert.equal(saved.dueTime,'16:00');
+  assert.equal(f.calls.filter(c=>c.lists).length,1);
+});
+
+test('重发不覆盖人工编辑，也不把旧任务描述发送给新授权模型',async t=>{
+  const f=setup(t);
+  f.catalog.createList({id:'client',name:'客户项目'});
+  f.authorize('im');
+  const event={kind:'weixin',scope:'verified-provider:test',body:'示例公司总部 今天下午4点交流样例平台'};
+  await f.ai.receive({...event,id:'before'});
+  const [task]=f.tasks.list();
+  f.tasks.update(task.id,{priority:'high'},{expectedRevision:task.revision,actor:'web'});
+  f.authorize('smart');
+  await f.ai.receive({...event,id:'again'});
+  await f.ai.tick();
+  assert.equal(f.tasks.get(task.id).listId,null);
+  assert.equal(f.calls.filter(c=>c.lists).length,0);
 });

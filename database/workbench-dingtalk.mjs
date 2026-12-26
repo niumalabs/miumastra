@@ -8,7 +8,7 @@ import {createIntakeAutomation} from './intake-automation.mjs';
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
 const stat=p=>{try{return lstatSync(p);}catch(e){if(e.code==='ENOENT')return null;throw e;}};
 const bounded=(s,max)=>typeof s==='string'&&s.length>0&&s.length<=max&&!/[\s\p{C}]/u.test(s);
-export function createWorkbenchDingtalk(db,{workspace,receiver,fetcher=fetch,Socket=globalThis.WebSocket,clock=Date.now}={}) {
+export function createWorkbenchDingtalk(db,{workspace,receiver,primary=()=>true,fetcher=fetch,Socket=globalThis.WebSocket,clock=Date.now}={}) {
   const folder=join(workspace,'bound-channel'),file=join(folder,'dingtalk.json');
   let current=null, active=null;
   const safe=create=>{
@@ -53,7 +53,7 @@ export function createWorkbenchDingtalk(db,{workspace,receiver,fetcher=fetch,Soc
       NIUMA_DING_CORP_ID:config.corpId,NIUMA_DING_OWNER_USER_ID:config.userId},fetcher,Socket,
       // Socket credentials and subscription identify the logical bot (Client ID).
       // Never trust a requester-supplied app identity and never auto-reply.
-      trustedDingReceive:message=>active===transport?intakeOne({...message,chatbotUserId:config.clientId}):null});
+      trustedDingReceive:message=>primary()&&active===transport?intakeOne({...message,chatbotUserId:config.clientId}):null});
     owner.claim(binding,()=>{if(save)persist(config);});
     const prior=active;
     active=transport;
@@ -69,6 +69,7 @@ export function createWorkbenchDingtalk(db,{workspace,receiver,fetcher=fetch,Soc
     const clientSecret=body.clientSecret===''&&same?current.clientSecret:body.clientSecret;
     const next={clientId,clientSecret,corpId,userId,enabledFrom:same?current.enabledFrom:clock(),receiveEnabled:true};
     if(!valid(next))fail(400,'请核对钉钉应用及本人 ID，变更绑定须重新填写密钥');
+    if(!primary()){persist(next);return status();}
     return start(next,true);
   }
   function boot(){

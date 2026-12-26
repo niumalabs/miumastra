@@ -11,7 +11,7 @@ import {createTrustedChannelIntake} from './trusted-channel-intake.mjs';
 
 const fail=(status,text)=>{throw Object.assign(Error(text),{status});};
 const check=(p)=>{try{return lstatSync(p);}catch(error){if(error.code==='ENOENT')return null;throw error;}};
-export function createWorkbenchWeixin(db,{workspace,receiver,clock=Date.now,fetcher=fetch}={}) {
+export function createWorkbenchWeixin(db,{workspace,receiver,primary=()=>true,clock=Date.now,fetcher=fetch}={}) {
   const directory=join(workspace,'bound-channel');
   const file=join(directory,'weixin.json');
   let current={},activeFrom=0,pairing=null;
@@ -53,7 +53,7 @@ export function createWorkbenchWeixin(db,{workspace,receiver,clock=Date.now,fetc
   const intake=receiver??createIntakeAutomation(db,{clock}),commands=createWorkspaceAdapters(db,{clock});
   let outgoing=Promise.resolve();
   const provider=createWeixin({store,fetcher,async receiveBatch(account,messages,signal){
-    if(!activeFrom||signal.aborted)return {added:0,context:[]};
+    if(!primary()||!activeFrom||signal.aborted)return {added:0,context:[]};
     const replies=[];
     const expected=deliveryBinding()?.ref;
     const ingest=createTrustedChannelIntake({binding:identity(account),enabledFrom:activeFrom,
@@ -64,7 +64,7 @@ export function createWorkbenchWeixin(db,{workspace,receiver,clock=Date.now,fetc
       },clock});
     let added=0;const context=[];
     for(const message of messages){
-      if(!activeFrom||signal.aborted)break;
+      if(!primary()||!activeFrom||signal.aborted)break;
       const result=await ingest(message);
       if(result.state!=='ignored')context.push(message);
       if(['created','review','command'].includes(result.state))added++;
@@ -81,7 +81,7 @@ export function createWorkbenchWeixin(db,{workspace,receiver,clock=Date.now,fetc
     const account=current.weixin;
     if(!account||typeof account.user!=='string'||typeof account.bot!=='string')return null;
     const ref=createHash('sha256').update(JSON.stringify([account.bot,account.user])).digest('hex');
-    return {ref,ready:Boolean(activeFrom&&current.receiveEnabled===true&&status().outbound==='ready')};
+    return {ref,ready:Boolean(primary()&&activeFrom&&current.receiveEnabled===true&&status().outbound==='ready')};
   }
   function sendQueued(body,expected,signal,requireReady=true){
     const promise=outgoing.then(()=>{
@@ -101,6 +101,7 @@ export function createWorkbenchWeixin(db,{workspace,receiver,clock=Date.now,fetc
     stop();return status();
   }
   function activate(){
+    if(!primary())fail(409,'请在主设备启用接收');
     owner.claim(identity(current.weixin),()=>{
       if(current.receiveEnabled!==true)store.write(next=>{next.receiveEnabled=true;});
     });
@@ -121,6 +122,7 @@ export function createWorkbenchWeixin(db,{workspace,receiver,clock=Date.now,fetc
       return sendQueued(body,expected,signal);
     },
     async begin(body){
+      if(!primary())fail(409,'请在主设备设置微信接收');
       confirm(body);
       if(current.weixin)fail(409,'已有绑定，请继续接收或先在本工作台断开');
       if(pairing?.starting)fail(409,'正在申请二维码，请稍后再试');
@@ -134,6 +136,7 @@ export function createWorkbenchWeixin(db,{workspace,receiver,clock=Date.now,fetc
       }catch(e){if(pairing===attempt)stop();throw e;}
     },
     async resume(body){
+      if(!primary())fail(409,'请在主设备设置微信接收');
       confirm(body);
       if(!current.weixin)fail(409,'请先扫码绑定');
       if(!Number.isSafeInteger(current.enabledFrom)||current.enabledFrom<=0)fail(409,'无法证明此绑定的启用时间，请重新确认独立绑定');
@@ -141,6 +144,7 @@ export function createWorkbenchWeixin(db,{workspace,receiver,clock=Date.now,fetc
       return status();
     },
     async poll(body){
+      if(!primary())fail(409,'请在主设备设置微信接收');
       if(!activeFrom)fail(409,'尚未确认单端接入');
       if(!body||Object.keys(body).some(key=>!['id','pin'].includes(key)))fail(400,'无效扫码状态请求');
       const attempt=pairing;

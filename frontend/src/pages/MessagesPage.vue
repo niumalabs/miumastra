@@ -23,6 +23,21 @@ import WechatSendForm from '../components/WechatSendForm.vue'
 
 const route=useRoute(),store=useWorkspace()
 const connections=ref<ChannelConnections|null>(null),composer=ref(false),sendDialog=ref<HTMLDialogElement>()
+const channelSettings={name:'settings',query:{section:'connections'}}
+const compactStates:Record<string,string>={connected:'已连接',paused:'已暂停',retrying:'重连中',connecting:'连接中',expired:'授权失效',disconnected:'已断开'}
+const channelStatus=computed(()=>{
+  const data=connections.value
+  if(!data)return []
+  return (['wechat','dingtalk'] as const).flatMap(key=>{
+    const wechat=key==='wechat'
+    const state=data.unavailable?.includes(key)||data[key]?.issue?'error':
+      wechat?data.wechat?.state:data.dingtalk?.dingtalk
+    if(!state||state==='unbound'||state==='unconfigured')return []
+    const name=wechat?'微信':'钉钉'
+    return [{key,state,text:name+(compactStates[state]??'连接异常'),
+      hint:name+' · '+((wechat?wechatStates:dingStates)[state]??'请检查接入设置')}]
+  })
+})
 let channelEpoch=0
 async function loadChannels(){
   const ticket=++channelEpoch
@@ -61,10 +76,22 @@ function formatMessagePart(value:number,formatter:Intl.DateTimeFormat){
 }
 const groupedMessages=computed(()=>groupIntakeRows(result.value?.items??[],row=>row.receivedAt,'day').map(group=>({day:group.label,rows:group.rows})))
 const clearSearch=()=>change({q:undefined,channel:undefined,month:undefined,page:undefined,id:undefined})
-const converting=ref(false),original=ref<MessageDetail|null>(null)
+const original=ref<MessageDetail|null>(null)
+const taskDialog=ref<HTMLDialogElement>()
+const taskEditor=ref<InstanceType<typeof TaskEditor>>()
 function search(){change({q:q.value.trim()||undefined,page:undefined,id:undefined})}
-function start(){if(!detail.value||loading.value||detail.value.group!=='pending'||store.busy||store.editing)return;original.value=detail.value;converting.value=true;store.editing=true}
-function close(){converting.value=false;original.value=null;store.editing=false}
+async function start(){
+  if(!detail.value||loading.value||detail.value.group!=='pending'||store.busy||store.editing)return
+  original.value=detail.value
+  store.editing=true
+  await nextTick()
+  taskDialog.value?.showModal()
+}
+function close(){
+  taskDialog.value?.close()
+  original.value=null
+  store.editing=false
+}
 async function convert(draft:TaskInput,attachments?:AttachmentDraft){
   const message=original.value
   if(message) await store.write(()=>api.convertMessage(message,draft,attachments),'任务已创建，消息已关联。',close)
@@ -87,36 +114,20 @@ async function removeArchived(){
 </script>
 <template>
   <section class="page">
-    <PageHeading title="消息收件箱" glyph="chat" tone="success"/>
-    <div v-if="connections?.mode==='local'" class="channel-strip">
-      <nav class="sources" aria-label="消息渠道">
-        <RouterLink v-if="connections.wechat" :data-state="connections.wechat.state" :to="{name:'settings',query:{section:'connections'}}">
-          <span class="channel-mark">
-            <svg viewBox="0 0 28 28" aria-hidden="true" fill="currentColor">
-              <path d="M9 18 4 20l1-4a8 8 0 0 1-3-6c0-5 5-8 10-8 5 0 9 3 10 7-7-2-14 3-13 9Z"/>
-              <path d="M18 10c5 0 9 3 9 7a7 7 0 0 1-3 5l1 4-5-2c-5 1-10-2-10-7 0-4 4-7 8-7Z" opacity=".8"/>
-              <path d="M8 9h.1M14 9h.1M16 16h.1M21 16h.1" stroke="#19342f" stroke-width="2.4" stroke-linecap="round"/>
-            </svg>
-          </span>
-          <span class="channel-copy">个人微信<small v-if="connections.wechat.state==='connected'"><span><span class="connected-label">已连接，</span>自动接收中</span></small><small v-else>{{ wechatStates[connections.wechat.state]??'待核对' }}</small></span>
-          <WorkspaceIcon name="right"/>
-        </RouterLink>
-        <RouterLink v-if="connections.dingtalk" class="ding" :data-state="connections.dingtalk.dingtalk" :to="{name:'settings',query:{section:'connections'}}">
-          <span class="channel-mark">
-            <svg viewBox="0 0 28 28" aria-hidden="true" fill="currentColor">
-              <path d="M2 3 26 9 14 26l1-8-7-3 9-3L5 9Z"/>
-              <path d="m8 15 18-6-11 9Z" fill="#3985d5"/>
-            </svg>
-          </span>
-          <span class="channel-copy">企业钉钉<small v-if="connections.dingtalk.dingtalk==='connected'"><span><span class="connected-label">已连接，</span>自动接收中</span></small><small v-else>{{ dingStates[connections.dingtalk.dingtalk]??'待核对' }}</small></span>
-          <WorkspaceIcon name="right"/>
-        </RouterLink>
-      </nav>
-      <div class="inbox-header-actions">
-        <RouterLink class="ui-button" :to="{name:'settings',query:{section:'connections'}}"><WorkspaceIcon name="settings"/>接入管理</RouterLink>
-        <UiButton v-if="connections.wechat?.outbound==='ready'" variant="primary" :disabled="store.editing||store.busy" @click="openComposer">发到微信</UiButton>
-      </div>
-    </div>
+    <PageHeading class="inbox-heading" title="消息收件箱" glyph="chat" tone="success">
+      <template v-if="connections?.mode==='local'" #default>
+        <nav v-if="channelStatus.length" class="channel-status" aria-label="消息渠道">
+          <RouterLink v-for="item in channelStatus" :key="item.key" :data-state="item.state" :title="item.hint" :to="channelSettings">{{ item.text }}</RouterLink>
+        </nav>
+        <div class="inbox-header-actions">
+          <RouterLink class="ui-button" :to="channelSettings"><WorkspaceIcon name="settings"/>接入管理</RouterLink>
+          <UiButton v-if="connections.wechat?.outbound==='ready'" variant="primary" :disabled="store.editing||store.busy" @click="openComposer">发到微信</UiButton>
+        </div>
+      </template>
+    </PageHeading>
+    <dialog v-if="original" ref="taskDialog" class="classic-dialog legacy-task-dialog" aria-label="确认任务" @cancel.prevent="taskEditor?.requestCancel()">
+      <TaskEditor ref="taskEditor" heading="确认任务" :project-id="original.suggestedProject?.id" :initial="{title:original.body.slice(0,240),notes:original.body.slice(0,40000)}" @save="convert" @cancel="close" />
+    </dialog>
     <dialog v-if="composer" ref="sendDialog" class="classic-dialog" aria-label="发到微信" @cancel.prevent="closeComposer"><WechatSendForm @close="closeComposer"/></dialog>
     <section class="content-panel inbox-workbench" aria-label="消息收件箱">
       <div class="inbox-toolbar">
@@ -155,9 +166,11 @@ async function removeArchived(){
               <details class="inbox-original"><summary>消息原文</summary><blockquote class="message-original">{{ detail.body||'消息内容为空' }}</blockquote></details>
             </template>
             <div v-else class="inbox-original"><h2>消息原文</h2><blockquote class="message-original">{{ detail.body||'消息内容为空' }}</blockquote></div>
-            <p v-if="detail.reviewReason" class="muted">{{detail.reviewReason}}</p>
-            <TaskEditor v-if="converting&&original" heading="确认任务" :initial="{title:original.body.slice(0,240),notes:original.body.slice(0,40000)}" @save="convert" @cancel="close" />
-            <div v-else class="inbox-actions">
+            <p v-if="detail.reviewReason" class="muted">
+              <strong v-if="detail.suggestedProject" class="inbox-project">建议项目 · {{ detail.suggestedProject.name }}</strong>
+              {{ detail.reviewReason }}
+            </p>
+            <div class="inbox-actions">
               <UiButton v-if="group==='archived'&&detail.group==='archived'" class="delete-message" variant="danger" :disabled="loading||store.editing||store.busy" @click="removeArchived">删除消息</UiButton>
               <UiButton v-if="detail.canArchive" :disabled="loading||store.editing||store.busy" @click="archive()">归档消息</UiButton>
               <UiButton v-if="detail.canRestore" :disabled="loading||store.editing||store.busy" @click="archive(true)">恢复消息</UiButton>
@@ -226,36 +239,16 @@ async function removeArchived(){
  .inbox-tabs button{font-size:12px;gap:3px;padding-inline:3px}
  .inbox-search-box{flex-basis:100%}
 }
-.channel-strip,.inbox-header-actions,.sources{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.channel-strip{justify-content:space-between;gap:14px}
-.inbox-header-actions{margin-inline-start:auto}
-.sources{flex:1 1 450px;max-width:580px;align-items:stretch}
-.sources:empty{display:none}
-.sources a{
-  --tone:var(--green);--status:var(--muted);
-  display:flex;gap:12px;align-items:center;flex:1 1 200px;min-width:0;max-width:300px;
-  padding:12px 14px;border:1px solid var(--line);border-radius:12px;color:var(--text);text-decoration:none;
-  background:linear-gradient(105deg,color-mix(in srgb,var(--tone) 8%,var(--surface)),var(--surface) 90%);
-}
-.sources .ding{--tone:#83bdff}
-.sources a[data-state=connected]{--status:var(--green)}
-.sources a:is([data-state=connecting],[data-state=retrying],[data-state=paused]){--status:var(--amber)}
-.sources a:is([data-state=expired],[data-state=disconnected],[data-state=runtime-unavailable]){--status:#ffa4ac}
-.sources a:hover,.sources a:focus-visible{border-color:var(--tone)}
-.channel-mark{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:12px;color:var(--tone);background:color-mix(in srgb,var(--tone) 13%,transparent)}
-.channel-mark svg{width:25px;height:25px}
-.channel-copy{display:grid;gap:4px;font-size:15px;font-weight:650}
-.channel-copy small{display:flex;gap:6px;align-items:center;font-size:12px;font-weight:400;color:var(--status)}
-.channel-copy small:before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
-.sources a>svg{margin-left:auto;color:var(--muted);width:16px;height:16px;flex:none}
-@media(max-width:720px){
-  .sources,.sources a{max-width:none}
-  .sources a{flex-basis:150px;padding:10px;gap:8px}
-  .channel-mark{width:30px;height:30px;border-radius:9px}
-  .channel-mark svg{width:20px;height:20px}
-  .channel-copy{font-size:14px}
-  .channel-copy small{line-height:1.45}
-  .connected-label{display:none}
+.inbox-heading{align-items:center}
+.channel-status,.inbox-header-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.channel-status{column-gap:14px;margin-inline-end:6px}
+.channel-status a{display:inline-flex;align-items:center;gap:6px;min-height:32px;color:var(--amber);font-size:13px;text-decoration:none;white-space:nowrap}
+.channel-status a[data-state=connected]{color:var(--green)}
+.channel-status a::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+.channel-status a:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:4px}
+@media(max-width:640px){
+  .inbox-heading :deep(.page-heading-actions){row-gap:4px}
+  .channel-status a{font-size:12px;min-height:28px}
 }
 .inbox-toolbar{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:10px}
 .inbox-tabs{max-width:390px}
@@ -267,4 +260,5 @@ async function removeArchived(){
   .inbox-toolbar{gap:4px}
   .inbox-tabs button{flex-direction:column;white-space:normal;padding-inline:0}
 }
+.inbox-project { display:inline-block; color:var(--accent); margin-right:12px; overflow-wrap:anywhere }
 </style>

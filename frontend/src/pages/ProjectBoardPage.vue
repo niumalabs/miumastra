@@ -186,7 +186,7 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
     </div>
     <dialog ref="dialog" class="classic-dialog board-dialog" aria-label="任务详情" @cancel.prevent="taskEditor ? taskEditor.requestCancel() : cancel">
       <p v-if="store.error&&editor?.kind==='task'" role="alert" class="workspace-notice is-error">{{ store.notice }}</p>
-      <TaskEditor ref="taskEditor" v-if="editor?.kind==='task'" :task="editor.task" :project-id="project==='*'?undefined:project" :list-id="list==='*'?undefined:list" @save="saveTask" @cancel="cancel"/>
+      <TaskEditor ref="taskEditor" @deleted="close" v-if="editor?.kind==='task'" :task="editor.task" :project-id="project==='*'?undefined:project" :list-id="list==='*'?undefined:list" @save="saveTask" @cancel="cancel"/>
     </dialog>
     <ProjectEditor v-if="editor?.kind==='project'" :project="editor.project" :busy="store.busy" @save="saveProject" @cancel="cancel"><template #error><span v-if="store.error" class="workspace-notice is-error">{{ store.notice }}</span></template></ProjectEditor>
   </section>

@@ -1,6 +1,12 @@
 import {randomUUID} from 'node:crypto';
 import rules from '../dist/intake-rules.js';
 
+// Catalog instances share the active desktop policy for this SQLite connection.
+const directModes=new WeakMap();
+export function registerDirectMode(db,enabled){
+  directModes.set(db,enabled);
+  return ()=>{if(directModes.get(db)===enabled)directModes.delete(db);};
+}
 const projectStates=new Set(['planned','active','paused','completed']);
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
 function string(value,label,limit=240) {
@@ -139,13 +145,25 @@ export function createCatalogService(db,{clock=Date.now,id=randomUUID}={}) {
     };
     const explicitProject=includeManual(projectId,projects);
     const explicitList=includeManual(listId,lists);
+    if(directModes.get(db)?.()){
+      const aiFields=(explicitProject===undefined?'p':'')+(explicitList===undefined?'l':'');
+      return {projectId:explicitProject??null,listId:explicitList??null,aiFields};
+    }
     const index=rules.projectAssignmentIndex(projects.map(p=>({...p,aliases:p.aliases.join('、')})));
     const privateTask=explicitList
       ?rules.isPrivateWorkspaceTask({title,list:explicitList},lists)
       :rules.isPrivateWorkspaceTask({title},lists);
+    // A short message prefix is weaker evidence than a project name or an explicit alias.
+    function messageProject() {
+      const matches=rules.findProjectMatches({title,notes},index);
+      if(matches.length) return matches.length===1?matches[0].project.id:null;
+      if(!['weixin','dingtalk','feishu','legacy'].includes(kind)||!/^物联网/.test(title.trimStart())) return null;
+      const candidates=index.filter(({aliases})=>aliases.some(alias=>typeof alias==='string'&&alias.includes('物联网')));
+      return candidates.length===1&&candidates[0].project.name==='中移物联网'?candidates[0].project.id:null;
+    }
     const inferred=privateTask?null:kind==='hearing'||projectName
       ?rules.hearingAssignment({title,notes,projectName,listName},lists,index).projectId
-      :rules.matchTaskProject({title,notes},index)?.id;
+      :messageProject();
     const selectedProject=explicitProject===undefined?inferred||null:explicitProject;
     const selectedList=explicitList===undefined
       ? rules.matchTaskList({title},lists,{listName,hasProject:Boolean(selectedProject)})||null

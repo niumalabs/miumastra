@@ -44,6 +44,7 @@ export function createWorkbenchModelSettings(workspace,{fetcher=fetch,record,clo
     automationTarget:kind=>['im','project'].includes(kind)?localConfig().automaticTarget(kind):null,
     assistMessage:(target,port,input,signal)=>invoke('im','imTaskAssist',target,port,input,signal),
     assistHearing:(target,port,input,signal)=>invoke('hearing','hearingEvidence',target,port,input,signal),
+    assistAssignment:(target,port,input,signal)=>invoke('project','directAssignment',target,port,input,signal),
     assistProject:(target,port,input,signal)=>invoke('project','projectEvidence',target,port,input,signal),
     writeAutomaticReport:(kind,target,signal,input)=>report(kind,'writeWorkReport',target,65432,input,signal,true),
     writeManualReport:(kind,target,port,input,signal)=>report(kind,'writeWorkReport',target,port,input,signal),

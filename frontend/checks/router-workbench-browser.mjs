@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {mkdtemp,readFile,rm,mkdir} from 'node:fs/promises'
-import {tmpdir} from 'node:os'
+import {cloudTrial} from '../../database/icloud-trial.mjs'
+import {homedir,tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {openDatabase} from '../../database/sqlite.mjs'
@@ -20,7 +21,12 @@ const workspaceDirectory=join(root,'workspace')
 const db=formal?null:openDatabase(':memory:')
 let desktop,server,address
 if(formal){
+  const originalHome=process.env.HOME
+  process.env.HOME=root
+  assert.equal(homedir(),root)
   desktop=await startDesktopCandidate({workspace:workspaceDirectory,key,localRelease:true,routed:true,acceptance,tryout,port:0})
+  if(originalHome===undefined)delete process.env.HOME
+  else process.env.HOME=originalHome
   address=desktop.origin
 }else{
   await mkdir(workspaceDirectory,{mode:0o700})
@@ -77,6 +83,16 @@ try{
     await click('form button[type=submit]')
   }
   await waitFor(()=>evaluate("document.querySelector('.classic-nav-link')!==null"),'workspace')
+  await waitText('.home h2','今日重点')
+  await click('.stats button')
+  await waitText('.home h2','今日待办')
+  await click('.home .add')
+  await waitFor(()=>evaluate("!!document.querySelector('dialog[open] .task-editor')"),'home new task')
+  await textClick('取消','dialog[open] button')
+  await click('.task-tabs a:nth-child(3)')
+  await waitFor(()=>evaluate("location.hash==='#/tasks'"),'all tasks tab')
+  await click('[data-nav=home]')
+  await waitText('.home h2','今日重点')
   if(formal){
     assert.equal(await evaluate("location.hash.includes('niuma-open')"),false)
     assert.equal(await evaluate("!!document.querySelector('input[type=password]')"),false)
@@ -103,6 +119,32 @@ try{
     await textClick('确认','.ui-confirm button')
     await waitText('.agent-settings','当前授权（0）')
     await click('#classic-setting-backup')
+    if(!acceptance&&!tryout){
+      const home=process.env.HOME
+      const drive=join(root,'Library/Mobile Documents/com~apple~CloudDocs')
+      const peer=join(root,'second-device')
+      await mkdir(drive,{recursive:true})
+      await mkdir(peer)
+      try{
+        process.env.HOME=root
+        assert.equal(homedir(),root)
+        await waitText('.cloud-trial','创建测试码')
+        await textClick('创建测试码','.cloud-trial button')
+        await waitFor(()=>evaluate("!!document.querySelector('.cloud-trial input,.cloud-trial [role=alert]')"),'创建测试码结果')
+        assert.equal(await evaluate("document.querySelector('.cloud-trial [role=alert]')?.textContent||''"),'')
+        const code=await evaluate("document.querySelector('.cloud-trial input').value")
+        assert.match(code,/^[0-9a-f]{32}$/)
+        assert.equal(cloudTrial(peer,{action:'check',code},drive).state,'replied')
+        await textClick('立即检查','.cloud-trial button')
+        await waitText('.cloud-trial','通过')
+        assert.equal(cloudTrial(peer,{action:'check',code},drive).state,'verified')
+        await textClick('结束测试','.cloud-trial button')
+        await waitText('.cloud-trial','创建测试码')
+      }finally{
+        if(home===undefined)delete process.env.HOME
+        else process.env.HOME=home
+      }
+    }
     await waitText('.backup-settings','恢复备份')
     await waitText('.backup-picker','最大 70 MB')
     assert.equal(await evaluate("document.querySelector('.backup-settings input[type=file]').offsetWidth"),0)
@@ -137,11 +179,49 @@ try{
   // Synthetic inbound message in the isolated test workspace only.
   const inboxDb=db??openDatabase(join(workspaceDirectory,'workspace.sqlite'))
   try {
+    inboxDb.exec("INSERT INTO projects(id,name,status) VALUES('iot-ui','中移物联网','active')")
     inboxDb.prepare('INSERT INTO messages(id,channel,source_scope,source_id,received_at,body,state) VALUES(?,?,?,?,?,?,?)')
-      .run('archive-ui','weixin','demo','archive-ui',Date.now(),'归档删除验证','review')
+      .run('archive-ui','weixin','demo','archive-ui',Date.now(),'物联网归档删除验证','review')
   } finally { if(!db)inboxDb.close() }
   await evaluate("location.hash='#/messages?group=pending';true")
-  await waitText('.inbox-detail','归档删除验证')
+  await waitText('.inbox-project','中移物联网')
+  await evaluate("window.beforeInboxReload=true")
+  await command('Page.reload',{ignoreCache:true})
+  await waitFor(()=>evaluate("!window.beforeInboxReload"),"new inbox document")
+  await waitText('.inbox-project','中移物联网')
+  const inboxPosition=()=>evaluate("document.querySelector('.inbox-actions').getBoundingClientRect().top")
+  const beforeConvert=await inboxPosition()
+  await textClick('转成任务')
+  await waitText('dialog:modal .task-editor','中移物联网')
+  assert.equal(await inboxPosition(),beforeConvert)
+  await textClick('取消','.task-editor button')
+  await waitFor(()=>evaluate("!document.querySelector('.task-editor')"),'closed conversion dialog')
+  assert.equal(await inboxPosition(),beforeConvert)
+  if(formal&&!acceptance&&!tryout){
+    await waitText('.inbox-heading','接入管理')
+    assert.equal(await evaluate("document.querySelectorAll('.channel-status a,.channel-strip').length"),0)
+    await evaluate(`(()=>{
+      window.originalFetch=window.fetch
+      window.fetch=(url,opts)=>new URL(url,location.href).pathname==='/api/settings/connections'
+        ?Promise.resolve(Response.json({mode:'local',wechat:{state:'connected',outbound:'ready'},dingtalk:{dingtalk:'unconfigured'},unavailable:[]}))
+        :window.originalFetch(url,opts)
+      return true
+    })()`)
+    await click('.inbox-refresh')
+    await waitText('.channel-status','微信已连接')
+    assert.equal(await evaluate("document.querySelectorAll('.channel-status a').length"),1)
+    await waitText('.inbox-heading','发到微信')
+    await evaluate("window.fetch=(url,opts)=>new URL(url,location.href).pathname==='/api/settings/connections'?Promise.resolve(Response.json({mode:'local',wechat:{state:'expired'},dingtalk:{dingtalk:'disconnected'},unavailable:[]})):window.originalFetch(url,opts);true")
+    await textClick('刷新','.inbox-refresh')
+    await waitText('.channel-status','钉钉已断开')
+    await waitText('.channel-status','微信授权失效')
+    await command('Emulation.setDeviceMetricsOverride',{width:375,height:650,deviceScaleFactor:1,mobile:false})
+    assert.ok(await evaluate("document.querySelector('.inbox-heading').getBoundingClientRect().right<=innerWidth+1"))
+    await command('Emulation.clearDeviceMetricsOverride')
+    await evaluate("window.fetch=window.originalFetch;delete window.originalFetch;true")
+    await textClick('刷新','.inbox-refresh')
+    await waitFor(()=>evaluate("!document.querySelector('.channel-status')"),'hidden unconfigured channels')
+  }
   assert.equal(await evaluate("!!document.querySelector('.delete-message')"),false)
   await textClick('归档消息')
   await waitText('.inbox-empty','暂时没有待确认消息')
@@ -157,7 +237,7 @@ try{
   await textClick('永久删除','.ui-confirm button')
   await waitText('.inbox-empty','还没有归档消息')
   await waitFor(()=>evaluate("!location.hash.includes('id=archive-ui')"),'cleared deleted selection')
-  const routes=['today','upcoming','inbox','quadrants','board','week-plan','templates','ideas','tasks','projects','lists','reports','messages','meetings','calendar','reviews','operations']
+  const routes=['home','today','upcoming','inbox','quadrants','board','week-plan','templates','ideas','tasks','projects','lists','reports','messages','meetings','calendar','reviews','operations']
   async function checkPages(width){
     await command('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false})
     for(const route of routes){
@@ -349,6 +429,63 @@ try{
   assert.equal(savedTask.tags,'合规,回归')
   assert.equal(savedTask.steps[0].title,'确认要求')
   assert.equal(savedTask.steps[0].alert,undefined)
+  assert(await evaluate(`(()=>{
+    const trigger=document.querySelector('.legacy-task-main button.checklist')
+    const meta=trigger.closest('.legacy-task-meta')
+    return meta.offsetHeight<30 && trigger.getBoundingClientRect().right<=meta.getBoundingClientRect().right+1
+  })()`),'collapsed subtasks share the metadata line')
+  await click('.legacy-task-main button.checklist')
+  for(const width of [1440,375]){
+    await resize(width,850)
+    assert(await evaluate(`(()=>{
+      const row=document.querySelector('.legacy-task-main .checklist label')
+      const box=row.querySelector('input').getBoundingClientRect()
+      const title=row.querySelector('span').getBoundingClientRect()
+      return box.width===15 && Math.abs(box.top+box.height/2-title.top-title.height/2)<1 &&
+        row.getBoundingClientRect().right<=innerWidth
+    })()`),'subtask checkbox and title alignment '+width)
+  }
+  await resize(1440,850)
+  const moveMouse=(x,y)=>command('Input.dispatchMouseEvent',{type:'mouseMoved',x,y})
+  const stepOpacity=()=>evaluate("getComputedStyle(document.querySelector('.checklist input')).opacity")
+  const hoverOnly=await evaluate("matchMedia('(hover:hover) and (pointer:fine) and (not (any-pointer:coarse))').matches")
+  await moveMouse(1,1)
+  const stepPoint=await evaluate(`(()=>{
+    document.activeElement.blur()
+    const label=document.querySelector('.checklist label')
+    label.scrollIntoView({block:'center',behavior:'instant'})
+    const rect=label.getBoundingClientRect()
+    return [rect.right-12,rect.top+rect.height/2]
+  })()`)
+  const taskLayout=()=>evaluate(`(()=>{
+    const row=document.querySelector('.checklist input').closest('.legacy-task-row')
+    const title=row.querySelector('.task-title strong').getBoundingClientRect()
+    const number=row.querySelector('.task-number')
+    return {x:title.left,y:title.top,meta:row.querySelector('.legacy-task-meta').firstElementChild.getBoundingClientRect().left,
+      number:getComputedStyle(number).opacity,box:getComputedStyle(row.querySelector('.legacy-task-complete')).opacity}
+  })()`)
+  const resting=await taskLayout()
+  assert.equal(resting.number,'1')
+  assert.equal(resting.box,hoverOnly?'0':'1')
+  if(hoverOnly)assert(Math.abs(resting.x-resting.meta)<1,'task title and metadata aligned')
+  assert.equal(await stepOpacity(),hoverOnly?'0':'1')
+  await moveMouse(...stepPoint)
+  await waitFor(async()=> (await taskLayout()).box==='1','row hover shows checkbox')
+  assert.deepEqual(await taskLayout(),{...resting,number:hoverOnly?'0':'1',box:'1'})
+  console.log('Task hover mode:',hoverOnly)
+  await waitFor(async()=>await stepOpacity()==='1','hover shows subtask checkbox')
+  await moveMouse(1,1)
+  await evaluate("document.querySelector('.checklist input').focus();true")
+  assert.equal(await stepOpacity(),'1')
+  await evaluate("document.activeElement.blur();true")
+  await click('.checklist label span')
+  await waitText('button.checklist.finished','1/1')
+  await waitFor(()=>evaluate("!!document.querySelector('.checklist input:enabled:checked + .complete')"),'completed subtask')
+  assert.equal(await stepOpacity(),'1')
+  await click('.checklist input')
+  await waitText('button.checklist','0/1')
+  await waitFor(()=>evaluate("!!document.querySelector('.checklist input:enabled:not(:checked)')"),'reopened subtask')
+  await click('button.checklist')
   const attachment=await evaluate("(async()=>{const r=await fetch('/api/workspace');return (await r.json()).taskAttachments.find(a=>a.name==='synthetic.txt')})()")
   assert.ok(attachment?.id)
   assert.equal(await evaluate("(async()=>{const r=await fetch('/api/attachments/download?id="+encodeURIComponent(attachment.id)+"');return r.text()})()"),'synthetic bytes')
@@ -431,8 +568,9 @@ try{
   const model=await evaluate("(async()=>{const r=await fetch('/api/settings/ai-models');return await r.json()})()")
   assert.equal(model.providers[0].hasKey,true)
   if(formal&&!tryout){
-    assert.deepEqual(model.automation.map(row=>row.enabled),[false,false])
+    assert.deepEqual(model.automation.map(row=>row.enabled),[false,false,false])
     await click('#classic-setting-automation')
+    await waitText('.model-settings','AI 直接分类（清单与项目）')
     await textClick('授权自动处理','.model-settings button')
     await textClick('确认','.ui-confirm button')
     await textClick('停止自动处理','.model-settings button')
@@ -659,7 +797,74 @@ try{
     await waitText('.task-message','钉钉')
     await click('.task-message')
     await waitText('.message-original','消息回链验证')
+    await evaluate("location.hash='#/tasks?q='+encodeURIComponent('联动任务');true")
+    await waitFor(async()=>await visible()===2,'source tasks before deletion')
+    await click('.legacy-task-more button')
+    await click('.task-action-menu .delete-task')
+    await textClick('取消','.ui-confirm button')
+    assert.equal(await visible(),2)
+    await click('.legacy-task-open')
+    await waitText('.task-message','钉钉')
+    assert(await evaluate("document.querySelector('.task-message').offsetWidth<document.querySelector('.task-editor').clientWidth"))
+    await fill('.task-editor input[required]','尚未保存的标题')
+    await click('.editor-delete')
+    await waitText('.ui-confirm','未保存的修改')
+    await textClick('取消','.ui-confirm button')
+    assert.equal(await evaluate("document.querySelector('.task-editor input[required]').value"),'尚未保存的标题')
+    await click('.editor-delete')
+    await textClick('删除任务','.ui-confirm button')
+    await waitFor(()=>evaluate("!document.querySelector('.task-editor')"),'closed after deletion')
+    assert.equal(writer.prepare('SELECT body FROM messages WHERE id=?').get(id).body,'消息回链验证')
+    await waitFor(async()=>await visible()===1,'one task deleted')
+    await click('.show-deleted')
+    await waitText('.deleted-list','联动任务')
+    await click('.deleted-list article button')
+    await waitFor(async()=>await visible()===2,'restored original task')
+    await textClick('批量处理','.task-list-title button')
+    await click('.batch input[type=checkbox]')
+    await click('.batch .picker-trigger')
+    await textClick('删除任务','[role=option]')
+    await textClick('删除所选','.batch button')
+    await waitText('.ui-confirm','2 项任务')
+    await textClick('删除任务','.ui-confirm button')
+    await waitFor(async()=>await visible()===0,'both removed')
+    await click('.show-deleted')
+    await waitText('.deleted-list','联动任务甲')
+    await waitText('.deleted-list','联动任务乙')
+    const addPending=writer.prepare("INSERT INTO messages(id,channel,source_scope,source_id,received_at,body,state) VALUES(?,'weixin','demo',?,?,?,'review')")
+    addPending.run('next-ui','next-ui',Date.now()-1000,'弹窗验证下一条')
+    addPending.run('save-ui','save-ui',Date.now(),'弹窗验证第一条')
+    await evaluate("location.hash='#/messages?group=pending&id=save-ui';true")
+    await waitText('.inbox-detail','弹窗验证第一条')
+    const beforeSave=await inboxPosition()
+    await textClick('转成任务')
+    await waitText('dialog:modal .task-editor','确认任务')
+    await textClick('创建任务','.task-editor button')
+    await waitText('.inbox-detail','弹窗验证下一条')
+    assert.equal(await evaluate("!!document.querySelector('.task-editor')"),false)
+    assert.equal(await inboxPosition(),beforeSave)
   }finally{if(!db)writer.close()}
+  if(formal&&!tryout&&!acceptance){
+    await command('Page.navigate',{url:address+'/#niuma-open='+desktop.issueDesktopLaunch()})
+    await waitFor(()=>evaluate("!!document.querySelector('.classic-profile')"),'profile')
+    await click('.classic-profile')
+    await waitText('dialog[open] h1','个人设置')
+    await click('#classic-setting-cloud')
+    await waitText('.cloud-panel','首选设备')
+    await click('.choices button')
+    await textClick('备份并开启同步','.cloud-panel button')
+    await waitText('.cloud-panel','等待配对')
+    assert.equal(await evaluate("document.querySelector('.cloud-panel input').value.length"),43)
+    await textClick('暂停本机同步与后台任务','.cloud-panel button')
+    await waitText('.cloud-panel','恢复同步')
+    // Simulate an expired tab, then a fresh desktop launch in the same browser profile.
+    await command('Network.deleteCookies',{name:'niuma_desktop_local',url:address+'/api/workspace'})
+    await command('Page.navigate',{url:address+'/?wake-test'})
+    await waitText('.auth-card','重新打开工作台')
+    assert.equal(await evaluate(`fetch('/api/desktop-session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket:'${desktop.issueDesktopLaunch()}'})}).then(r=>r.status)`),200)
+    await evaluate("window.dispatchEvent(new Event('focus'))")
+    await waitFor(()=>evaluate("!!document.querySelector('.classic-side')"),'resume authenticated desktop tab')
+  }
   console.log((tryout?'Tryout Router':acceptance?'Acceptance Router':formal?'Formal Router':'Preview Router')+' workbench: filters, reports, task extras, attachments/history, notification plans, isolated channel controls, offline model settings and responsive layout passed.')
 }finally{
   socket?.close()

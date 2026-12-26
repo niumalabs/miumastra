@@ -10,6 +10,8 @@ import NotificationPlanSettings from '../components/NotificationPlanSettings.vue
 import AgentSettings from '../components/AgentSettings.vue'
 import ModelSettings from '../components/ModelSettings.vue'
 import ChannelConnectionsSettings from '../components/ChannelConnectionsSettings.vue'
+import CloudWorkspace from '../components/CloudWorkspace.vue'
+import CloudTrial from '../components/CloudTrial.vue'
 import WorkspaceBackupSettings from '../components/WorkspaceBackupSettings.vue'
 
 const emit=defineEmits<{close:[]}>()
@@ -24,7 +26,8 @@ const tabs=[
   {key:'ai',label:'模型接口',icon:'bolt',group:'智能助手',hint:'AI 地址 API Key 密钥 服务商'},
   {key:'routes',label:'功能分配',icon:'layers',group:'智能助手',hint:'AI 默认模型 日报 周报 归类'},
   {key:'automation',label:'测试与授权',icon:'checkcircle',group:'智能助手',hint:'AI 自动化 后台 连接测试'},
-  {key:'backup',label:'数据与备份',icon:'archive',group:'数据与安全',hint:'导出 恢复 导入 JSON'},
+  ...(desktop?[{key:'cloud',label:'设备与同步',icon:'layers',group:'数据与安全',hint:'iCloud 云盘 同步 配对 主设备 Mac mini'}] as const:[]),
+  {key:'backup',label:'数据与备份',icon:'archive',group:'数据与安全',hint:'导出 恢复 导入 JSON iCloud 云盘 同步'},
   ...(desktop?[{key:'agents',label:'Agent 接入',icon:'settings',group:'数据与安全',hint:'MCP 授权 凭证 权限'}] as const:[]),
   {key:'about',label:'关于牛马罗盘',icon:'info',group:'',hint:'版本 帮助 更新'}
 ] as const
@@ -111,8 +114,12 @@ function moveTab(event:KeyboardEvent){
           <p>任务提醒和自动报告分别授权。修改计划后，请核对下方的微信发送状态。</p>
           <p>更换设备前，请先导出工作区备份。模型密钥和渠道绑定需要单独配置。</p>
         </section>
+        <CloudWorkspace v-else-if="current==='cloud'"/>
         <AgentSettings v-else-if="current==='agents'"/>
-        <WorkspaceBackupSettings v-else @dirty="backupDirty=$event"/>
+        <template v-else>
+          <CloudTrial v-if="desktop"/>
+          <WorkspaceBackupSettings @dirty="backupDirty=$event"/>
+        </template>
       </div>
     </div>
     <footer id="settings-actions" class="settings-footer">

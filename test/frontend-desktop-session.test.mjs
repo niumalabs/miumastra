@@ -14,8 +14,8 @@ test('桌面票据在同源交换前清理且只在本地模式使用',async()=>
   };
   assert.equal(await connectDesktopLaunch(location,history,false,{fetchImpl}),false);assert.deepEqual(actions,[]);
   assert.equal(await connectDesktopLaunch(location,history,true,{fetchImpl}),true);
-  assert.deepEqual(actions,[['replace',null,'','/#/today'],['request']]);
+  assert.deepEqual(actions,[['replace',null,'','/#/home'],['request']]);
   actions.length=0;assert.equal(await connectDesktopLaunch({...location,hash:'#niuma-open=bad'},history,true,{fetchImpl}),false);
-  assert.deepEqual(actions,[['replace',null,'','/#/today']]);
+  assert.deepEqual(actions,[['replace',null,'','/#/home']]);
   assert.equal(await connectDesktopLaunch({...location,hash:'#/tasks'},history,true,{fetchImpl}),false);
 });

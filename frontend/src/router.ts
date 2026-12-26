@@ -13,7 +13,8 @@ import { useWorkspace } from './stores/workspace'
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', redirect: '/today' },
+    { path: '/', redirect: '/home' },
+    { path: '/home', name: 'home', component: () => import('./pages/HomePage.vue') },
     { path: '/meetings', name: 'meetings', component: MeetingsPage },
     { path: '/messages', name: 'messages', component: MessagesPage },
     { path: '/calendar', name: 'calendar', component: CalendarPage },

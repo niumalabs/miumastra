@@ -17,7 +17,7 @@ const confirm=useConfirm()
 const action=ref('priority'),value=ref('')
 const actions=[
   ['priority','调整优先级'],['status','修改状态'],['projectId','移动到项目'],['listId','移动到清单'],
-  ['dueDate','修改截止日期'],['tags','添加标签'],['complete','标记完成']
+  ['dueDate','修改截止日期'],['tags','添加标签'],['complete','标记完成'],['delete','删除任务']
 ].map(([value,label])=>({value,label}))
 const options=computed(()=>{
   const field=action.value
@@ -28,18 +28,23 @@ const options=computed(()=>{
   const choices=field==='priority'?{high:'高',medium:'中',low:'低',none:'无优先级'}:{todo:statusLabels.todo,doing:statusLabels.doing,waiting:statusLabels.waiting}
   return Object.entries(choices).map(([value,label])=>({value,label}))
 })
-watch(action,()=>{value.value=['tags','dueDate','complete'].includes(action.value)?'':options.value[0].value},{immediate:true})
+watch(action,()=>{value.value=['tags','dueDate','complete','delete'].includes(action.value)?'':options.value[0].value},{immediate:true})
 const targets=computed(()=>props.available.filter(t=>selected.value.includes(t.id)))
 const all=computed(()=>targets.value.length===props.available.length)
 async function apply(){
   const field=action.value,v=value.value.trim()
   const items=targets.value.map(t=>{
     const ref={id:t.id,expectedRevision:t.revision}
-    if(field==='complete')return {...ref,action:'complete' as const}
+    if(field==='complete'||field==='delete')return {...ref,action:field as 'complete'|'delete'}
     return {...ref,patch:{[field]:field==='tags'?[...new Set([...tagsOf(t),v])].join(', '):v}}
   })
   if(field==='tags'&&(!v||/[,，]/.test(v)||items.some(i=>'patch' in i && (i.patch.tags?.length??0)>100))){
     store.tell('请添加单个标签，合并后的标签不能超过 100 字。',true);return
+  }
+  if(field==='delete'){
+    if(!await confirm('确定删除选中的 '+items.length+' 项任务？可在「全部任务 → 已删除」中恢复。','删除任务'))return
+    await store.write(()=>api.batchTasks(items),'已删除 '+items.length+' 项任务。',()=>emit('close'))
+    return
   }
   const target=['tags','dueDate'].includes(field)?v:field==='complete'?'':options.value.find(o=>o.value===v)?.label
   if(!await confirm('将 '+items.length+' 项任务「'+actions.find(a=>a.value===field)?.label+'」'+(target?' → '+target:'')+'？'))return
@@ -52,8 +57,8 @@ async function apply(){
     <UiSelect compact label="批量操作类型" :options="actions" v-model="action"/>
     <UiDate v-if="action==='dueDate'" label="截止日期" v-model="value" :clearable="false"/>
     <input v-else-if="action==='tags'" v-model="value" placeholder="标签名称" aria-label="添加标签" maxlength="100">
-    <UiSelect v-else-if="action!=='complete'" compact label="目标值" :options="options" v-model="value"/>
-    <UiButton variant="primary" :disabled="store.busy||store.editing||!targets.length||targets.length>500||(['tags','dueDate'].includes(action)&&!value.trim())" @click="apply">应用</UiButton>
+    <UiSelect v-else-if="action!=='complete'&&action!=='delete'" compact label="目标值" :options="options" v-model="value"/>
+    <UiButton :variant="action==='delete'?'danger':'primary'" :disabled="store.busy||store.editing||!targets.length||targets.length>500||(['tags','dueDate'].includes(action)&&!value.trim())" @click="apply">{{ action==='delete'?'删除所选':'应用' }}</UiButton>
     <UiButton @click="emit('close')">取消</UiButton>
     <small v-if="targets.length>500">每次最多处理 500 项</small>
   </div>

@@ -10,7 +10,7 @@ import {inTransaction} from './sqlite.mjs';
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const invalid=()=>Object.assign(Error('消息自动处理来源无效'),{status:400});
 
-export function createIntakeAutomation(db,{clock=Date.now,assist,authorization,enabled=()=>true,timeoutMs=10000,leaseMs=60000,retryMs=30000}={}){
+export function createIntakeAutomation(db,{clock=Date.now,assist,authorization,onLinked,enabled=()=>true,timeoutMs=10000,leaseMs=60000,retryMs=30000}={}){
   if(assist!==undefined&&typeof assist!=='function'||typeof enabled!=='function'||!Number.isSafeInteger(timeoutMs)||timeoutMs<=0||timeoutMs>=leaseMs)throw invalid();
   const adapters=createWorkspaceAdapters(db,{clock}),intake=createIntakeService(db,{clock});
   const jobs=createJobService(db,{clock,leaseMs,retryMs,maxAttempts:2}),jobKind='im-assist';
@@ -19,6 +19,7 @@ export function createIntakeAutomation(db,{clock=Date.now,assist,authorization,e
   function createParts(event,parts){
     try{return inTransaction(db,()=>{
       const results=parts.map(({draft,itemKey})=>adapters.acceptDraft({...event,draft,itemKey,linkExisting:true}));
+      if(results.length===1&&results[0].state==='linked')onLinked?.(results[0].task,event);
       return {state:results.some(r=>r.state==='created')?'created':results[0]?.state??'review',
         tasks:results.map(r=>r.task).filter(Boolean)};
     });}catch(error){

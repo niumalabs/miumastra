@@ -1,0 +1,176 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdirSync,mkdtempSync,rmSync,readFileSync,writeFileSync,readdirSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {openDatabase} from '../database/sqlite.mjs';
+import {createTaskService} from '../database/task-service.mjs';
+import {createCloudWorkspace} from '../database/cloud-workspace.mjs';
+import {digest} from '../database/cloud-files.mjs';
+
+function setup(t){
+  const dir=mkdtempSync(join(tmpdir(),'nm-cloud-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const drive=join(dir,'drive');mkdirSync(drive);
+  let now=1000000;
+  function mac(name){
+    const local=join(dir,name);mkdirSync(local);mkdirSync(join(local,'blobs'));
+    const db=openDatabase(join(local,'workspace.sqlite'));
+    t.after(()=>db.close());
+    const host={db,local,drive,clock:()=>now,verify:()=>host.online,online:true};
+    return {...createCloudWorkspace(host),db,host,tasks:createTaskService(db),local,
+      rows:table=>db.prepare('SELECT * FROM '+table).all()};
+  }
+  const a=mac('a'),b=mac('b');
+  const pair=()=>{
+    const result=a.command({action:'create'});
+    assert.equal(result.error,'');
+    const joined=b.command({action:'join',code:result.code});
+    assert.equal(joined.error,'');
+    return result.code;
+  };
+  function tick(...devices){
+    now+=30000;
+    for(const d of devices){d.cycle();assert.equal(d.status().error,'');}
+  }
+  return {a,b,mac,drive,tick,pair};
+}
+
+test('首轮双向合并、听记和收件箱、附件、离线冲突与删除',t=>{
+  const {a,b,pair,tick,drive}=setup(t);
+  const task=a.tasks.create({title:'confidential-title'});
+  b.tasks.create({title:'来自 mini'});
+  a.db.exec(`INSERT INTO meetings VALUES('m','source','会议',NULL,'纪要',NULL,NULL);
+    INSERT INTO messages VALUES('i','weixin','scope','source',1,'收件箱','archived',NULL);
+    INSERT INTO reviews VALUES('r','daily',NULL,'2026-12-21','{}');`);
+  const bytes=Buffer.from('file contents'),id=digest(bytes);
+  writeFileSync(join(a.local,'blobs',id),bytes);
+  a.db.prepare('INSERT INTO attachments VALUES(?,?,?,?,?,?,?)').run('f',task.id,'test','text/plain',bytes.length,id,'blobs/'+id);
+  pair();tick(a,b);
+  assert.equal(a.rows('tasks').length,2);
+  assert.equal(b.rows('tasks').length,2);
+  assert.equal(b.rows('messages')[0].body,'收件箱');
+  assert.equal(b.rows('meetings')[0].summary,'纪要');
+  assert.equal(b.rows('reviews').length,1);
+  assert.deepEqual(readFileSync(join(b.local,'blobs',id)),bytes);
+  for(const path of readdirSync(drive,{recursive:true}).filter(p=>p.endsWith('.nm2'))){
+    const raw=readFileSync(join(drive,path));
+    assert.ok(!raw.includes('confidential-title')&&!raw.includes(bytes));
+  }
+  a.db.prepare("UPDATE tasks SET title='A' WHERE id=?").run(task.id);
+  b.db.prepare("UPDATE tasks SET title='B' WHERE id=?").run(task.id);
+  tick(b,a);tick(b,a);
+  for(const d of [a,b]){
+    assert.equal(d.rows('tasks').find(r=>r.id===task.id).title,'A');
+    assert.equal(d.status().conflicts.length,1);
+  }
+  b.db.exec('UPDATE messages SET body=NULL,deleted_at=100;DELETE FROM reviews');
+  tick(b,a);
+  assert.equal(a.rows('messages')[0].deleted_at,100);
+  assert.equal(a.rows('reviews').length,0);
+  assert.ok(readFileSync(join(a.local,a.status().backup,'workspace.sqlite')).length>0);
+});
+
+test('主设备休眠接管、恢复交接、上传中断保护、重启和第三端拒绝',t=>{
+  const {a,b,pair,tick,mac}=setup(t);
+  const code=pair();
+  tick(a,b);tick(a,b);
+  assert.ok(a.active()&&!b.active());
+  assert.throws(()=>mac('c').command({action:'join',code}),/已绑定/);
+  for(let i=0;i<5;i++)tick(b);
+  assert.ok(!a.active()&&!b.active());
+  tick(b);
+  assert.ok(b.active());
+  tick(a,b);
+  assert.ok(!b.active()&&!a.active());
+  tick(a,b);
+  assert.ok(a.active()&&!b.active());
+  a.host.online=false;
+  for(let i=0;i<4;i++)tick(a,b);
+  assert.ok(!a.active()&&!b.active());
+  a.command({action:'pause'});
+  const restarted=createCloudWorkspace(a.host);
+  assert.ok(restarted.status().paused&&!restarted.active());
+});
+
+test('相同听记来源合并，双端离线新建编号分离，旧消息回执不回退',t=>{
+  const {a,b,pair,tick}=setup(t);
+  const source={kind:'hearing',scope:'test',id:'meeting',itemKey:'item-1'};
+  for(const d of [a,b]){
+    d.tasks.create({title:'同一待办',source});
+    d.db.prepare('INSERT INTO notifications VALUES(?,?,?,?,?,?,?,?,?)').run(d===a?'one':'two','weixin','scope','today',d===a?'queued':'sent',1,10,null,null);
+  }
+  pair();tick(a,b);
+  for(const d of [a,b]){
+    assert.equal(d.rows('tasks').length,1);
+    assert.equal(d.rows('task_sources')[0].task_id,d.rows('tasks')[0].id);
+    assert.equal(d.rows('notifications')[0].state,'sent');
+  }
+  const first=a.tasks.create({title:'A'}),second=b.tasks.create({title:'B'});
+  assert.notEqual(first.number,second.number);
+  tick(a,b);tick(a,b);
+  for(const d of [a,b]){
+    assert.equal(d.tasks.get(first.id).number,first.number);
+    assert.equal(d.tasks.get(second.id).number,second.number);
+    assert.equal(d.db.prepare('PRAGMA foreign_key_check').get(),undefined);
+  }
+});
+
+test('同周期报告与素材映射到本地标识，重复同步无回声，密文篡改不写入',t=>{
+  const {a,b,pair,tick,drive}=setup(t);
+  for(const [d,id] of [[a,'one'],[b,'two']]){
+    d.db.prepare('INSERT INTO reports VALUES(?,?,?,?,?,?)').run(id,'daily','2026-12-22',1,1,id);
+    d.db.prepare('INSERT INTO report_items VALUES(?,?,?,?,?)').run(id,'item',null,'2026-12-22','{}');
+  }
+  pair();tick(a,b);tick(a,b);
+  assert.equal(b.rows('reports')[0].body,'one');
+  assert.equal(b.rows('report_items')[0].report_id,'two');
+  assert.equal(a.status().checked,1);
+  assert.equal(b.status().checked,1);
+  a.tasks.create({title:'new'});
+  tick(a);
+  const file=readdirSync(drive,{recursive:true}).find(p=>p.endsWith('0-2.nm2'));
+  const path=join(drive,file);
+  const original=readFileSync(path);
+  writeFileSync(path,original.subarray(1));
+  b.cycle();
+  assert.ok(b.status().error);
+  assert.equal(b.rows('tasks').length,0);
+  writeFileSync(path,original);tick(b);
+  assert.equal(b.rows('tasks').length,1);
+});
+
+test('两套桌面服务通过正式会话配对，工作区重启后继续同步，未登录不可读取配对信息',async t=>{
+  const {startDesktopCandidate}=await import('../database/rc-desktop-entry.mjs');
+  const home=mkdtempSync(join(tmpdir(),'nm-two-desktops-'));
+  mkdirSync(join(home,'Library/Mobile Documents/com~apple~CloudDocs'),{recursive:true});
+  t.after(()=>rmSync(home,{recursive:true,force:true}));
+  async function start(name){
+    const original=process.env.HOME;
+    let app;
+    try{
+      process.env.HOME=home;
+      app=await startDesktopCandidate({workspace:join(home,name),key:'isolated-desktop-synthetic',localRelease:true,port:0});
+    }finally{if(original===undefined)delete process.env.HOME;else process.env.HOME=original;}
+    t.after(()=>app.close());
+    const {origin}=app,headers={origin,'content-type':'application/json'};
+    const post=(path,body)=>fetch(origin+'/api/'+path,{method:'POST',headers,body:JSON.stringify(body)});
+    assert.equal((await post('settings/cloud',{action:'show'})).status,401);
+    const login=await post('desktop-session',{ticket:app.issueDesktopLaunch()});
+    headers.cookie=login.headers.get('set-cookie').split(';')[0];
+    return {app,cloud:async body=>(await post('settings/cloud',body)).json(),
+      add:async title=>assert.equal((await post('tasks/create',{title})).status,201),
+      tasks:async()=>(await (await fetch(origin+'/api/workspace',{headers})).json()).tasks};
+  }
+  const a=await start('a'),b=await start('b');
+  await a.add('甲');
+  const {code}=await a.cloud({action:'create'});
+  assert.equal((await b.cloud({action:'join',code})).error,'');
+  assert.equal((await b.tasks())[0].title,'甲');
+  await b.add('乙');
+  await b.app.close();
+  const again=await start('b');
+  assert.equal((await again.cloud({action:'status'})).enabled,true);
+  assert.equal((await a.cloud({action:'sync'})).error,'');
+  assert.equal((await a.tasks()).length,2);
+});

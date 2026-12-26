@@ -29,10 +29,11 @@ function setStatus(status:ModelSettings){
   testSelection.value=choices.value.some(o=>o.value===testSelection.value)?testSelection.value:draft.value.defaultRoute||choices.value[0]?.value||''
 }
 const confirmAction=useConfirm()
-const scopes={im:'将微信、钉钉新收到且规则无法确定的候选消息原文发送给模型。只有高置信且有原文依据的事项才会自动建任务。',project:'将新建未归类任务的标题、描述及项目名称、别名、说明发送给模型。仅在证据唯一时归类，可在提醒与运行撤回。'}
+const automationNames={...modelFeatures,smart:'AI 直接分类（清单与项目）'}
+const scopes={smart:'使用项目归类模型。新任务及重发相同消息关联的未编辑、未归类任务会参与分类。把标题、描述、候选清单名称和项目名称、别名、说明发送给模型，分别判断清单和项目。跳过关键词规则，不确定时留空。开启后替代原项目归类。',im:'将微信、钉钉新收到且规则无法确定的候选消息原文发送给模型。只有高置信且有原文依据的事项才会自动建任务。',project:'开启后替代 AI 直接分类。将新建未归类任务的标题、描述及项目名称、别名、说明发送给模型。仅在证据唯一时归类，可在提醒与运行撤回。'}
 async function toggle(choice:AutomationChoice){
   if(dirty.value||disabled.value)return
-  const prompt=choice.enabled?'停止'+modelFeatures[choice.kind]+'的后台模型调用？':scopes[choice.kind]+'目标为 '+choice.label+'（'+choice.host+'）。确认持续授权？'
+  const prompt=choice.enabled?'停止'+automationNames[choice.kind]+'的后台模型调用？':scopes[choice.kind]+'目标为 '+choice.label+'（'+choice.host+'）。确认持续授权？'
   if(!await confirmAction(prompt)||!alive)return
   const ok=await store.write(async()=>{
     const next=await modelSettingsApi.authorize(choice)
@@ -110,9 +111,9 @@ onMounted(load)
         <p v-else-if="!choices.length" class="muted">请先添加模型接口并保存。</p>
       <section v-if="saved.automation?.length && choices.length" class="model-card">
         <h3>后台 AI 授权</h3>
-        <p class="muted">默认关闭。授权在重启后继续有效，重新保存模型设置会撤销这两项授权。</p>
+        <p class="muted">默认关闭。授权在重启后继续有效，重新保存模型设置会撤销后台授权。</p>
         <div v-for="item in saved.automation" :key="item.kind">
-          <div class="model-heading"><strong>{{modelFeatures[item.kind]}}</strong>
+          <div class="model-heading"><strong>{{automationNames[item.kind]}}</strong>
             <UiButton :disabled="disabled||dirty||(!item.enabled&&!item.target)" @click="toggle(item)">{{item.enabled?'停止自动处理':'授权自动处理'}}</UiButton>
           </div>
           <p>{{item.label??'未配置模型'}} {{item.host}}</p><small class="muted">{{scopes[item.kind]}}</small>

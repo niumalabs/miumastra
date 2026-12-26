@@ -202,9 +202,13 @@ export function createIntakeService(db,{clock=Date.now}={}) {
     const reason=group==='pending'?db.prepare(`SELECT j.last_error_code code FROM audit_logs a
       JOIN automation_jobs j ON a.id='im-assist-source:'||j.id
       WHERE a.operation='im_assist_source' AND a.entity_id=? ORDER BY a.occurred_at DESC LIMIT 1`).get(id)?.code:null;
+    const projectId=group==='pending'&&row.body
+      ?catalog.matchAssignment({kind:sourceKind(row.channel),title:row.body}).projectId:null;
+    const suggestedProject=projectId?{id:projectId,name:catalog.getProject(projectId).name}:undefined;
     const reviewReason=reason==='EVIDENCE_INSUFFICIENT'?'模型判断缺少明确的原文依据，请核对后建任务。':
-      reason==='MODEL_UNAVAILABLE'?'模型未能完成判断，请手动核对。':'未能唯一确认事项或对应任务，请核对原文。';
-    return {...(group==='pending'?{reviewReason}:{}),id:row.id,channel:row.channel,receivedAt:row.received_at,body:row.body??'',group,
+      reason==='MODEL_UNAVAILABLE'?'模型未能完成判断，请手动核对。':
+      suggestedProject?'请确认是否需要新建任务。':'未能唯一确认事项或对应任务，请核对原文。';
+    return {...(group==='pending'?{reviewReason,suggestedProject}:{}),id:row.id,channel:row.channel,receivedAt:row.received_at,body:row.body??'',group,
       revision:sha([row.state,row.body,links.map(link=>[link.task.id,link.task.revision])]),
       canArchive:['pending','task'].includes(group),canRestore:restorable,
       tasks:links.map(link=>taskShape(link.task))};

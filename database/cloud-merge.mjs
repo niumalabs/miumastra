@@ -1,0 +1,160 @@
+import {randomUUID} from 'node:crypto';
+import {setNumberLane} from './task-service.mjs';
+import {digest} from './cloud-files.mjs';
+import {inTransaction,migrations} from './sqlite.mjs';
+
+// Explicit allowlist. Credentials, provider sessions, access grants and pairing keys stay local.
+const tables=('projects lists task_numbers tasks task_activities messages meetings task_sources reports report_items reviews attachments automation_jobs ai_runs notifications audit_logs idea_categories ideas task_templates saved_filters notification_settings report_candidates report_body_history report_delivery_settings cloud_preferences').split(' ');
+const unique={
+  messages:['channel','source_scope','source_id'],meetings:['source_key'],reports:['kind','period_start'],
+  report_candidates:['kind','period_start'],automation_jobs:['kind','idempotency_key'],
+  notifications:['channel','binding_ref','schedule_key'],idea_categories:['name']
+};
+const refs={task_id:'tasks',report_id:'reports',category_id:'idea_categories',job_id:'automation_jobs'};
+const hash=row=>digest(JSON.stringify(row));
+const token=(table,ids)=>JSON.stringify([table,...ids]);
+export function cloudMerge(db,group,side){
+  db.exec(`CREATE TABLE IF NOT EXISTS cloud_preferences(id TEXT PRIMARY KEY,value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS cloud_cursor(group_id TEXT PRIMARY KEY,data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS cloud_conflicts(id TEXT PRIMARY KEY,group_id TEXT,kind TEXT,created INTEGER,versions TEXT);`);
+  setNumberLane(db,side);
+  const schema=new Map(tables.map(table=>{
+    const info=db.prepare('PRAGMA table_info('+table+')').all();
+    const pk=info.filter(c=>c.pk).sort((a,b)=>a.pk-b.pk).map(c=>c.name);
+    const cols=info.map(c=>c.name);
+    const where=keys=>keys.map(k=>k+'=?').join(' AND ');
+    return [table,{pk,cols,all:db.prepare('SELECT * FROM '+table),
+      select:db.prepare('SELECT * FROM '+table+' WHERE '+where(pk)),
+      other:unique[table]&&db.prepare('SELECT id FROM '+table+' WHERE '+where(unique[table])),
+      remove:db.prepare('DELETE FROM '+table+' WHERE '+where(pk)),
+      save:db.prepare('INSERT INTO '+table+' VALUES('+cols.map(()=>'?')+') ON CONFLICT('+pk.join(',')+') DO UPDATE SET '+
+        cols.filter(k=>!pk.includes(k)).map(k=>k+'=excluded.'+k).join(','))}];
+  }));
+  const load=()=>JSON.parse(db.prepare('SELECT data FROM cloud_cursor WHERE group_id=?').get(group)?.data||
+    '{"seq":0,"seen":0,"index":{},"aliases":{}}');
+  const save=s=>db.prepare('INSERT OR REPLACE INTO cloud_cursor VALUES(?,?)').run(group,JSON.stringify(s));
+  const changes=db.prepare('SELECT total_changes() AS n');
+  const version=db.prepare('PRAGMA data_version');
+  const stamp=()=>changes.get().n+':'+version.get().data_version;
+  let cached,lastStamp;
+  function capture(){
+    return inTransaction(db,()=>{
+      const s=load();
+      if(s.outbox)return s;
+      const changes=[],missing=new Set(Object.keys(s.index));
+      function add(key,row){
+        const value=hash(row);
+        if(s.index[key]?.hash===value)return;
+        s.index[key]={hash:value,own:s.seq+1};
+        changes.push([key,row]);
+      }
+      for(const [table,meta] of schema){
+        for(const row of meta.all.iterate()){
+          if(table==='audit_logs'&&row.id==='migration:browser-extras'&&row.detail_json==='{}')continue;
+          const key=token(table,meta.pk.map(k=>row[k]));
+          missing.delete(key);
+          add(key,row);
+        }
+      }
+      for(const key of missing)add(key,null);
+      const high=db.prepare('SELECT high_water FROM task_number_sequence').get().high_water;
+      if(changes.length||!s.seq||high!==s.high){
+        s.high=high;
+        s.outbox={schema:migrations.length,side,seq:++s.seq,ack:s.seen,high,changes};
+        save(s);
+      }
+      return s;
+    });
+  }
+  function publish(files){
+    if(cached&&lastStamp===stamp())return cached;
+    const s=capture();
+    if(s.outbox){
+      for(const [key,row] of s.outbox.changes)if(row&&JSON.parse(key)[0]==='attachments')files.blob(row,true);
+      files.write(side+'-'+s.seq,s.outbox);
+      delete s.outbox;
+      save(s);
+    }
+    cached=s;
+    lastStamp=stamp();
+    return s;
+  }
+  function apply(packet,files){
+    if(packet?.schema!==migrations.length||packet.side!==1-side||!Array.isArray(packet.changes))throw Error('请将两台 Mac 升级到相同版本');
+    for(const [key,row] of packet.changes)if(row&&JSON.parse(key)[0]==='attachments')files.blob(row,false);
+    return inTransaction(db,()=>{
+      const s=load();
+      if(packet.seq!==s.seen+1||packet.ack>s.seq||s.outbox)throw Error('同步顺序异常，暂停合并');
+      db.exec('PRAGMA defer_foreign_keys=ON');
+      const alias=(table,id)=>s.aliases[token(table,[id])]??id;
+      const remember=(table,local,remote)=>{
+        db.prepare('INSERT INTO cloud_conflicts VALUES(?,?,?,?,?)').run(randomUUID(),group,table,Date.now(),JSON.stringify({local,remote}));
+      };
+      // Match imported tasks by their durable source receipt before applying dependent rows.
+      const source=schema.get('task_sources');
+      for(const [key,value] of packet.changes){
+        const [table,...ids]=JSON.parse(key);
+        if(table!=='task_sources'||!value)continue;
+        const linked=source.select.get(...ids);
+        if(linked&&linked.task_id!==value.task_id&&!schema.get('tasks').select.get(value.task_id)){
+          const k=token('tasks',[value.task_id]);
+          if(s.aliases[k]&&s.aliases[k]!==linked.task_id)throw Error('来源关联冲突，已暂停合并');
+          s.aliases[k]=linked.task_id;
+        }
+      }
+      const entries=packet.changes.sort(([a,x],[b,y])=>{
+        const rank=(k,r)=>(r?1:-1)*(tables.indexOf(JSON.parse(k)[0])+1);
+        return rank(a,x)-rank(b,y);
+      });
+      for(const [wire,input] of entries){
+        const [table,...ids]=JSON.parse(wire),meta=schema.get(table);
+        if(!meta||ids.length!==meta.pk.length)throw Error('记录类型不兼容');
+        if(input&&(!meta.cols.every(c=>Object.hasOwn(input,c))||meta.pk.some((k,i)=>input[k]!==ids[i])))throw Error('记录不完整');
+        if(table==='audit_logs'&&ids[0]==='migration:browser-extras'&&!input)continue;
+        if(meta.other&&input){
+          const match=meta.other.get(...unique[table].map(k=>input[k]));
+          if(match&&match.id!==input.id)s.aliases[wire]=match.id;
+        }
+        meta.pk.forEach((k,i)=>{ids[i]=alias(refs[k]||table,ids[i]);});
+        const key=token(table,ids);
+        const row=input&&Object.fromEntries(meta.cols.map(k=>[k,k==='id'?ids[0]:refs[k]?alias(refs[k],input[k]):input[k]]));
+        const local=meta.select.get(...ids)??null;
+        if(table==='task_numbers'){
+          if(local||!row)continue;
+          if(db.prepare('SELECT 1 FROM task_numbers WHERE number=?').get(row.number)){
+            row.number=db.prepare('SELECT high_water+1 AS n FROM task_number_sequence').get().n;
+          }
+        }
+        const prev=s.index[key];
+        if(table==='notifications'&&['sent','unknown'].includes(local?.state)&&!['sent','unknown'].includes(row?.state))continue;
+        if(prev?.own>packet.ack&&hash(local)!==hash(row)){
+          const seeded=x=>table==='idea_categories'&&x?.revision===1&&['idea','need','case','trend','memo'].includes(x.id);
+          if(!seeded(local)&&!seeded(row)){
+            remember(table,local,row);
+            // Prefer a deletion over a concurrent edit; otherwise converge on the preferred Mac.
+            const deleted=v=>!v||v.deleted_at!=null;
+            const delivered=v=>table==='notifications'&&['sent','unknown'].includes(v?.state);
+            if(!delivered(row)&&(deleted(local)!==deleted(row)?deleted(local):side===0))continue;
+          }else if(seeded(row))continue;
+        }
+        if(hash(local)!==hash(row)){
+          if(row)meta.save.run(...meta.cols.map(k=>row[k]));
+          else meta.remove.run(...ids);
+        }
+        s.index[key]={hash:hash(row),own:0};
+      }
+      db.prepare('UPDATE task_number_sequence SET high_water=max(high_water,?) WHERE high_water<?').run(packet.high,packet.high);
+      s.high=db.prepare('SELECT high_water FROM task_number_sequence').get().high_water;
+      s.seen=packet.seq;
+      save(s);
+      return s;
+    });
+  }
+  function conflicts(){
+    return db.prepare('SELECT id,kind,created FROM cloud_conflicts WHERE group_id=? ORDER BY created DESC').all(group);
+  }
+  function versions(id){
+    return JSON.parse(db.prepare('SELECT versions FROM cloud_conflicts WHERE group_id=? AND id=?').get(group,id)?.versions||'null');
+  }
+  return {publish,apply,conflicts,versions,load};
+}

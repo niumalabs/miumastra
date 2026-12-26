@@ -228,3 +228,21 @@ test('微信与钉钉任务双向定位，跨页和状态变化保持来源隔�
   move(1,'delete');verify('archived',1,1);
   move(1,'restore');verify('task',2,2);
 });
+
+test('待确认消息用唯一简称提示项目，尊重人工留空、同名领域和归档',gate,t=>{
+  const [{openDatabase},{createIntakeService}]=runtime;
+  const db=openDatabase(':memory:');t.after(()=>db.close());
+  const intake=createIntakeService(db,{clock});
+  const title='物联网示例联调';
+  const message=()=>intake.getMessage('sample');
+  db.prepare("INSERT INTO messages(id,channel,source_scope,source_id,received_at,body,state) VALUES('sample','weixin','demo','wire',?,?,'review')").run(clock(),title);
+  assert.equal(message().suggestedProject,undefined);
+  db.exec("INSERT INTO projects(id,name,status) VALUES('a','中移物联网','active')");
+  assert.deepEqual(message().suggestedProject,{id:'a',name:'中移物联网'});
+  db.exec("INSERT INTO projects(id,name,status) VALUES('b','示例物联网','active')");
+  assert.equal(message().suggestedProject,undefined);
+  db.exec("UPDATE projects SET deleted_at=1 WHERE id='b'");
+  assert.equal(message().suggestedProject.id,'a');
+  const task=intake.convertMessage({id:'sample',expectedRevision:message().revision,draft:{title,projectId:null}});
+  assert.equal(task.projectId,null);
+});

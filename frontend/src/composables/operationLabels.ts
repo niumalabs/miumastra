@@ -1,5 +1,5 @@
 import type {OperationRow,OperationsPage,ReportSchedulePlan} from '../api/types'
-const kinds:Record<string,string>={'notification-dispatch':'通知调度','report-candidate':'报告候选生成','report-delivery':'报告自动发送','im-assist':'消息 AI 补判','project-assist':'新任务归类','weekly-report':'周报','daily-report':'日报','daily-brief':'每日简报','command-receipt':'指令回执','task-reminder':'任务提醒'}
+const kinds:Record<string,string>={'notification-dispatch':'通知调度','report-candidate':'报告候选生成','report-delivery':'报告自动发送','im-assist':'消息 AI 补判','smart-assist':'AI 直接分类','project-assist':'新任务归类','weekly-report':'周报','daily-report':'日报','daily-brief':'每日简报','command-receipt':'指令回执','task-reminder':'任务提醒'}
 const channels:Record<string,string>={weixin:'微信',dingtalk:'钉钉',simulation:'模拟通道'}
 export function operationLabel(row:OperationRow){
   return [row.kind?(kinds[row.kind]??'后台作业'):'',row.channel?(channels[row.channel]??'其他渠道'):''].filter(Boolean).join(' · ')

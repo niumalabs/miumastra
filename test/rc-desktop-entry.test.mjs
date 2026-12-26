@@ -37,7 +37,7 @@ test('本地版仅接受短时一次性启动凭证；测试版仍使用手输�
   let now=Date.now();
   const key='desktop-launch-test-key';
   const local=await startDesktopCandidate({workspace:join(root,'local'),key,port:0,localRelease:true,clock:()=>now});
-  const preview=await startDesktopCandidate({workspace:join(root,'preview'),key,port:0});
+  const preview=await startDesktopCandidate({workspace:join(root,'preview'),key,port:0,clock:()=>now});
   t.after(async()=>{await Promise.all([local.close(),preview.close()]);rmSync(root,{recursive:true,force:true});});
   const post=(app,path,body,headers={})=>fetch(app.origin+path,{method:'POST',
     headers:{origin:app.origin,'content-type':'application/json',...headers},body:JSON.stringify(body)});
@@ -80,6 +80,20 @@ test('本地版仅接受短时一次性启动凭证；测试版仍使用手输�
   assert.equal(formal.kind,'notifications');
   assert.equal(Object.hasOwn(formal,'legacyWechat'),false);
   assert.deepEqual((await operations(preview,legacy.headers.get('set-cookie').split(';')[0])).legacyWechat,{commands:{},outbound:{}});
+  const hour=3600000;
+  assert.match(header,/Max-Age=604800$/);
+  assert.equal((await workspace(local,cookie)).headers.get('set-cookie'),null);
+  now+=18*hour;
+  assert.equal((await workspace(preview,legacy.headers.get('set-cookie').split(';')[0])).status,401);
+  const wake=await workspace(local,cookie);
+  assert.equal(wake.status,200);
+  assert.equal(wake.headers.get('set-cookie'),header);
+  now+=160*hour;
+  assert.equal((await workspace(local,cookie)).status,200);
+  now+=168*hour;
+  const stale=await workspace(local,cookie);
+  assert.equal(stale.status,401);
+  assert.equal(stale.headers.get('set-cookie'),null);
 });
 
 test('正式版旧备份可预览并导入，写入后拒绝覆盖且附件完整',async t=>{

@@ -138,6 +138,7 @@ export interface Workspace {
   backup?: {maxBytes:number}
   attachmentFiles?: boolean
   taskAttachments?: TaskAttachment[]
+  hasDeletedTasks?:boolean
   messageOrigins?: {taskId:string;messageId:string;channel:string;inboxGroup:'task'|'archived';page:number}[]
   taskOrigins?: {taskId:string;hearingRecordId:string;hearingRecordTitle:string}[]
   taskActivities?: TaskActivity[]
@@ -205,6 +206,7 @@ export interface MessageRow {
 }
 export interface MessageDetail {
   reviewReason?:string
+  suggestedProject?:{id:string;name:string}
   id:string
   channel:string
   receivedAt:number

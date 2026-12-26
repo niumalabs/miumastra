@@ -129,6 +129,42 @@ export function createBoardService(db,{tasks,catalog,clock=Date.now}){
       return {assigned:result.assigned+applied.length,remaining:Math.max(0,result.remaining-applied.length),batchId};
     });
   }
+  // No keyword classification here. Validate provenance, identifiers and freshness only.
+  async function suggestAssignment({title,notes='',fields},classify){
+    if(typeof title!=='string'||!title.trim()||title.length>240||typeof notes!=='string'||notes.length>40000||
+      !['l','p','pl'].includes(fields))fail(400,'请核对待归类内容');
+    const candidates=()=>({
+      lists:fields.includes('l')?catalog.listLists().map(({id,name})=>({id,name})):[],
+      projects:fields.includes('p')?catalog.listProjects().filter(p=>['planned','active'].includes(p.status))
+        .map(({id,name,aliases,summary})=>({id,name,aliases,summary})):[]
+    });
+    const options=candidates();
+    if(!options.lists.length&&!options.projects.length)return {};
+    const frame={title,notes,...options};
+    if(JSON.stringify(frame).length>64000)fail(400,'归类内容过长');
+    const item=await classify(frame,AbortSignal.timeout(68000));
+    if(JSON.stringify(options)!==JSON.stringify(candidates())||item?.confidence!=='high'||
+      typeof item.evidence!=='string'||!item.evidence.trim()||![title,notes].some(t=>t.includes(item.evidence)))return {};
+    const patch={};
+    if(options.lists.some(l=>l.id===item.listId))patch.listId=item.listId;
+    if(options.projects.some(p=>p.id===item.projectId))patch.projectId=item.projectId;
+    return patch;
+  }
+  async function directAssignment(id,fields,classify,allowed){
+    const task=tasks.get(id);
+    if(!task||task.revision!==1||task.deletedAt||!allowed())return false;
+    const patch=await suggestAssignment({...task,fields},classify);
+    return inTransaction(db,()=>{
+      const current=tasks.get(id);
+      if(!allowed()||!current||current.revision!==task.revision||current.deletedAt||
+         !Object.keys(patch).length||Object.keys(patch).some(k=>current[k]!=null))return false;
+      const saved=tasks.update(id,patch,{expectedRevision:task.revision,actor:'board-rule'});
+      const applied=[{id,revision:saved.revision,projectId:saved.projectId,listId:saved.listId,
+        revert:Object.fromEntries(Object.keys(patch).map(key=>[key,null]))}];
+      put.run('board-assignment:'+randomUUID(),clock(),JSON.stringify({applied,undone:false}));
+      return true;
+    });
+  }
   function undoAssignment(id){
     if(typeof id!=='string'||!/^board-assignment:[a-f0-9-]{36}$/.test(id)) fail(400,'无效的归类记录');
     return inTransaction(db,()=>{
@@ -140,7 +176,11 @@ export function createBoardService(db,{tasks,catalog,clock=Date.now}){
       for(const item of record.applied){
         const current=tasks.get(item.id);
         if(!current||current.revision!==item.revision||current.projectId!==item.projectId||current.deletedAt!==null||!['todo','doing','waiting'].includes(current.status)) {skipped++;continue;}
-        tasks.update(item.id,{projectId:null},{expectedRevision:item.revision,actor:'board-rule'});
+        const revert=item.revert?{
+          ...(Object.hasOwn(item.revert,'projectId')?{projectId:null}:{}),
+          ...(Object.hasOwn(item.revert,'listId')?{listId:null}:{})
+        }:{projectId:null};
+        tasks.update(item.id,revert,{expectedRevision:item.revision,actor:'board-rule'});
         undone++;
       }
       addUndo.run(JSON.stringify({...record,undone:true}),id);
@@ -152,5 +192,5 @@ export function createBoardService(db,{tasks,catalog,clock=Date.now}){
       FROM audit_logs WHERE operation='board_project_assignment' AND json_extract(detail_json,'$.undone')=0
       ORDER BY occurred_at DESC,rowid DESC LIMIT 10`).all();
   }
-  return {recentAssignments,quickCreate,assignUnassigned,assignUnassignedWithModel,undoAssignment};
+  return {suggestAssignment,directAssignment,recentAssignments,quickCreate,assignUnassigned,assignUnassignedWithModel,undoAssignment};
 }
