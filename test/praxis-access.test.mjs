@@ -428,3 +428,43 @@ test('非法配置、过期时间和写权限篡改均拒绝访问',async t=>{
   writeFileSync(f.path,JSON.stringify(record));
   assert.equal((await client.tools).length,4);
 });
+
+test('开物 10 种权限范围与 9 种时长交叉验证，更换后仅新凭证有效',async t=>{
+  const f=await serve(t);
+  let expectedRevision=null,old,runs=0;
+  const base=['list_tasks','list_catalog'];
+  const edits=['create_task','record_progress','assign_task','close_task','complete_task'];
+  const materials=['get_report_materials','get_report'];
+  const notifications=['get_reminder_settings','list_reminders'];
+  const all=[...base,...edits,'save_report_draft',...materials,...notifications];
+  for(const write of [false,true])for(const mode of (write?[0,1,2]:[0,1]))for(const reminders of [false,true]){
+    const reports=mode>=1,drafts=mode===2;
+    const allowed=new Set([...base,...(write?edits:[]),...(reports?materials:[]),
+      ...(drafts?['save_report_draft']:[]),...(reminders?notifications:[])]);
+    for(const durationMinutes of [1,60,1440,10080,43200,129600,525600,3650*1440,null]){
+      const response=await f.manage({...configure,expectedRevision,write,reminders,reports,drafts,durationMinutes});
+      assert.equal(response.status,200);
+      const {praxis:a}=await response.json();
+      assert.equal(a.expiresAt,durationMinutes===null?null:f.clock()+durationMinutes*60000);
+      expectedRevision=a.revision;
+      const c=f.client();
+      if(old)await assert.rejects(old.tools,/AUTH_EXPIRED/);
+      assert.deepEqual(new Set((await c.tools).map(t=>t.name)),allowed);
+      for(const name of all)if(!allowed.has(name))assert.equal((await call(c,name,{})).error,'NOT_ALLOWED');
+      assert.equal(f.keys.size,1);
+      runs++;
+      old=c;
+    }
+  }
+  assert.equal(runs,90);
+  // The final combination is an unrestricted-duration task writer.
+  const list=(await(await f.post('/api/lists/create',{name:'验证专用清单',color:'#ad9aff'})).json()).list;
+  const item=await call(old,'create_task',task);
+  const assigned=await call(old,'assign_task',{number:item.number,expectedRevision:item.revision,listId:list.id,confirmed:true,idempotencyKey:'assign-test'});
+  assert.equal(assigned.revision,2);
+  assert.equal((await call(old,'list_tasks',{number:item.number})).items[0].listId,list.id);
+  const closed=await call(old,'close_task',{number:item.number,expectedRevision:assigned.revision,result:'演示结束',idempotencyKey:'close-demo',confirmed:true});
+  assert.equal(closed.status,'closed');
+  assert.equal((await f.manage({...revoke,expectedRevision})).status,200);
+  assert.equal(f.keys.size,0);
+});
