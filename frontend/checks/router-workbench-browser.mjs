@@ -43,11 +43,13 @@ let startupError,socket
 child.on('error',e=>startupError=e)
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 async function waitFor(fn,label='condition'){
-  const until=Date.now()+8000
-  while(Date.now()<until){
+  // Recheck the DOM after a Mac wakes even if the wall clock jumped during sleep.
+  const until=performance.now()+8000
+  for(;;){
     if(startupError||child.exitCode!==null||child.signalCode!==null)throw Error('Chrome 启动失败：'+(startupError?.message??child.exitCode??child.signalCode))
     const value=await Promise.resolve().then(fn).catch(()=>null)
     if(value)return value
+    if(performance.now()>=until)break
     await sleep(80)
   }
   throw Error('Timed out: '+label)
@@ -64,9 +66,16 @@ try{
     const next=++id
     let timer
     try{
-      const response=await new Promise((resolve,reject)=>{pending.set(next,resolve);timer=setTimeout(()=>reject(Error(method+' timed out')),5000);socket.send(JSON.stringify({id:next,method,params}))})
+      const response=await new Promise((resolve,reject)=>{
+        pending.set(next,resolve)
+        timer=setTimeout(()=>reject(Error(method+' timed out')),5000)
+        socket.send(JSON.stringify({id:next,method,params}))
+      })
       if(response.error)throw Error(JSON.stringify(response.error))
       return response.result
+    }catch(cause){
+      // Keep the failing test's call site without logging its expression or session token.
+      throw new Error('Browser command '+method+' failed',{cause})
     }finally{clearTimeout(timer);pending.delete(next)}
   }
   async function evaluate(expression){
