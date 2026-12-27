@@ -110,7 +110,7 @@ NIUMA_ROUTER_FORMAL=1 npm --prefix frontend run test:router-workbench
 npm --prefix frontend run test:sales
 ```
 
-最后两条分别使用预览与正式入口合成测试，临时随机端口，无真实外部接入或真实数据；两个 Chrome 测试尚因沙箱启动失败未取得通过证据。实际发布要满足 R14-10，不以临时自检替代浏览器交互验收、低频功能对账或安装包验证。详见 [迁移清册](../docs/V1.4.0-FRONTEND-MIGRATION.md)。
+最后三条分别检查预览、正式和售前流程，均用临时工作区、随机本机端口和合成数据。`test:sales` 读取真实解析器输出，验证 GB2312 中文 PDF、Office 文件、来源定位、周报保存后刷新和模拟授权。完整构建会复制 PDF 字符映射到本机静态资源。实际发布要满足 R14-10，不以临时自检替代浏览器交互验收、低频功能对账或安装包验证。详见 [迁移清册](../docs/V1.4.0-FRONTEND-MIGRATION.md)。
 
 ### Vue 界面视觉基准（1.3.19 本地版）
 
