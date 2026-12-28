@@ -11,13 +11,14 @@ defineProps<{
   kind: EmblemKind
   scene?: SceneName
   projectStatus?: string
+  projectName?: string
 }>()
 </script>
 
 <template>
   <PageHeading class="workspace-banner" :class="{'long-name':title.length>10}" :title="title" :summary="summary" :date="date"
     :data-banner="kind" :data-project-status="projectStatus">
-    <template #mark><WorkspaceEmblem class="visual-mark" :kind="kind"/></template>
+    <template #mark><WorkspaceEmblem class="visual-mark" :kind="kind" :project-name="kind==='project'?title:projectName"/></template>
     <template v-if="$slots.summary" #summary><slot name="summary"/></template>
     <template #decoration>
       <slot name="decoration">

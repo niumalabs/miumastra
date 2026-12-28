@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { useId } from 'vue'
+import ProjectMark from './ProjectMark.vue'
 
 export type EmblemKind = 'list' | 'project' | 'board' | 'messages' | 'meetings' | 'today' | 'calendar'
   | 'tasks' | 'inbox' | 'quadrants' | 'done' | 'filters' | 'operations' | 'ideas' | 'reviews' | 'reports' | 'templates'
-defineProps<{ kind: EmblemKind }>()
+defineProps<{ kind: EmblemKind; projectName?: string }>()
 // Cards and the page header can appear together. Give each finish its own paint server.
 const finish = useId()
 const enamel = 'url(#'+finish+'-enamel)'
@@ -42,6 +43,7 @@ const enamel = 'url(#'+finish+'-enamel)'
       <path d="M10.5 14.7h.1m6.3 0h.1m6.3 0h.1" stroke="#113e39" stroke-width="3.4"/>
     </g>
 
+    <ProjectMark v-else-if="projectName && (kind==='project'||kind==='board')" :name="projectName" :finish="finish"/>
     <g v-else-if="kind==='project'||kind==='board'" fill="currentColor">
       <path fill="currentColor" d="M2 8a4 4 0 0 1 4-4h9l5 4h12a4 4 0 0 1 4 4v16a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5Z" opacity=".75"/>
       <rect x="5" y="10" width="28" height="15" rx="2.5" fill="currentColor"/>

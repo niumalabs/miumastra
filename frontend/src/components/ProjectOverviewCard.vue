@@ -20,7 +20,7 @@ defineEmits<{ open: [] }>()
       <circle cx="70" cy="24" r="2" fill="currentColor"/>
     </svg>
     <header>
-      <WorkspaceEmblem class="folder" kind="project"/>
+      <WorkspaceEmblem class="project-mark" kind="project" :project-name="project.name"/>
       <h2><button type="button" class="project-name" @click="$emit('open')">{{ project.name }}</button></h2>
       <span class="project-status">{{ statusLabel }}</span>
     </header>
@@ -63,7 +63,7 @@ defineEmits<{ open: [] }>()
 }
 header,footer,.completion,footer span { display: flex; align-items: center; }
 header { gap: 10px; margin-bottom: 18px; }
-.folder { --emblem-size: 34px; color: var(--tone); }
+.project-mark { --emblem-size: 34px; color: var(--tone); }
 h2 { min-width: 0; font-size: 16px; line-height: 1.4; }
 .project-name {
   background: none;

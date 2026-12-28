@@ -52,7 +52,7 @@ async function load(){const data=await organizerApi.list();ideas.value=data.idea
 onMounted(async()=>{try{await load()}catch(e){error.value=e instanceof Error?e.message:'暂时无法读取灵感';loading.value=false}})
 async function run(fn:()=>Promise<void>){
   if(busy.value)return
-  busy.value=true;error.value='';notice.value=''
+  busy.value=true;error.value='';notice.value='';taskNumber.value=null
   try{await fn()}catch(e){error.value=e instanceof Error?e.message:'操作未完成'}finally{busy.value=false}
 }
 async function quickSave(){
@@ -63,7 +63,7 @@ async function quickSave(){
   await run(async()=>{
     await organizerApi.save('ideas',{title,categoryId,tags:'',body:'',url:''})
     // Clear only once the write succeeds; a failed reload must not create a second record.
-    quickTitle.value='';query.value='';await load();notice.value='灵感已保存'
+    quickTitle.value='';query.value='';await load();store.tell('灵感已保存')
   })
   quickInput.value?.focus()
 }
@@ -75,7 +75,7 @@ function save(){
   const f=form.value;if(!f)return
   void run(async()=>{await organizerApi.save('ideas',{...(f.id?{id:f.id,expectedRevision:f.revision}:{}),
     title:f.title,categoryId:f.categoryId||null,tags:f.tags,body:f.body,url:f.url})
-    form.value=null;filter.value=f.categoryId||'none';query.value='';await load();notice.value='灵感已保存'
+    form.value=null;filter.value=f.categoryId||'none';query.value='';await load();store.tell('灵感已保存')
   })
 }
 function saveCategory(){
@@ -88,17 +88,18 @@ function convert(r:Idea){form.value=null;conversion.value={row:r,title:r.title,r
 function create(){
   const c=conversion.value;if(!c)return
   void run(async()=>{const {task}=await organizerApi.task('ideas',c.row,c.title,c.requestKey)
-    conversion.value=null;taskNumber.value=task.number;notice.value='已创建任务 #'+task.number;await store.refresh(true,true)
+    conversion.value=null;taskNumber.value=task.number;await store.refresh(true,true)
   })
 }
 </script>
 <template>
   <section class="page collection-page">
-    <WorkspaceHeader title="灵感与资料库" kind="ideas">
+    <WorkspaceHeader title="灵感与资料库" kind="ideas" :summary="loading?'正在读取…':'共 '+ideas.length+' 条记录'">
       <button class="ui-button ui-button--secondary" :disabled="loading||busy||hasDraft" @click="manage"><CoreIcon name="tag"/>管理分类</button>
       <button class="ui-button ui-button--primary" :disabled="loading||busy||hasDraft" @click="edit()"><CoreIcon name="plus"/>新建记录</button>
     </WorkspaceHeader>
-    <p v-if="error" role="alert">{{ error }}</p><p v-if="notice" role="status">{{ notice }} <RouterLink v-if="notice.includes('#')" :to="{path:'/tasks',query:{q:'#'+taskNumber}}">查看任务</RouterLink></p>
+    <p v-if="error" class="workspace-notice is-error" role="alert">{{ error }}</p>
+    <p v-if="taskNumber" class="collection-result" role="status"><CoreIcon name="checkcircle"/>已创建任务 #{{ taskNumber }} <RouterLink :to="{path:'/tasks',query:{q:'#'+taskNumber}}">查看任务</RouterLink></p>
     <dialog ref="manager" class="idea-manager" @close="notice='';error=''" aria-labelledby="category-title" @cancel.prevent="closeManager">
       <div class="section-heading">
         <h2 id="category-title">管理分类</h2>
@@ -137,13 +138,7 @@ function create(){
       <div class="form-footer"><button class="ui-button ui-button--secondary" type="button" @click="conversion=null">取消</button><button class="ui-button ui-button--primary" :disabled="busy">创建任务</button></div>
     </form>
     <form v-if="!form&&!conversion" class="idea-quick" @submit.prevent="quickSave">
-      <svg class="sketch" viewBox="0 0 136 98" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
-        <g transform="rotate(-14 66 49)">
-          <path fill="currentColor" fill-opacity=".15" d="M55 65C54 54 39 53 40 36C41 6 89 5 89 36C89 52 75 55 75 65Z"/>
-          <path d="M56 71l18-1m-16 7 14-1m-11 6q4 5 9-1M62 64l-5-24q7 10 15 0l-5 24M47 35q1-10 12-13M29 33l-10-1m15-14-8-6m73 20 10-2M93 16l7-8M34 52l-9 5"/>
-        </g>
-        <path d="M108 47q1 10 10 11-9 1-10 11-1-10-10-11 9-1 10-11ZM20 69v10m-5-5h10" stroke-width="1.8"/>
-      </svg>
+      <CoreIcon name="edit"/>
       <input ref="quickInput" v-model="quickTitle" aria-label="快速记录" required maxlength="120" placeholder="刚刚想到了什么？" :disabled="loading||busy">
       <button type="submit" :disabled="loading||busy||!quickTitle.trim()">快速记录 <span aria-hidden="true">↵</span></button>
     </form>
@@ -171,7 +166,7 @@ function create(){
             <button class="icon-action" :disabled="busy||hasDraft" aria-label="编辑记录" title="编辑记录" @click="edit(r)"><CoreIcon name="edit"/></button>
             <button class="icon-action remove" :disabled="busy||hasDraft" aria-label="删除记录" title="删除记录" @click="confirm='idea:'+r.id"><CoreIcon name="trash"/></button>
           </template>
-        <template v-else><button class="ui-button ui-button--secondary" :disabled="busy" @click="run(async()=>{await organizerApi.remove('ideas',r);confirm='';if(form?.id===r.id)form=null;await load();notice='记录已删除'})">确认删除</button><button class="ui-button ui-button--secondary" @click="confirm=''">取消</button></template>
+        <template v-else><button class="ui-button ui-button--secondary" :disabled="busy" @click="run(async()=>{await organizerApi.remove('ideas',r);confirm='';if(form?.id===r.id)form=null;await load();store.tell('记录已删除')})">确认删除</button><button class="ui-button ui-button--secondary" @click="confirm=''">取消</button></template>
           </div>
       </article>
     </div>
@@ -184,15 +179,21 @@ function create(){
 [data-category=case]{--ink:#76dcc1}
 [data-category=trend]{--ink:#d3a6ff}
 [data-category=memo]{--ink:#f8aab8}
-svg:not(.sketch){width:16px;height:16px;flex:none}
-.idea-quick{display:flex;align-items:center;gap:14px;padding:12px 24px 12px 14px;background:radial-gradient(#ffc4771c .8px,transparent 1px) 0 0/13px 13px,linear-gradient(112deg,#34281f,#231f26 48%,#242033);border:1px solid #544039;border-radius:14px}
-.idea-quick:focus-within{border-color:var(--amber)}
-.idea-quick .sketch{width:106px;height:auto;color:#ffc477}
+svg{width:16px;height:16px;flex:none}
+.idea-quick{
+  display:flex;align-items:center;gap:11px;padding:8px 9px 8px 16px;
+  background:linear-gradient(100deg,color-mix(in srgb,var(--amber) 6%,var(--panel)),var(--panel) 65%);
+  border:1px solid color-mix(in srgb,var(--amber) 22%,var(--line));border-radius:var(--radius)
+}
+.idea-quick:focus-within{border-color:var(--amber);box-shadow:0 0 0 3px color-mix(in srgb,var(--amber) 10%,transparent)}
+.idea-quick svg{width:18px;height:18px;color:var(--amber)}
 .idea-quick input,.idea-search input{min-width:0;flex:1;padding:8px 0;background:none;color:inherit;border:none;outline:none}
-.idea-quick input{font-size:18px}
-.idea-quick input::placeholder{color:#dbc9b9}
-.idea-quick button{height:40px;padding:9px 14px;color:#301f10;background:#ffca89;font-weight:600;border:0;border-radius:8px;cursor:pointer}
-.idea-quick button:disabled{opacity:1;color:#d9bfa4;background:#483931;cursor:default}
+.idea-quick input,.idea-quick button{height:36px;min-height:36px}
+.idea-quick input{font-size:15px}
+.idea-quick input::placeholder{color:var(--muted)}
+.idea-quick button{padding:0 13px;color:#301f10;background:var(--amber);font-weight:600;border:0;border-radius:8px;cursor:pointer}
+.idea-quick button:enabled:hover{background:color-mix(in srgb,var(--amber) 75%,white)}
+.idea-quick button:disabled{opacity:1;color:#cebaa6;background:#39302c;cursor:default}
 .idea-quick button span{margin-left:6px}
 .idea-tools,.categories,.category-confirm,.tags,.note-actions,.category-row,.idea-note header{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .idea-tools,.idea-note header{justify-content:space-between}
@@ -200,8 +201,8 @@ svg:not(.sketch){width:16px;height:16px;flex:none}
 .categories button,.icon-action,.note-actions button,.read-more,.idea-note a,.idea-note header span,.new-category,.idea-search{display:inline-flex;gap:6px;align-items:center;border:0;background:none;color:var(--muted);border-radius:7px;font-size:13px;padding:8px;cursor:pointer;overflow-wrap:anywhere;text-align:left}
 .categories button svg,.category-row>svg,.idea-note header span,.read-more,.idea-note a{color:var(--ink)}
 .categories button[aria-pressed=true]{background:color-mix(in srgb,var(--ink) 15%,transparent);color:var(--ink)}
-.categories button:hover,.icon-action:hover,.note-actions button:hover{background:var(--surface-raised);color:var(--focus)}
-.idea-search{border:1px solid var(--line);padding:0 10px;cursor:text;width:min(245px,100%);height:35px}
+.categories button[aria-pressed=false]:hover,.icon-action:hover,.note-actions button:hover{background:var(--surface-raised);color:var(--focus)}
+.idea-search{border:1px solid var(--line);padding:0 10px;cursor:text;flex:1 1 184px;max-width:245px;height:35px}
 .idea-search:focus-within{border-color:var(--accent)}
 .idea-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,296px),1fr));gap:16px;align-items:start}
 .idea-note{display:grid;min-width:0;gap:12px;overflow-wrap:anywhere;padding:17px 18px 10px;border-radius:12px;border:1px solid color-mix(in srgb,var(--ink) 18%,var(--line));background:color-mix(in srgb,var(--ink) 6%,var(--panel))}
@@ -224,13 +225,14 @@ svg:not(.sketch){width:16px;height:16px;flex:none}
 .category-form{display:grid;gap:8px}
 .category-confirm{font-size:13px;justify-content:flex-end}
 .new-category{color:var(--focus)}
+@container (max-width:760px){
+  .idea-search{flex-basis:100%;max-width:none}
+}
 @media(max-width:640px){
-  .idea-quick{padding:10px 8px;gap:5px}
-  .idea-quick .sketch{width:44px}
+  .idea-quick{padding:7px 8px 7px 11px;gap:8px}
   .idea-quick input{font-size:14px}
   .idea-quick button{font-size:12px;padding:8px}
   .idea-quick button span{display:none}
-  .idea-search{width:100%}
   .categories button{padding:6px}
   .idea-manager{padding:14px}
 }

@@ -167,12 +167,14 @@ async function copyReview(){
             <path fill="#373269" d="M0 94 124 78 237 115 312 83 360 88V130H0Z"/>
             <path fill="#212340" d="M0 72Q90 65 202 119Q276 106 360 68V130H0Z"/>
           </svg>
-          <div class="day-title">{{ weekday }}<small v-if="reviewDate===today()">今天</small></div>
+          <div class="day-title">{{ weekday }}
+            <small v-if="reviewDate===today()">今天</small>
+            <button v-else-if="!dateLocked" type="button" @click="changeDate(today())">回到今天</button>
+          </div>
           <div class="day-controls">
             <button type="button" aria-label="前一天" :disabled="dateLocked" @click="changeDate(shiftDay(reviewDate,-1))"><CoreIcon name="left"/></button>
             <UiDate label="复盘日期" :model-value="reviewDate" :clearable="false" :disabled="dateLocked" @update:model-value="changeDate"/>
             <button type="button" aria-label="后一天" :disabled="dateLocked" @click="changeDate(shiftDay(reviewDate,1))"><CoreIcon name="right"/></button>
-            <button v-if="reviewDate!==today()&&!dateLocked" type="button" @click="changeDate(today())">今天</button>
           </div>
         </div>
         <UiSelect v-if="reviewKind==='project'" label="所属项目" v-model="reviewProject" :options="projectOptions" placeholder="选择项目" :disabled="store.busy||Boolean(savedReview)" />
@@ -247,8 +249,10 @@ async function copyReview(){
 .twilight{position:absolute;right:0;top:0;width:min(100%,360px);height:100%;z-index:-1;border-radius:inherit;mask-image:linear-gradient(90deg,#0001,#000 88%);pointer-events:none}
 .day-title,.day-controls,.review-actions,.review-date-controls,.review-entry span,.review-context h3{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .day-title{font-size:22px;font-weight:700;margin-bottom:15px}
-.day-title small{font-size:11px;background:#fff2;padding:3px 7px;border-radius:6px}
-.day-controls{gap:5px}
+.day-title :is(small,button){font-size:12px;font-weight:600;background:#fff2;padding:3px 7px;border-radius:6px;border:1px solid transparent;color:var(--text);line-height:18px}
+.day-title button{cursor:pointer;border-color:#ffffff30}
+.day-title button:hover{background:#fff3}
+.day-controls{display:grid;grid-template-columns:34px minmax(0,128px) 34px;gap:5px;font-variant-numeric:tabular-nums}
 .day-controls :deep(.ui-popover>span:first-child){position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .day-controls>button,.day-controls :deep(.picker-trigger){display:flex;align-items:center;justify-content:center;min-width:32px;height:34px;color:var(--text);border:1px solid #ffffff29;background:#19182bc9;border-radius:7px;padding:5px 8px;cursor:pointer;font-size:13px}
 .day-controls>button:enabled:hover{background:var(--control-selected)}

@@ -146,6 +146,7 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
 <template>
   <section ref="board" class="page board-page">
     <WorkspaceHeader class="board-heading" kind="board" title="项目看板" :project-status="currentProject?(currentProject.status||'active'):undefined"
+      :project-name="currentProject?.name"
       :summary="project==='*'?'共 '+rows.length+' 项任务':currentProject?.name||(project?'项目已不可用':'未分配项目')">
       <UiButton variant="primary" :disabled="store.busy||store.editing" @click="openEditor({kind:'task'})"><WorkspaceIcon name="plus"/>新建任务</UiButton>
     </WorkspaceHeader>

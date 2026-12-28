@@ -414,17 +414,24 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); }
 /* Responsive collections keep a single result the size of one card. */
 .collection-page .collection-grid {
   display:grid;
-  grid-template-columns:repeat(auto-fill,minmax(min(288px,100%),1fr));
+  grid-template-columns:minmax(0,1fr);
   gap:14px;
   min-width:0;
 }
-.collection-page .template-grid { grid-template-columns:repeat(auto-fill,minmax(min(252px,100%),1fr)); }
+@container (min-width:520px) {
+  .collection-page .template-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@container (min-width:1030px) {
+  .collection-page .template-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
 .collection-grid .editor-panel { padding:16px; }
 .collection-grid .editor-panel h3 { font-size:15px;line-height:1.45; }
 .collection-grid .editor-panel .muted { font-size:12px; }
 .collection-grid .record-actions { gap:6px;padding-top:10px;border-top:1px solid var(--line); }
 .collection-grid .record-actions .ui-button { font-size:12px;min-height:32px;padding:5px 9px; }
-.collection-grid .record-actions .ui-button:first-child { color:var(--focus); }
+.collection-grid .record-actions .ui-button--secondary:first-child { color:var(--focus); }
+.collection-result { display:flex;align-items:center;gap:7px;font-size:13px;color:var(--green); }
+.collection-result a { color:var(--focus);margin-inline-start:4px; }
 .filter-manager { display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0; }
 .filter-manager .ui-popover { width:min(320px,100%); }
 .filter-manager .picker-trigger,.planner-secondary .picker-trigger {

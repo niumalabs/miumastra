@@ -27,9 +27,9 @@
 .classic-nav-link{--nav-tone:var(--focus)}
 .classic-nav-link:is([data-nav=today],[data-nav=ideas]){--nav-tone:var(--amber)}
 .classic-nav-link:is([data-nav=done],[data-nav=messages]){--nav-tone:var(--green)}
-.classic-nav-link:is([data-nav=inbox],[data-nav=board],[data-nav=reviews]){--nav-tone:var(--aqua)}
-.classic-nav-link:is([data-nav=meetings],[data-nav=quadrants]){--nav-tone:var(--orchid)}
-.classic-nav-link:is([data-nav=upcoming],[data-nav=projects],[data-nav=calendar],[data-nav=week-plan]){--nav-tone:var(--work-info)}
+.classic-nav-link:is([data-nav=inbox],[data-nav=board]){--nav-tone:var(--aqua)}
+.classic-nav-link:is([data-nav=meetings],[data-nav=quadrants],[data-nav=reviews]){--nav-tone:var(--orchid)}
+.classic-nav-link:is([data-nav=upcoming],[data-nav=projects],[data-nav=calendar],[data-nav=week-plan],[data-nav=templates]){--nav-tone:var(--work-info)}
 .classic-nav-link svg{width:17px;height:17px;color:var(--nav-tone)}
 .classic-nav-link span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .classic-nav-link small{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--muted)}
@@ -48,7 +48,10 @@
 .classic-connection .version-label{margin-left:auto;font-size:12px;background:var(--panel);border-radius:5px;font-variant-numeric:tabular-nums}
 .classic-connection .connection-dot.offline{background:var(--muted)}
 .classic-main{min-width:0}
-.classic-topbar{height:55px;padding:0 var(--classic-gutter);display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid #272731}
+.classic-topbar{
+  height:55px;display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid #272731;
+  padding-inline:calc(var(--classic-gutter) + max(0px,(100% - var(--workspace-max-width)) / 2))
+}
 .classic-crumb,.classic-top-actions{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px}
 .classic-crumb{min-width:0;white-space:nowrap}
 .classic-crumb strong{color:#e9e5f3;overflow:hidden;text-overflow:ellipsis}
@@ -58,7 +61,6 @@
 .classic-top-actions .classic-icon[aria-current=page]{color:var(--focus);background:var(--active);border-color:var(--line-strong)}
 .classic-mobile-toggle,.classic-scrim{display:none}
 .classic-canvas{width:min(var(--workspace-max-width),100%);margin:auto;padding:22px var(--classic-gutter) 36px;min-width:0}
-.classic-canvas:has(>div>.page.collection-page){width:100%}
 .classic-canvas.has-task-tabs{display:grid;grid-template-columns:minmax(0,1fr);row-gap:var(--page-section-gap)}
 .classic-canvas>div{min-width:0}
 .classic-canvas>div>.page,.classic-canvas>div>.page-panel{gap:var(--page-section-gap);width:100%;padding:0;margin:0}

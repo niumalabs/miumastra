@@ -104,7 +104,7 @@ try{
       demo.prepare('INSERT INTO messages(id,channel,source_scope,source_id,received_at,body,state) VALUES(?,?,?,?,?,?,?)')
         .run('catalog-ui','weixin','demo','catalog-ui',Date.now(),'周五和云帆智造确认方案评审时间','review')
     } finally { if(!db)demo.close() }
-    await checkCatalog({evaluate,command,waitFor,click,waitText,textClick,formal})
+    await checkCatalog({evaluate,command,waitFor,click,fill,waitText,textClick,formal})
   }else if(process.env.NIUMA_SALES_CHECK==='1'){
     const {checkSales}=await import('./sales-browser.mjs')
     await checkSales({evaluate,command,waitFor,fill,textClick,click,waitText,formal})

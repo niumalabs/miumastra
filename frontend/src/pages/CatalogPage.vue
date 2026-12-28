@@ -124,7 +124,7 @@ async function saveProject(input:ProjectInput){
         <div class="cover-copy">
           <div class="cover-heading">
             <PageHeading :title="scope.name">
-              <template #mark><WorkspaceEmblem kind="project"/></template>
+              <template #mark><WorkspaceEmblem kind="project" :project-name="scope.name"/></template>
             </PageHeading>
             <span class="project-status">{{ projectStates[scope.status as keyof typeof projectStates]||'进行中' }}</span>
           </div>

@@ -55,11 +55,12 @@ const wave = [3,6,12,6,10,5,4,8,18,11,22,14,7,13,26,19,7,12,18,10,5,9,3,6,11,8,5
       <path d="M0 29Q17 17 49 21L39 5Q17 5 0 21Z" fill="var(--paper)"/>
       <path d="M13 20Q22 14 37 13" stroke="#9e724b" opacity=".56" stroke-width="2"/>
     </g>
-    <circle cy="-12" r="26" fill="currentColor" opacity=".1"/>
-    <path d="M-8 3Q-8-1-13-6A16 16 0 1 1 13-6Q8-1 8 3Z" fill="var(--enamel)"/>
-    <path d="M-3 3-6-10 0-7 6-10 3 3" stroke="#89573d" stroke-width="2"/>
-    <path d="M-7 6H7M-5 11H5" stroke="var(--paper)" stroke-width="3"/>
-    <path d="M-30-29-22-23M30-29 22-23M-35-12H-26M35-12H26M0-37V-34" stroke="currentColor" stroke-width="3"/>
+    <path d="M-7 11Q-23-1-46 3L-43-3Q-20-6-7 11M14 9Q28-4 45 0L42-5Q26-7 14 9" fill="var(--enamel)"/>
+    <path d="M-15 8Q-3-4-11-7T-21-4Q-20 2-4-4L5-8" stroke="currentColor" stroke-width="2"/>
+    <use :href="'#'+prefix+'pencil'" transform="translate(21 -14) rotate(46) scale(1.1)"/>
+    <use :href="'#'+prefix+'spark'" transform="translate(-22 -23) scale(1.6)"/>
+    <use :href="'#'+prefix+'spark'" transform="translate(-39 -12) scale(.7)" opacity=".8"/>
+    <use :href="'#'+prefix+'spark'" transform="translate(0 -32) scale(.65)" opacity=".66"/>
   </g>
 
   <g v-else-if="scene==='reports'||scene==='weekly'">
