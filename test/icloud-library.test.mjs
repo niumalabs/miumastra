@@ -1,13 +1,15 @@
+import {createCipheriv,randomBytes} from 'node:crypto';
+import {gzipSync} from 'node:zlib';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdirSync,mkdtempSync,rmSync,writeFileSync,readFileSync,readdirSync,statSync,symlinkSync,chmodSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,rmSync,writeFileSync,readFileSync,statSync,symlinkSync,chmodSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openDatabase} from '../database/sqlite.mjs';
 import {digest} from '../database/cloud-files.mjs';
 import {createICloudLibrary} from '../database/icloud-library.mjs';
 import {createTaskService} from '../database/task-service.mjs';
-import {restoreWorkspaceBackup} from '../database/workbench-json-backup.mjs';
+import {exportWorkspaceBackup,restoreWorkspaceBackup} from '../database/workbench-json-backup.mjs';
 import {startDesktopCandidate} from '../database/rc-desktop-entry.mjs';
 
 function setup(t){
@@ -28,7 +30,7 @@ function setup(t){
 }
 test('iCloud 资料库 · 业务数据、附件、上传确认与空库保护',t=>{
   const {mac,drive,uploaded}=setup(t),a=mac('a'),b=mac('b');
-  const task=a.tasks.create({title:'仅用于加密验证'});
+  const task=a.tasks.create({title:'换机验证'});
   const bytes=Buffer.from('示例材料'),id=digest(bytes);
   writeFileSync(join(a.local,'blobs',id),bytes);
   a.db.prepare('INSERT INTO attachments VALUES(?,?,?,?,?,?,?)').run('f',task.id,'示例','text/plain',bytes.length,id,'blobs/'+id);
@@ -38,14 +40,13 @@ test('iCloud 资料库 · 业务数据、附件、上传确认与空库保护',t
   const result=a.command({action:'save'}),{name}=result.last;
   assert.equal(result.auto,false);assert.equal(result.uploaded,false);
   uploaded();assert.equal(a.command({action:'status'}).uploaded,true);
-  const {code}=a.command({action:'code'});
-  assert.ok(!JSON.stringify(result).includes(code));
-  assert.equal(statSync(join(a.local,'icloud-library-v1.json')).mode&0o777,0o600);
-  const file=join(drive,readdirSync(drive,{recursive:true}).find(f=>f.endsWith(name)));
+  assert.throws(()=>a.command({action:'code'}),/无效/);
+  assert.equal(statSync(join(a.local,'icloud-library-v2.json')).mode&0o777,0o600);
+  const file=join(drive,'牛马罗盘','资料库',name);
   const data=readFileSync(file);
-  assert.ok(!data.includes(code)&&!data.includes(task.title));
-  assert.equal(b.command({action:'versions',code}).versions[0].name,name);
-  const value=b.load(code,name);
+  assert.equal(b.command({action:'versions'}).versions[0].name,name);
+  assert.equal(b.command({action:'status'}).canEnable,false);
+  const value=b.load(name);
   assert.equal(value.rows.meetings[0].summary,'纪要');
   assert.equal(value.rows.messages[0].body,'收件箱');
   restoreWorkspaceBackup(b.db,b.local,value);
@@ -53,27 +54,27 @@ test('iCloud 资料库 · 业务数据、附件、上传确认与空库保护',t
   assert.deepEqual(readFileSync(join(b.local,'blobs',id)),bytes);
   assert.equal(b.db.prepare('SELECT state FROM notifications').get().state,'cancelled');
   assert.throws(()=>restoreWorkspaceBackup(b.db,b.local,value),/已有数据/);
-  assert.throws(()=>b.load(code,'../file'),/请选择/);
-  assert.throws(()=>b.load('NM1-'+'A'.repeat(43),name));
+  assert.throws(()=>b.load('../file'),/请选择/);
+  assert.throws(()=>b.load(name+'/..'));
   data[22]^=1;writeFileSync(file,data);
-  assert.throws(()=>b.load(code,name),/完整性/);
+  assert.throws(()=>b.load(name),/完整性/);
 });
 test('iCloud 资料库 · 按需自动保存、重启、暂停和 7 个轮换版本，保留手动版',t=>{
   const {mac,tick}=setup(t),a=mac('a');
   a.tasks.create({title:'第一项'});
-  const {last}=a.command({action:'save'}),{code}=a.command({action:'code'});
-  const count=()=>a.command({action:'versions',code}).versions.length;
+  const {last}=a.command({action:'save'});
+  const count=()=>a.command({action:'versions'}).versions.length;
   a.command({action:'enable'});
   const restart=createICloudLibrary(a.opts);
   tick();restart.tick();assert.equal(count(),1);
   for(let i=0;i<10;i++){a.tasks.create({title:'自动 '+i});tick();restart.tick();}
-  assert.equal(count(),8);assert.equal(a.load(code,last.name).rows.tasks.length,1);
+  assert.equal(count(),8);assert.equal(a.load(last.name).rows.tasks.length,1);
   restart.command({action:'disable'});
   const old=restart.command({action:'status'}).last;
   a.tasks.create({title:'暂停'});tick();restart.tick();
   assert.deepEqual(restart.command({action:'status'}).last,old);
 });
-test('iCloud 资料库 · 拒绝符号链接、权限过宽的恢复码与缺失附件',t=>{
+test('iCloud 资料库 · 拒绝符号链接、权限过宽的配置与缺失附件',t=>{
   const {mac,drive}=setup(t),a=mac('a');
   symlinkSync(a.local,join(drive,'牛马罗盘'));
   assert.throws(()=>a.command({action:'save'}));
@@ -83,14 +84,14 @@ test('iCloud 资料库 · 拒绝符号链接、权限过宽的恢复码与缺失
   const hash=digest('missing');
   a.db.prepare('INSERT INTO attachments VALUES(?,?,?,?,?,?,?)').run('file',id,'file','text/plain',7,hash,'blobs/'+hash);
   assert.throws(()=>a.command({action:'save'}));
-  chmodSync(join(a.local,'icloud-library-v1.json'),0o644);
-  assert.throws(()=>a.command({action:'code'}),/权限/);
+  chmodSync(join(a.local,'icloud-library-v2.json'),0o644);
+  assert.throws(()=>a.command({action:'status'}),/权限/);
 });
 test('iCloud 换机 · 正式会话预检、过期与非空拦截',async t=>{
-  const {mac,home,tick}=setup(t),a=mac('a');
+  const {mac,home,tick,drive}=setup(t),a=mac('a');
   a.tasks.create({title:'换机测试'});
   const {last}=a.command({action:'save'});
-  const body={...a.command({action:'code'}),name:last.name};
+  const body={name:last.name};
   const prior=process.env.HOME;
   let app;
   try{
@@ -103,12 +104,83 @@ test('iCloud 换机 · 正式会话预检、过期与非空拦截',async t=>{
   const login=async()=>(await post('','desktop-session',{ticket:app.issueDesktopLaunch()})).headers.get('set-cookie').split(';')[0];
   assert.equal((await post('','settings/icloud-library',{action:'code'})).status,401);
   const cookie=await login(),other=await login();
+  assert.equal((await post(cookie,'settings/icloud-library',{action:'save'})).status,409);
   const check=async()=> (await post(cookie,'icloud-import/check',body)).json();
   const preview=await check();
   assert.equal(preview.counts.tasks,1);
   const apply=(session,previewId)=>post(session,'icloud-import/apply',{...body,previewId});
   assert.equal((await apply(other,preview.previewId)).status,409);
   tick();assert.equal((await apply(cookie,preview.previewId)).status,409);
+  const authorized=await check();
+  a.tasks.create({title:'替换后的快照'});
+  const otherVersion=a.command({action:'save'}).last;
+  const dir=join(drive,'牛马罗盘','资料库');
+  const original=readFileSync(join(dir,last.name));
+  writeFileSync(join(dir,last.name),readFileSync(join(dir,otherVersion.name)));
+  assert.equal((await apply(cookie,authorized.previewId)).status,409);
+  writeFileSync(join(dir,last.name),original);
   assert.equal((await apply(cookie,(await check()).previewId)).status,201);
-  assert.equal((await post(cookie,'icloud-import/check',body)).status,409);
+  const verify=await check();
+  assert.equal(verify.counts.tasks,1);
+  assert.match(verify.blocked,/已有数据/);
+  assert.equal(verify.previewId,undefined);
+  assert.equal((await apply(cookie,preview.previewId)).status,409);
+  assert.equal((await post(cookie,'settings/icloud-library',{action:'code'})).status,400);
+});
+test('iCloud 旧备份仅原机可读，不泄露密钥，不自动改变旧版保护方式',t=>{
+  const {mac,drive}=setup(t),a=mac('a'),b=mac('b');
+  a.tasks.create({title:'旧任务'});
+  const key=randomBytes(32),iv=randomBytes(12),id=digest(key).slice(0,24),file='auto-0.nmbackup';
+  const code='NM1-'+key.toString('base64url');
+  const dir=join(drive,'牛马罗盘','资料库',id);
+  mkdirSync(dir,{recursive:true});
+  const cipher=createCipheriv('aes-256-gcm',key,iv);
+  cipher.setAAD(Buffer.from('niuma/library/v1/'+file));
+  const raw=Buffer.from(JSON.stringify(exportWorkspaceBackup(a.db,a.local)));
+  const encrypted=Buffer.concat([iv,cipher.update(gzipSync(raw)),cipher.final(),cipher.getAuthTag()]);
+  writeFileSync(join(dir,file),encrypted);
+  writeFileSync(join(a.local,'icloud-library-v1.json'),JSON.stringify({code,auto:true,slot:1}),{mode:0o600});
+  a.tick();
+  const status=a.command({action:'status'});
+  assert.ok(status.last.legacy&&!status.auto&&!JSON.stringify(status).includes(code));
+  assert.equal(a.load(status.last.name).rows.tasks.length,1);
+  assert.throws(()=>b.load(status.last.name));
+  assert.deepEqual(b.command({action:'versions'}).versions,[]);
+  a.command({action:'save'});
+  assert.deepEqual(readFileSync(join(dir,file)),encrypted);
+  assert.equal(b.command({action:'versions'}).versions.length,1);
+  assert.equal(a.command({action:'versions'}).versions.length,2);
+});
+test('iCloud 多台 Mac 轮换相互独立，拒绝链接与损坏文件',t=>{
+  const {mac,drive,tick}=setup(t),a=mac('a'),b=mac('b');
+  for(const machine of [a,b]){
+    machine.command({action:'save'});
+    machine.command({action:'enable'});
+    machine.tasks.create({title:'新增'});
+    tick();machine.tick();
+  }
+  const {versions}=b.command({action:'versions'});
+  assert.equal(versions.filter(v=>v.automatic).length,2);
+  const file=join(drive,'牛马罗盘','资料库',versions[0].name);
+  writeFileSync(file,Buffer.from('invalid'));
+  assert.throws(()=>b.load(versions[0].name),/完整性/);
+  rmSync(file);symlinkSync(join(drive,'牛马罗盘','资料库',versions[1].name),file);
+  assert.throws(()=>b.load(versions[0].name));
+  assert.equal(a.command({action:'versions'}).versions.length,3);
+});
+test('iCloud 换机 · 云盘占位符可发现，校验时请求下载，下载后再读取',t=>{
+  const {mac,drive}=setup(t),a=mac('a'),b=mac('b');
+  const {name}=a.command({action:'save'}).last;
+  const [id,file]=name.split('/'),folder=join(drive,'牛马罗盘','资料库',id);
+  const bytes=readFileSync(join(folder,file));
+  rmSync(join(folder,file));
+  writeFileSync(join(folder,'.'+file+'.icloud'),'placeholder');
+  const requests=[],client=createICloudLibrary({...b.opts,download:path=>requests.push(path)});
+  assert.equal(client.command({action:'status'}).last.pending,true);
+  assert.deepEqual(requests,[]);
+  assert.throws(()=>client.load(name),/请求从 iCloud 下载/);
+  assert.deepEqual(requests,[join(folder,file)]);
+  writeFileSync(join(folder,file),bytes);
+  assert.equal(client.command({action:'versions'}).versions.length,1);
+  assert.equal(client.load(name).rows.tasks.length,0);
 });

@@ -1,5 +1,9 @@
 # 更新记录
 
+## v1.8.11 个人本机版（构建号 18011）
+
+- [R18-23](docs/RELEASE-PLAN.md#icloud-restore-1811) iCloud 资料库自动发现备份，可在已有工作区校验数据和附件，仅允许在空工作区恢复。新版依赖 iCloud 云盘权限，文件不再额外加密，请勿共享。旧版加密备份原样保留，换机前请在原机重新备份。[换机步骤](docs/QUICKSTART.md#icloud-library)
+
 ## v1.8.10 个人本机版（构建号 18010）
 
 - [R18-22](docs/RELEASE-PLAN.md#icloud-library-1810) 「设备与同步」新增独立的 iCloud 资料库，支持加密保存、查看上传状态、按需自动保存和使用恢复码在新 Mac 预览恢复。手动备份单独保留，自动备份保留 7 份。双机同步和主设备切换按需另开。[查看换机步骤](docs/QUICKSTART.md#icloud-library)

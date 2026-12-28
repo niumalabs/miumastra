@@ -196,6 +196,9 @@ export function createWorkspaceHttpServer(options,compose){
         if(searchParams.size)fail(400,'资料库不接受查询参数');
         const body=req.method==='POST'?await readBody(req,2048):{action:'status'};
         if(!sessions.active(token))fail(401,'请重新打开工作台');
+        // A stale 1.8.10 tab must not publish a Drive-only copy while promising encryption.
+        if((body?.action==='save'||body?.action==='enable')&&body.protection!=='drive')
+          fail(409,'备份保护方式已更新，请刷新页面并查看说明后再备份。');
         try{return send(200,services.library.command(body));}
         catch(e){if(e.status)throw e;fail(409,'无法访问 iCloud 资料库，请检查云盘、可用空间和文件权限。');}
       }
@@ -206,17 +209,22 @@ export function createWorkspaceHttpServer(options,compose){
         if(!sessions.active(token))fail(401,'请从罗盘菜单重新打开工作台');
         if(!body||typeof body!=='object')fail(400,'请选择备份文件');
         const {previewId}=body;
-        let backup=body.backup;
+        let backup=body.backup,blocked='';
         if(fromLibrary){
           const sync=services.cloud.status();
-          if(sync.enabled||sync.broken)fail(409,'该工作区已配置双机同步，请在未配对的新 Mac 上恢复。');
-          if(db.prepare('SELECT 1 FROM notification_settings UNION ALL SELECT 1 FROM report_delivery_settings LIMIT 1').get())
-            fail(409,'工作区已有提醒设置，请在空工作区恢复。');
-          try{backup=services.library.load(body.code,body.name);}
+          if(sync.enabled||sync.broken)blocked='已配置双机同步，请在未配对的新 Mac 上恢复。';
+          else if(db.prepare('SELECT 1 FROM notification_settings UNION ALL SELECT 1 FROM report_delivery_settings LIMIT 1').get())
+            blocked='本机已有提醒设置，仅可在空工作区恢复。';
+          else try{assertEmptyLegacyImport(db);}catch(e){
+            if(e.status!==409)throw e;
+            blocked='本机已有数据，仅可在空工作区恢复。';
+          }
+          if(blocked&&pathname.endsWith('/apply'))fail(409,blocked);
+          try{backup=services.library.load(body.name);}
           catch(e){if(e.status)throw e;fail(422,'未能读取备份，请检查 iCloud 下载状态。');}
           if(backup?.format!==workspaceBackupFormat)fail(422,'备份版本不兼容。');
         }
-        assertEmptyLegacyImport(db);
+        if(!fromLibrary)assertEmptyLegacyImport(db);
         const nativeBackup=backup?.format===workspaceBackupFormat;
         if(!backup||typeof backup!=='object'||!nativeBackup&&(backup.format!==undefined||!Array.isArray(backup.tasks)||!Array.isArray(backup.lists)))
           fail(400,'请选择牛马罗盘导出的 JSON 备份文件');
@@ -225,6 +233,10 @@ export function createWorkspaceHttpServer(options,compose){
           let result;
           try{result=nativeBackup?previewWorkspaceBackup(backup):migrateLegacy({browser:backup});}
           catch{fail(422,'备份中有无法核对的数据或附件，未写入工作区。请重新导出备份。');}
+          if(blocked){
+            importChecks.delete(token);
+            return send(200,{blocked,counts:result.counts});
+          }
           const id=randomBytes(32).toString('base64url');
           for(const [session,entry] of importChecks)if(entry.expires<=clock()||!sessions.active(session))importChecks.delete(session);
           importChecks.set(token,{id,fingerprint,expires:clock()+5*60000});

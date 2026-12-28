@@ -1,21 +1,28 @@
 // Independent, portable snapshots. No heartbeat, device slot, or shared SQLite files.
-import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
-import {closeSync,constants,fstatSync,openSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
+import {createDecipheriv,randomBytes} from 'node:crypto';
+import {closeSync,constants,fstatSync,openSync,readFileSync,readdirSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {gzipSync,gunzipSync} from 'node:zlib';
-import {atomic,directory,digest,stat} from './cloud-files.mjs';
+import {atomic,directory,digest,requestCloudDownload,stat} from './cloud-files.mjs';
 import {uploaded} from './cloud-workspace.mjs';
 import {exportWorkspaceBackup,previewWorkspaceBackup,workspaceBackupLimit} from './workbench-json-backup.mjs';
 
 const hour=3600000;
-const validName=/^(?:manual-\d{13}-[a-f0-9]{12}|auto-[0-6])\.nmbackup$/;
+const folderId=/^[a-f0-9]{24}$/;
+const validName=/^(v2-)?(manual-[0-9]{13}-[a-f0-9]{12}|auto-[0-6])\.nmbackup$/;
+const header=Buffer.from('NIUMA2\n');
 const fail=(message,status=409)=>{throw Object.assign(Error(message),{status});};
-function keyFor(code){
-  if(typeof code!=='string'||!/^NM1-[\w-]{43}$/.test(code))fail('请输入以 NM1- 开头的完整恢复码。',400);
-  const key=Buffer.from(code.slice(4),'base64url');
-  if(key.toString('base64url')!==code.slice(4))fail('恢复码格式有误。',400);
-  return key;
+// Drive controls access. This checksum detects corruption, it is not encryption or authentication.
+function pack(data){
+  const payload=gzipSync(data,{level:3});
+  return Buffer.concat([header,Buffer.from(digest(payload),'hex'),payload]);
+}
+function unpack(bytes){
+  const payload=bytes.subarray(header.length+32);
+  if(!bytes.subarray(0,header.length).equals(header)||
+    bytes.subarray(header.length,header.length+32).toString('hex')!==digest(payload))fail('备份完整性校验失败，请选择其他版本。',422);
+  return gunzipSync(payload,{maxOutputLength:workspaceBackupLimit});
 }
 function readFile(file,max,privateFile=false){
   const fd=openSync(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
@@ -27,11 +34,6 @@ function readFile(file,max,privateFile=false){
   }finally{closeSync(fd);}
 }
 const aad=name=>Buffer.from('niuma/library/v1/'+name);
-function seal(key,name,bytes){
-  const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);
-  cipher.setAAD(aad(name));
-  return Buffer.concat([iv,cipher.update(gzipSync(bytes,{level:3})),cipher.final(),cipher.getAuthTag()]);
-}
 function unseal(key,name,bytes){
   try{
     const cipher=createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));
@@ -39,89 +41,119 @@ function unseal(key,name,bytes){
     cipher.setAuthTag(bytes.subarray(-16));
     const raw=Buffer.concat([cipher.update(bytes.subarray(12,-16)),cipher.final()]);
     return gunzipSync(raw,{maxOutputLength:workspaceBackupLimit});
-  }catch{fail('备份解密或完整性校验失败。请核对恢复码，或选择其他版本。',422);}
+  }catch{fail('旧版备份校验失败，请选择其他版本。',422);}
 }
-export function createICloudLibrary({db,local,clock=Date.now,verify=uploaded,
+export function createICloudLibrary({db,local,clock=Date.now,verify=uploaded,download=requestCloudDownload,
   drive=join(homedir(),'Library/Mobile Documents/com~apple~CloudDocs')}){
-  const configFile=join(local,'icloud-library-v1.json');
+  const configFile=join(local,'icloud-library-v2.json');
   let timer,lastCheck=0,error='';
   function config(){
     if(!stat(configFile))return null;
     try{
-      const value=JSON.parse(readFile(configFile,4096,true));
-      keyFor(value.code);
-      if(typeof value.auto!=='boolean'||!Number.isInteger(value.slot)||value.slot<0||value.slot>6||
-        (value.last&&!validName.test(value.last.name)))throw Error();
-      return value;
-    }catch{fail('本机恢复码文件或权限异常，已停止写入。请保留原文件。');}
+      const c=JSON.parse(readFile(configFile,4096,true));
+      if(typeof c.id!=='string'||!folderId.test(c.id)||typeof c.auto!=='boolean'||!Number.isInteger(c.slot)||c.slot<0||c.slot>6||
+        !c.last?.name.startsWith(c.id+'/v2-')||!validName.test(c.last.name.slice(25)))throw Error();
+      return c;
+    }catch{fail('本机备份设置或权限异常，已停止写入。');}
+  }
+  // Older encrypted backups remain readable only on a Mac with the original private configuration.
+  function legacy(){
+    const file=join(local,'icloud-library-v1.json');
+    if(!stat(file))return null;
+    try{
+      const {code,auto}=JSON.parse(readFile(file,4096,true));
+      if(typeof code!=='string'||!/^NM1-[\w-]{43}$/.test(code))throw Error();
+      const key=Buffer.from(code.slice(4),'base64url');
+      if(key.toString('base64url')!==code.slice(4))throw Error();
+      return {key,id:digest(key).slice(0,24),auto};
+    }catch{return {broken:true};}
   }
   const persist=c=>atomic(configFile,JSON.stringify(c));
-  function folder(key,create=false){
-    const root=join(directory(drive),'牛马罗盘');
-    const dir=join(directory(root,create),'资料库');
-    const path=join(directory(dir,create),digest(key).slice(0,24));
-    return directory(path,create);
+  function root(create=false){
+    const parent=directory(join(directory(drive),'牛马罗盘'),create);
+    return join(parent,'资料库');
+  }
+  function folder(id,create=false){
+    return directory(join(directory(root(create),create),id),create);
+  }
+  function versions(){
+    const items=[],old=legacy();
+    const parent=join(directory(drive),'牛马罗盘');
+    if(!stat(parent)||!stat(root()))return items;
+    for(const id of readdirSync(directory(root()))){
+      if(!folderId.test(id)||!stat(join(root(),id))?.isDirectory())continue;
+      const dir=folder(id);
+      for(const entry of readdirSync(dir)){
+        const placeholder=entry.startsWith('.')&&entry.endsWith('.icloud');
+        const file=placeholder?entry.slice(1,-7):entry;
+        if(placeholder&&(!validName.test(file)||stat(join(dir,file))))continue;
+        if(!validName.test(file))continue;
+        const legacy=!file.startsWith('v2-');
+        if(legacy&&id!==old?.id)continue;
+        const info=stat(join(dir,entry));
+        if(!info?.isFile())continue;
+        const pending=placeholder||process.platform==='darwin'&&info.size>0&&info.blocks===0;
+        const automatic=file.includes('auto-');
+        const stamp=automatic?Math.round(info.mtimeMs):Number(file.match(/manual-(\d{13})/)[1]);
+        items.push({name:id+'/'+file,stamp,size:placeholder?0:info.size,automatic,legacy,pending});
+      }
+    }
+    return items.sort((a,b)=>b.stamp-a.stamp);
   }
   function status(){
-    const c=config(),last=c?.last;
-    let ready=false;
-    try{ready=!!stat(drive)?.isDirectory();}catch{/* The recovery code remains available offline. */}
-    const result={ready,auto:!!c?.auto,hasCode:!!c,last,error};
-    if(last&&result.ready){
-      try{
-        const path=join(folder(keyFor(c.code)),last.name);
-        const info=stat(path);
-        result.missing=!info?.isFile()||info.size!==last.size;
-        result.uploaded=!result.missing&&verify(path);
-      }catch{result.missing=true;}
-    }
+    const c=config(),old=legacy();
+    const result={ready:false,auto:!!c?.auto,canEnable:!!c?.last,error};
+    if(!c&&old?.auto)result.error='旧版自动备份已暂停。请先手动备份，再按需开启。';
+    if(old?.broken)result.error='本机旧版备份设置异常，已跳过旧版。';
+    try{
+      if(!stat(drive)?.isDirectory())return result;
+      const items=versions();
+      result.ready=true;
+      result.last=items[0];
+      result.missing=!!c?.last&&!items.some(v=>v.name===c.last.name&&(v.pending||v.size===c.last.size));
+      if(result.last&&!result.last.pending){
+        const [id,file]=result.last.name.split('/');
+        result.uploaded=verify(join(folder(id),file));
+      }
+    }catch{result.ready=false;}
     return result;
   }
   function save(automatic=false){
-    const c=config()??{code:'NM1-'+randomBytes(32).toString('base64url'),auto:false,slot:0};
-    const key=keyFor(c.code),dir=folder(key,true);
+    const c=config()??{id:randomBytes(12).toString('hex'),auto:false,slot:0};
+    const dir=folder(c.id,!automatic);
     const backup=exportWorkspaceBackup(db,local);
     const data=Buffer.from(JSON.stringify(backup)),hash=digest(data);
     if(automatic&&c.hash===hash&&c.last){
-      const info=stat(join(dir,c.last.name));
+      const info=stat(join(dir,c.last.name.slice(25)));
       if(info?.isFile()&&info.size===c.last.size&&info.mtimeMs===c.mtime)return;
     }
-    // Refuse to publish a snapshot that cannot be restored into a fresh workspace.
-    previewWorkspaceBackup(backup);
     const stamp=clock();
-    const name=automatic?'auto-'+c.slot+'.nmbackup':'manual-'+stamp+'-'+randomBytes(6).toString('hex')+'.nmbackup';
-    const path=join(dir,name),bytes=seal(key,name,data);
-    // Never publish an encrypted file before its key is safely on this device.
-    if(!stat(configFile))writeFileSync(configFile,JSON.stringify(c),{flag:'wx',flush:true,mode:0o600});
+    const file=automatic?'v2-auto-'+c.slot+'.nmbackup':'v2-manual-'+stamp+'-'+randomBytes(6).toString('hex')+'.nmbackup';
+    const path=join(dir,file),bytes=pack(data);
+    previewWorkspaceBackup(JSON.parse(unpack(bytes)));
     atomic(path,bytes);
     if(!readFile(path,workspaceBackupLimit+1024*1024).equals(bytes))fail('写入后校验失败，请重试。');
     if(automatic)c.slot=(c.slot+1)%7;
     c.hash=hash;c.mtime=stat(path).mtimeMs;
-    c.last={name,stamp,size:bytes.length};
+    c.last={name:c.id+'/'+file,stamp,size:bytes.length};
     persist(c);
     lastCheck=stamp;error='';
   }
-  function versions(code){
-    const key=keyFor(code);
-    let dir;
-    try{dir=folder(key);}catch{fail('尚未找到资料库。请核对恢复码和 iCloud 账户，等待资料库下载后重试。');}
-    const items=[];
-    for(const name of readdirSync(dir)){
-      if(!validName.test(name))continue;
-      const info=stat(join(dir,name));
-      if(info?.isFile())items.push({name,stamp:Math.round(info.mtimeMs),size:info.size});
+  function load(name){
+    const [id,file,...rest]=typeof name==='string'?name.split('/'):[];
+    if(rest.length||!folderId.test(id)||!validName.test(file))fail('请选择有效的备份版本。',400);
+    const old=file.startsWith('v2-')?null:legacy();
+    if(!file.startsWith('v2-')&&old?.id!==id)fail('请在原 Mac 上重新备份后再换机。');
+    const dir=folder(id),path=join(dir,file),s=stat(path);
+    if((!s&&stat(join(dir,'.'+file+'.icloud'))?.isFile())||
+        (s?.isFile()&&process.platform==='darwin'&&s.blocks===0)){
+      download(path);
+      fail('已请求从 iCloud 下载备份。请稍后重试校验，或在访达中选择「立即下载」。');
     }
-    if(!items.length)fail('没有找到已下载的备份。请在访达中对「牛马罗盘」选择立即下载。');
-    return items.sort((a,b)=>b.stamp-a.stamp);
-  }
-  function load(code,name){
-    const key=keyFor(code);
-    if(typeof name!=='string'||!validName.test(name))fail('请选择有效的备份版本。',400);
-    const path=join(folder(key),name),s=stat(path);
-    if(!s?.isFile()||!s.size||process.platform==='darwin'&&!s.blocks)
-      fail('请在访达中下载完整的资料库，再重试。');
-    const raw=unseal(key,name,readFile(path,workspaceBackupLimit+1024*1024));
-    return JSON.parse(raw.toString());
+    if(!s?.isFile()||!s.size)fail('请在访达中下载完整的资料库，再重试。');
+    const bytes=readFile(path,workspaceBackupLimit+1024*1024);
+    try{return JSON.parse(old?unseal(old.key,file,bytes):unpack(bytes));}
+    catch{fail('备份完整性校验失败，请选择其他版本。',422);}
   }
   function tick(){
     try{
@@ -133,12 +165,11 @@ export function createICloudLibrary({db,local,clock=Date.now,verify=uploaded,
     switch(body?.action){
       case 'status':return status();
       case 'save':save();return status();
-      case 'code':return {code:config()?.code??''};
-      case 'versions':return {versions:versions(body.code)};
+      case 'versions':return {versions:versions()};
       case 'enable':
       case 'disable':{
         const c=config();
-        if(!c?.last)fail('请先保存一份备份并保管好恢复码。');
+        if(!c?.last)fail('请先点击「立即备份」。');
         c.auto=body.action==='enable';
         persist(c);error='';
         if(c.auto)tick();

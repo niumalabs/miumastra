@@ -39,13 +39,18 @@ onUnmounted(()=>clearInterval(timer))
 </script>
 <template>
   <div class="cloud-panel">
-    <div class="cloud-heading">
+    <div v-if="status?.enabled||status?.broken" class="cloud-heading">
       <div class="line"><strong>双机同步</strong><span class="state" :class="{ok:status?.verified&&!status?.error&&!status?.paused}">{{status?.broken||status?.error?'等待处理':status?.paused?'已暂停':!status?.enabled?'未开启':!status.paired?'等待配对':!status.verified?'等待云端确认':status.confirmed>=status.checked?'对端已接收':'等待对端接收'}}</span></div>
-      <p>两台 Mac 持续交换变更，自动切换主设备。只需备份或换机时，无需配对。</p>
+      <p>两台 Mac 持续交换变更，自动切换主设备。</p>
     </div>
     <p v-if="error||status?.error" role="alert">{{error||status?.error}}</p>
     <template v-if="status&&!status.broken">
-      <details v-if="!status.enabled"><summary>配置双机同步与主设备切换</summary>
+      <details v-if="!status.enabled" class="setup">
+        <summary>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 16H3V5h16v4M1 19h7M11 19V12h11v7M10 20h13"/></svg>
+          <span><strong>双机同步</strong><small>两台 Mac 持续同步并自动切换主设备，单次换机无需开启。</small></span>
+          <span class="state">未开启</span>
+        </summary>
         <h3>设置这台 Mac</h3>
         <div class="choices">
           <button :class="{chosen:mode==='create'}" @click="mode='create';key=''"><b>首选设备</b><span>在日常使用的 Mac 创建同步空间</span></button>
@@ -103,4 +108,16 @@ p,h3{margin:0}p,.choices span,.state{font-size:13px;line-height:1.65}h3{font-siz
 .state,.devices span,summary{color:var(--accent)}.ok{color:var(--success,var(--accent))}
 details[open]{display:grid;gap:12px}summary{cursor:pointer}input{min-width:0;flex:1 1 240px;font:13px monospace}
 pre{white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12px}
+.setup{border:1px solid var(--line);border-radius:13px;background:var(--surface);padding:0 18px}
+.setup summary{display:flex;align-items:center;gap:10px;padding:16px 0;color:inherit;list-style:none}
+.setup summary::-webkit-details-marker{display:none}
+.setup summary svg{color:var(--accent);flex:none}
+.setup summary strong{font-size:16px}
+.setup summary small{display:block;font-size:12px;line-height:1.6;margin-top:4px;color:var(--muted)}
+.setup summary .state{margin-left:auto;white-space:nowrap;color:var(--muted);font-size:12px}
+.setup summary:after{content:'';width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);flex:none}
+.setup[open] summary:after{transform:rotate(45deg)}
+.setup[open]{padding-bottom:16px}
+.setup summary:hover strong{color:var(--focus)}
+@media(max-width:540px){.setup summary svg,.setup summary .state{display:none}}
 </style>

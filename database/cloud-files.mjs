@@ -17,11 +17,14 @@ export function atomic(path,bytes){
   renameSync(temp,path);
 }
 const fetching=new Set();
-function request(path){
+export function requestCloudDownload(path){
   if(process.platform==='darwin'&&!fetching.has(path)){
     fetching.add(path);
     execFile('/usr/bin/brctl',['download',path],{timeout:15000},()=>fetching.delete(path));
   }
+}
+function request(path){
+  requestCloudDownload(path);
   throw Error('等待 iCloud 下载文件，稍后自动重试');
 }
 export function cloudFiles(drive,workspace,secret,create=true){
