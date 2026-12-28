@@ -12,6 +12,7 @@ async function seedCatalog(longNames){
   if(longNames){
     await post('lists/create',{name:'跨团队客户需求评审与联合解决方案验证'.repeat(3),color:'#0a0a0a'})
     await post('projects/create',{name:'Atlas'.repeat(12)})
+    await post('projects/create',{name:'青云航空',status:'paused'})
     return
   }
   const groups=[
@@ -141,7 +142,9 @@ export async function checkCatalog({evaluate,command,waitFor,click,fill,waitText
   const emblemColor=parent=>evaluate('getComputedStyle(document.querySelector('+JSON.stringify(parent+' [data-emblem]')+')).color')
   const projectMark=parent=>evaluate(`(()=>{
     const mark=document.querySelector(${JSON.stringify(parent+' [data-project-mark]')})
-    return [mark.dataset.projectMark,getComputedStyle(mark).color,mark.textContent.trim()]
+    const field=mark.querySelector('linearGradient')
+    return [mark.dataset.projectMark,getComputedStyle(mark).color,mark.textContent.trim(),
+      field.getAttribute('gradientTransform'),getComputedStyle(field.lastElementChild).stopColor]
   })()`)
   async function view(width){
     await command('Emulation.setDeviceMetricsOverride',{width,height:width<600?812:900,deviceScaleFactor:1,mobile:false})
@@ -376,6 +379,12 @@ export async function checkCatalog({evaluate,command,waitFor,click,fill,waitText
   await command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'},{name:'prefers-color-scheme',value:'light'}]})
   await load(true)
   await waitText('.project-grid','Atlas')
+  const planes=await evaluate(`[...document.querySelectorAll('.project-card [data-project-mark=plane]')].map(mark=>[
+    getComputedStyle(mark).color,mark.querySelector('linearGradient').getAttribute('gradientTransform')
+  ])`)
+  assert.equal(planes.length,2)
+  assert.notEqual(planes[0][0],planes[1][0],'同行业同状态的北辰航空和青云航空原来会撞色')
+  assert.notEqual(planes[0][1],planes[1][1],'项目图标的底纹也应随名称变化')
   await checkWidths('projects-long',[309,320,768,1366])
   await textClick('Atlas'.repeat(12),'.project-name')
   await waitText('.project-cover h1','Atlas')

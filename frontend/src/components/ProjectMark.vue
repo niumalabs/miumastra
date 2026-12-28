@@ -8,8 +8,22 @@ const subjects = [
   [/物流|货运|仓储/u, 'parcel'],
   [/科技|算力|半导体|芯片|\b(?:AI|GPU)\b/iu, 'chip'],
 ] as const
-const palette = ['#74d4f6','#ffa696','#a6b7ff','#7bddbe','#f6c07c','#db9fee','#a4d5ff','#95daa2']
 const graphemes = typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh',{granularity:'grapheme'}):null
+
+// Use the complete name, not its first letter, sort position or current status.
+// Keep lightness constant so the dark symbol stays legible on both facets.
+function projectColors(name:string){
+  let seed=2166136261
+  for(const char of name)seed=Math.imul(seed^char.codePointAt(0)!,16777619)>>>0
+  const hue=(seed>>>8)%360
+  const offset=(seed&32?1:-1)*(36+(seed&31))
+  return {
+    color:`oklch(81% .115 ${hue})`,
+    tint:`oklch(81% .115 ${hue+offset})`,
+    angle:(seed>>>16)%360,
+    fold:.59+(seed%15)/100,
+  }
+}
 </script>
 
 <script setup lang="ts">
@@ -18,18 +32,23 @@ const props=defineProps<{name:string;finish:string}>()
 const mark=computed(()=>{
   const name=props.name.normalize('NFKC').trim()
   const subject=subjects.find(([matches])=>matches.test(name))?.[1] ?? 'initial'
-  // Use the full name, independent of sort position, device and current project status.
-  let index=0
-  for(const char of name)index=(Math.imul(index,31)+char.codePointAt(0)!)>>>0
   const first=name.replace(/^[\p{P}\p{Z}]+/u,'') || name
   const initial=graphemes?.segment(first).containing(0)?.segment ?? Array.from(first)[0] ?? '·'
-  return { subject, color:palette[index%palette.length], initial:/^[a-z]$/.test(initial)?initial.toUpperCase():initial }
+  return { subject, ...projectColors(name), initial:/^[a-z]$/.test(initial)?initial.toUpperCase():initial }
 })
 </script>
 
 <template>
   <g :data-project-mark="mark.subject" :color="mark.color">
-    <rect x="2.5" y=".5" width="35" height="35" rx="10" fill="currentColor"/>
+    <defs>
+      <linearGradient :id="finish+'-field'" :gradientTransform="`rotate(${mark.angle} .5 .5)`">
+        <stop stop-color="currentColor"/>
+        <stop :offset="mark.fold" stop-color="currentColor"/>
+        <stop :offset="mark.fold" :stop-color="'color-mix(in srgb, currentColor 42%, '+mark.tint+')'"/>
+        <stop offset="1" :stop-color="mark.tint"/>
+      </linearGradient>
+    </defs>
+    <rect x="2.5" y=".5" width="35" height="35" rx="10" :fill="'url(#'+finish+'-field)'"/>
     <rect x="2.5" y=".5" width="35" height="35" rx="10" :fill="'url(#'+finish+')'" stroke="#ffffff" stroke-opacity=".24"/>
     <g fill="#19213d" stroke="#19213d" stroke-width="0">
       <g v-if="mark.subject==='network'">
