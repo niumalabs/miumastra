@@ -2,6 +2,7 @@
 import {ref,watch,computed} from 'vue'
 import type {RouteLocationRaw} from 'vue-router'
 import {requestWorkspaceJson as post} from '../api/transport'
+import Icon from './WorkspaceIcon.vue'
 import UiButton from './UiButton.vue'
 const props=defineProps<{facts:{text:string,to:RouteLocationRaw}[]}>()
 const items=computed(()=>props.facts.slice(0,20).map(f=>f.text.slice(0,400)))
@@ -31,7 +32,7 @@ async function generate(){
 </script>
 <template>
 <details class="brief" @toggle="expanded=($event.currentTarget as HTMLDetailsElement).open">
- <summary>跟进与简报 <span>{{facts.length}} 条线索</span></summary>
+ <summary><Icon name="note"/>跟进与简报 <span>{{facts.length}} 条线索</span><Icon name="down"/></summary>
  <p v-if="!facts.length">当前没有需要跟进的事项。</p>
  <template v-else-if="expanded">
   <div v-for="a in advice" :key="a.ref" class="advice"><RouterLink :to="facts[Number(a.ref)-1].to">依据 {{a.ref}} ›</RouterLink> {{a.advice}}</div>
@@ -44,7 +45,14 @@ async function generate(){
 </details>
 </template>
 <style scoped>
-summary{cursor:pointer;font-weight:600}span,p{color:var(--muted);font-weight:400}span{margin-left:8px}
+summary{cursor:pointer;font-weight:600;display:flex;align-items:center;gap:7px;width:fit-content;min-height:32px;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary svg{width:16px;height:16px;color:var(--focus)}
+summary svg:last-child{width:14px;color:var(--muted)}
+details[open] summary svg:last-child{transform:rotate(180deg)}
+summary:hover{color:var(--focus)}
+span{border-radius:6px;background:#ab99ff17;padding:3px 7px;color:#c3bcff;font-size:12px;font-weight:500}
+p{color:var(--muted);font-weight:400}
 .facts{display:grid;max-height:32vh;overflow:auto;margin:10px 0}
 a{color:inherit;overflow-wrap:anywhere;line-height:1.8;padding:3px 0}
 a:hover,.advice a{color:var(--accent);text-decoration:underline}.advice{padding-top:10px}button{margin-right:8px}

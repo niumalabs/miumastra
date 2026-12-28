@@ -2,10 +2,13 @@
 import {salesApi,type SalesFocus} from '../api/sales'
 import {sectionFor} from '../components/sales/model'
 import SalesLaunch from '../components/sales/SalesLaunch.vue'
+import WorkspaceEmblem from '../components/WorkspaceEmblem.vue'
+import HomeTaskRow from '../components/HomeTaskRow.vue'
+import { nameMark } from '../workbench/catalog/name-mark'
 import WorkPlan from '../components/WorkPlan.vue'
 import WorkAssistant from '../components/WorkAssistant.vue'
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
-import {useWorkspace,statusLabels} from '../stores/workspace'
+import {useWorkspace} from '../stores/workspace'
 import {api} from '../api/client'
 import type {Task,MeetingRow} from '../api/types'
 import {parseDay,shiftDay} from '../composables/dates'
@@ -59,6 +62,7 @@ const time=(t:Task)=>(t.startDate===day.value&&t.startTime)||(t.dueDate===day.va
 const schedule=computed(()=>today.value.filter(time).sort((a,b)=>time(a).localeCompare(time(b))))
 const nextTask=computed(()=>schedule.value.find(t=>time(t)>=store.minute.slice(11,16)))
 const taskLink=(t:Task)=>({name:'tasks',state:{homeTask:t.id},query:listOf(t)?.archivedAt?{list:t.listId}:{}})
+const projectOf=(t:Task)=>projects.value.get(t.projectId||'')
 const projectCards=computed(()=>{
  const map=new Map<string,{pending:number;done:number;late:number}>()
  for(const t of [...open.value,...(store.data?.tasks||[]).filter(t=>scoped(t,'done')&&!listOf(t)?.archivedAt)]){
@@ -71,6 +75,7 @@ const projectCards=computed(()=>{
  }
  return [...projects.value.values()].filter(p=>!p.deletedAt&&!p.archivedAt&&map.get(p.id)?.pending)
    .map(p=>({...p,...map.get(p.id)!})).sort((a,b)=>b.late-a.late||b.pending-a.pending).slice(0,3)
+   .map(p=>({...p,progress:Math.round(100*p.done/(p.done+p.pending)),tone:nameMark(p.name,'project',p.icon).color}))
 })
 const week=computed(()=>{
  const totals=new Map<string,number>()
@@ -85,7 +90,7 @@ const metricNotes=computed(()=>{
  const waiting=metrics.value[2].rows
  const count=new Set(waiting.map(t=>t.projectId).filter(Boolean)).size
  return [
-   nextTask.value?'下一项 '+time(nextTask.value):today.value.length?'定时安排 '+schedule.value.length+' 项':'今日已清空',
+   today.value.length?'定时安排 '+schedule.value.length+' 项':'今日已清空',
    !overdue.length?'暂无逾期':days?'最久 '+days+' 天':'今日逾期',
    !waiting.length?'暂无等待':count?'涉及 '+count+' 个项目':'未关联项目',
    '今日完成 '+doneToday.value+' 项'
@@ -159,7 +164,10 @@ const facts=computed(()=>{
   <div class="vista">
     <NightCompass :done="doneToday" :total="doneToday+today.length"/>
     <PageHeading :title="greeting" glyph="sun" tone="warm" :date="date"/>
-    <p>今日待办 <b>{{today.length}}</b> 项<span v-if="metrics[1].rows.length">，<strong>{{metrics[1].rows.length}} 项逾期</strong></span>。<span v-if="schedule.length" class="agenda-count">定时安排 {{schedule.length}} 项。</span></p>
+    <RouterLink v-if="nextTask" class="next-up" :aria-label="'下一项 '+time(nextTask)+' '+nextTask.title" :to="taskLink(nextTask)" :title="nextTask.title">
+      <Icon name="clock"/><time>下一项 {{time(nextTask)}}</time><span>{{nextTask.title}}</span><Icon name="right"/>
+    </RouterLink>
+    <p v-else>{{today.length?'今日还有 '+today.length+' 项待办':doneToday?'今天的任务都完成了':'今天暂无待办'}}<strong v-if="metrics[1].rows.length">，其中 {{metrics[1].rows.length}} 项逾期</strong></p>
     <RouterLink class="add" :to="{name:'today',state:{homeTask:'new'}}"><Icon name="plus"/>新建任务</RouterLink>
   </div>
   <div class="stats" role="group" aria-label="切换任务范围">
@@ -181,12 +189,13 @@ const facts=computed(()=>{
         <span class="metric-key">{{i===3?'周一至周日':'占未完成'}}</span>
       </button>
   </div>
+  <div class="action-panel">
   <WorkAssistant class="home-assistant"/>
   <div class="extras">
     <WorkBrief v-if="visible('跟进与简报')" :facts="facts"/>
-    <SalesLaunch class="sales-launch"/>
+    <div v-if="projects.size" class="sales-launch"><SalesLaunch/></div>
     <details class="layout">
-      <summary>首页布局</summary>
+      <summary><Icon name="grid"/>首页布局</summary>
       <div class="layout-panel">
         <label><input type="checkbox" :checked="visible('跟进与简报')" @change="toggle('跟进与简报')"> 跟进与简报</label>
         <div v-for="(group,i) in layout.groups" :key="i">
@@ -200,17 +209,20 @@ const facts=computed(()=>{
       </div>
     </details>
   </div>
+  </div>
   <div class="columns" :class="{single:layout.groups.some(g=>!g.some(visible))}">
     <div class="stack" v-show="layout.groups[0].some(visible)">
       <article v-show="visible('今日重点')" :style="order(0,'今日重点')">
         <h2><Icon name="bolt"/>{{metrics[current]?.label||'今日重点'}}<button v-if="current>=0" @click="select(current)">返回重点</button><RouterLink v-else to="/tasks">全部任务 ›</RouterLink></h2>
-        <WorkPlan v-if="current<0&&store.data?.backup"/>
+        <WorkPlan v-if="current<0&&store.data?.backup">
+          <template #items="{rows}">
+            <HomeTaskRow v-for="r in rows" :key="r.task.id" :task="r.task" :to="taskLink(r.task)" :highlight="!!r.highlight" :list="listOf(r.task)" :project="projectOf(r.task)"
+              :late="r.late" :reason="r.reason||r.alert?.trigger" :age="r.age"/>
+          </template>
+        </WorkPlan>
         <template v-else>
-        <RouterLink class="line" :class="{urgent:late(t)}" v-for="t in focus.slice(0,more?focus.length:5)" :key="t.id" :to="taskLink(t)">
-          <em :class="{risk:late(t)}">#{{t.number}}</em>
-          <span><b>{{t.title}}</b><small>{{[projects.get(t.projectId||'')?.name,listOf(t)?.name||'待分类',t.status==='done'?t.completedDate:t.dueDate?'截止 '+t.dueDate.slice(5):''].filter(Boolean).join('　·　')}}</small></span>
-          <i :class="{risk:late(t),wait:t.status==='waiting',done:t.status==='done'}">{{late(t)?'已逾期':statusLabels[t.status]}}</i>
-        </RouterLink>
+        <HomeTaskRow v-for="t in focus.slice(0,more?focus.length:5)" :key="t.id"
+          :task="t" :to="taskLink(t)" :list="listOf(t)" :project="projectOf(t)" :late="late(t)"/>
         <p v-if="!focus.length" class="empty">{{current<0?'当前没有需要优先处理的任务':'暂无相关任务'}}</p>
         <button class="expand" v-if="focus.length>5" @click="more=!more">{{more?'收起':'展开其余 '+(focus.length-5)+' 项'}}</button>
         </template>
@@ -218,16 +230,23 @@ const facts=computed(()=>{
       <article v-show="visible('项目动态')" :style="order(0,'项目动态')" v-if="projectCards.length">
         <h2><Icon name="folder"/>项目动态<RouterLink to="/projects">全部项目 ›</RouterLink></h2>
         <div class="projects">
-          <RouterLink v-for="p in projectCards" :key="p.id" :to="{name:'projects',query:{project:p.id}}">
-            <div class="meter" :style="{'--fill':(100*p.done/(p.done+p.pending))+'%'}"><span>{{Math.round(100*p.done/(p.done+p.pending))}}%</span></div>
-            <b>{{p.name}}</b><small :class="{risk:p.late}">{{p.pending}} 项待办 {{p.late?' · '+p.late+' 项逾期':''}}</small>
-            <small>已完成 {{p.done}} / {{p.pending+p.done}}</small>
+          <RouterLink v-for="p in projectCards" :key="p.id" :to="{name:'projects',query:{project:p.id}}" :style="{'--tone':p.tone}">
+            <div class="project-title"><WorkspaceEmblem kind="project" :name="p.name" :icon="p.icon"/><b :title="p.name">{{p.name}}</b></div>
+            <div class="completion"><small>已完成 {{p.done}} / {{p.pending+p.done}}</small><strong>{{p.progress}}%</strong></div>
+            <div class="progress"><i :style="{width:p.progress+'%'}"/></div>
+            <div class="counts"><small>{{p.pending}} 项待办</small><small v-if="p.late" class="risk">{{p.late}} 项逾期</small></div>
           </RouterLink>
         </div>
       </article>
       <article v-show="visible('本周完成')" :style="order(0,'本周完成')">
-        <h2><Icon name="report"/>本周完成 · {{completed.length}} 项<RouterLink to="/reports">工作报告 ›</RouterLink></h2>
-        <div class="chart"><div v-for="(d,i) in week" :key="d.label" :class="{now:i===weekday}">{{i>weekday?'':d.count}}<div :style="{height:(2+d.count/max*52)+'px'}"/>周{{d.label}}</div></div>
+        <h2><Icon name="report"/>本周完成 <span class="total">{{completed.length}} 项</span><RouterLink to="/reports">工作报告 ›</RouterLink></h2>
+        <div class="chart" role="img" :aria-label="trendLabel">
+          <div v-for="(d,i) in week" :key="d.label" :class="{now:i===weekday,future:i>weekday}">
+            <span>{{i>weekday?'':d.count}}</span>
+            <div class="track"><i :style="{height:100*d.count/max+'%'}"/></div>
+            <span>周{{d.label}}</span>
+          </div>
+        </div>
       </article>
     </div>
     <div class="stack" v-show="layout.groups[1].some(visible)">
@@ -243,46 +262,64 @@ const facts=computed(()=>{
       </article>
       <article v-show="visible('最近听记')" :style="order(1,'最近听记')" v-if="meetings.length">
         <h2><Icon name="mic"/>最近听记<RouterLink to="/meetings">全部 ›</RouterLink></h2>
-        <RouterLink v-for="m in meetings" :key="m.id" class="note" :to="{name:'meetings',query:{id:m.id}}"><b>{{m.title}}</b><small>{{m.pending}} 项待办</small></RouterLink>
+        <RouterLink v-for="m in meetings" :key="m.id" class="note" :to="{name:'meetings',query:{id:m.id}}"><span class="wave" aria-hidden="true"><i v-for="n in 5" :key="n"/></span><span><b :title="m.title">{{m.title}}</b><small>{{m.pending}} 项待办</small></span></RouterLink>
       </article>
-      <RouterLink class="review" to="/reviews"><Icon name="review"/>每日复盘<span>记录今天的收获 ›</span></RouterLink>
+      <RouterLink class="review" to="/reviews">
+        <span><b>每日复盘</b><small>记录今天的收获 <Icon name="right"/></small></span>
+        <svg class="dusk" viewBox="0 0 190 80" aria-hidden="true">
+          <path fill="#ffe4b1" d="M136 10a16 16 0 1 0 17 20 19 19 0 0 1-17-20"/>
+          <path fill="#eeeaff" d="m103 18 1 3 3 1-3 1-1 3-1-3-3-1 3-1ZM166 14l1 2 2 1-2 1-1 2-1-2-2-1 2-1Z"/>
+          <path fill="#897dcc" d="M0 80 86 33l31 18 40-15 33 13v31Z"/>
+          <path fill="#514e94" d="m0 80 48-23 36-12 49 16 57-31v50Z"/>
+          <path fill="#292d5b" d="M0 80 85 62l30 7 75-20v31Z"/>
+        </svg>
+      </RouterLink>
     </div>
   </div>
 </section>
 </template>
 
 <style scoped>
-.home{position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr);font-size:14px;color:var(--text);font-variant-numeric:tabular-nums}
-.home-assistant{margin:0 18px}
-@media(max-width:650px){.home-assistant{margin-inline:9px}}
+.home{position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr);font-size:14px;color:var(--text);font-variant-numeric:tabular-nums;container-type:inline-size;--inset:16px;--glass:linear-gradient(122deg,#1a2038,#14182b);--edge:1px solid #96a8f32b}
+ .classic-canvas>div>.page.home{gap:14px}
+.home-assistant{border:0;background:transparent}
+.home-assistant :deep(.ask-row label span){filter:drop-shadow(0 0 6px #9b89ff88)}
+.home-assistant :deep(.ask-row .question){background:#0e1428ba;border-color:#a8a7ff40}
+.home-assistant :deep(.ask-submit:disabled){color:#d1caff;background:#a598ff2a}
 .home a,.home button{color:inherit;text-decoration:none;cursor:pointer}
 .home button{background:none;border:0;font:inherit}
-.home svg{width:18px;height:18px;flex:none}
+.add svg,.entry svg,.review small svg,.next-up svg,.layout summary svg{width:18px;height:18px;flex:none}
 .vista,article,.home .review{border:1px solid var(--line);border-radius:16px;background:var(--panel);overflow:hidden;min-width:0}
-.vista{position:relative;padding:36px 32px;min-height:222px;display:flex;flex-direction:column;justify-content:center;background:none;overflow:visible;border:0}
-.home:before{content:'';position:absolute;inset:0 -1px -16px;background:linear-gradient(165deg,#111730,#0b0f1e);z-index:-2;border-radius:22px}
-.home{border-radius:22px;overflow:hidden;padding-bottom:18px!important}
-.stats,.columns{margin:0 18px}
+.vista{position:relative;padding:24px 32px 12px;min-height:186px;display:flex;flex-direction:column;justify-content:center;background:none;overflow:visible;border:0}
+.home:before{content:'';position:absolute;inset:0;background:linear-gradient(165deg,#111730,#0b0f1e);z-index:-2;border-radius:22px}
+.home{border-radius:22px;padding-bottom:var(--inset)!important}
+.stats,.columns,.action-panel{margin:0 var(--inset)}
 .vista :deep(.visual-mark){display:none}
 .vista :deep(.page-heading){margin:0;padding:0;min-height:0}
 .vista :deep(.page-heading-copy){display:flex;flex-direction:column-reverse;align-items:start;gap:8px}
 .vista :deep(.hero-date){margin:0;font-weight:500;font-size:13px;color:#c8c5df}
-.vista :deep(h1){font-size:39px;line-height:1.25}
+.vista :deep(h1){font-size:35px;line-height:1.25}
 .vista p{margin:10px 0 0;line-height:1.65;color:#e1defa;max-width:46%;text-shadow:0 1px 5px #16132b}
- .vista strong{white-space:nowrap}
-strong,.home .risk{color:var(--red)}
+.vista strong{white-space:nowrap}
+.vista :deep(.landscape){height:388px;border-radius:22px 22px 0 0;inset-inline:0}
+.vista :deep(.planet){width:184px;top:53%}
+.home .next-up{display:flex;align-items:center;gap:8px;margin-top:12px;max-width:49%;font-size:13px;color:#e6e6ff}
+.next-up time{white-space:nowrap;font-weight:600;color:#beb5ff}
+.next-up span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home .next-up svg{width:15px;color:#bdb6ff}
+.home .next-up:hover span{text-decoration:underline;text-underline-offset:4px}
+.vista strong,.home .risk{color:#ff9caa}
 .home .add{display:flex;align-items:center;gap:6px;position:absolute;right:22px;top:20px;padding:10px 15px;border-radius:10px;background:#1619348c;backdrop-filter:blur(14px);border:1px solid #ffffff6e;color:white;box-shadow:inset 0 1px #ffffff33;font-weight:650;font-size:13px}
 .home .add:hover{background:#323b71}
-.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
-.stats{container-type:inline-size}
-.stats button{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 6px;text-align:left;padding:14px 16px;position:relative;isolation:isolate;border-radius:16px;overflow:hidden;border:1px solid color-mix(in srgb,var(--tone) 34%,#161b36);background:radial-gradient(ellipse at 90% 50%,color-mix(in srgb,var(--tone) 18%,transparent),transparent 69%),linear-gradient(110deg,#151831ed,#141831ca);backdrop-filter:blur(15px);box-shadow:inset 0 1px #ffffff12,0 5px 20px #05061c2b}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;container-type:inline-size}
+.stats button{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 6px;text-align:left;padding:12px 16px;position:relative;isolation:isolate;border-radius:16px;overflow:hidden;border:1px solid color-mix(in srgb,var(--tone) 34%,#161b36);background:radial-gradient(ellipse at 90% 50%,color-mix(in srgb,var(--tone) 18%,transparent),transparent 69%),linear-gradient(110deg,#151831ed,#141831ca);backdrop-filter:blur(15px);box-shadow:inset 0 1px #ffffff12,0 5px 20px #05061c2b}
 .stats button:before{content:'';position:absolute;top:0;left:9%;width:48%;height:1px;background:linear-gradient(90deg,transparent,var(--tone),transparent)}
 .metric-label{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:#f4f3ff}
 .metric-label svg{color:var(--tone);width:17px;height:17px}
-.stats b{grid-column:1;font-size:31px;color:var(--tone);line-height:1.17;font-weight:700}
+.stats b{grid-column:1;overflow-wrap:anywhere;font-size:30px;color:var(--tone);line-height:1.17;font-weight:700}
 .stats b span{font-size:12px;margin-left:6px;color:#bfbed2;font-weight:450}
 .metric-note{grid-column:1;color:#bfbed2;font-size:12px;line-height:1.45}
-.dial,.mini-week{grid-area:1/2/3/3;width:clamp(54px,6.3cqi,68px);color:var(--tone)}
+.dial,.mini-week{grid-area:1/2/3/3;width:clamp(49px,5.8cqi,62px);color:var(--tone)}
 .metric-key{grid-area:3/2;text-align:center;color:#b5b8d0;font-size:10px;white-space:nowrap}
 .dial{position:relative;display:grid;place-items:center;aspect-ratio:1;font-size:12px;font-weight:650}
 .dial svg{width:100%;height:100%;position:absolute;overflow:visible}
@@ -305,97 +342,148 @@ strong,.home .risk{color:var(--red)}
 @container(max-width:400px){
  .stats button{padding:10px;gap:4px}
  .metric-label{grid-column:1/3}
- .metric-key{font-size:9px}
- .metric-note{font-size:10px;white-space:nowrap}
+ .metric-note{font-size:11px;grid-column:1/-1}
+ .metric-key{display:none}
  .dial,.mini-week{grid-area:2/2;width:46px;font-size:10px}
  .mini-week{height:32px}
  .stats b{font-size:25px}
 }
-.columns,.stack{display:grid;align-items:start;gap:16px;min-width:0}
-.columns{grid-template-columns:minmax(0,1.85fr) minmax(275px,1fr)}
-.stack{grid-template-columns:minmax(0,1fr)}
-article{padding:18px 20px 12px;background:radial-gradient(ellipse 85% 160px at 0 0,#796cff15,transparent),linear-gradient(135deg,#1c1c2b,#181923);border-color:#37374a}
-.stack:nth-child(2) article{background:radial-gradient(ellipse 90% 130px at 0 0,#459dda18,transparent),#191b27}
-.stack:nth-child(2) h2 svg,.scheduled time{color:#86dfff}
-.home h2 svg{filter:drop-shadow(0 0 6px #957eff88)}
-.home .review{background:linear-gradient(112deg,#292344,#22223c 62%,#253657);border-color:#484267}
-.home .review span{color:#ccc4fc}
-.home .line small{color:#acaec2}
-.home .line i{border:1px solid color-mix(in srgb,currentColor 20%,transparent)}
-.scheduled{position:relative}
-.scheduled+.scheduled:before{content:'';position:absolute;height:calc(100% - 16px);width:1px;background:#86dfff55;left:57px;bottom:calc(50% + 8px)}
-.home h2,.entry,.review,.scheduled,.line{display:flex;align-items:center;gap:10px}
-.home h2{font-size:16px;margin:0 0 10px;line-height:26px}
-h2 svg,.review svg,.scheduled time{color:var(--focus)}
-.home h2 :is(a,button),.home .expand,.entry span,.review span{margin-left:auto;font-size:13px;font-weight:500;color:var(--muted)}
+.action-panel,article,.home .review{min-width:0;border:var(--edge);background:var(--glass);box-shadow:inset 0 1px #ffffff06;border-radius:14px}
+.action-panel{background:linear-gradient(105deg,#232443fa,#131b32f5 70%);position:relative;z-index:2}
+.extras{display:flex;align-items:baseline;gap:10px;margin-inline:14px;padding-block:5px;font-size:13px}
+.home-assistant+.extras{border-top:1px solid #ffffff12}
+.extras .brief{min-width:0;flex:1}
+.extras:has(.brief[open]){flex-wrap:wrap}
+.extras .brief[open]{flex-basis:100%}
+.layout:only-child{margin-left:auto}
+.extras .sales-launch{margin-left:auto}
+.sales-launch :deep(.ui-button),.layout summary{display:flex;align-items:center;gap:6px;min-height:30px;font-size:12px;color:#c9cce2;border:0;background:transparent;border-radius:7px;padding:4px 8px;cursor:pointer;white-space:nowrap}
+.sales-launch :deep(.ui-button){background:#a699ff18;color:#cec5ff}
+.layout{position:relative}
+.layout summary{list-style:none}
+.layout summary::-webkit-details-marker{display:none}
+.home .layout summary svg{width:15px}
+.layout summary:hover,.layout[open] summary,.sales-launch :deep(.ui-button:hover){background:#ffffff12;color:#eeeaff}
+.layout-panel{position:absolute;right:0;top:36px;padding:13px;width:min(238px,75vw);border-radius:12px;background:#1e2031;border:1px solid #514e69;box-shadow:0 12px 35px #02051188;color:var(--text)}
+.layout-panel>div{border-top:1px solid #ffffff14;margin-top:8px;padding-top:6px}
+.setting,.layout-panel label{display:flex;align-items:center}
+.layout-panel label{flex:1;gap:8px;cursor:pointer;min-height:30px}
+.layout-panel input{width:15px;height:15px;accent-color:var(--accent);margin:0}
+.layout-panel button{padding:6px 8px;color:var(--focus)}
+.layout-panel button:hover:enabled{background:#9686ee22;border-radius:6px}
+.layout-panel button:disabled{opacity:.3;cursor:default}
+.columns,.stack{display:grid;align-items:start;gap:14px;min-width:0}
+.columns{grid-template-columns:minmax(0,1.72fr) minmax(282px,1fr)}
+.stack,.columns.single{grid-template-columns:minmax(0,1fr)}
+.home article{padding:15px 18px 12px;container-type:inline-size;--section:#b7acff}
+.stack:nth-child(2) article{--section:#83d9ff;background:linear-gradient(128deg,#17253e,#14192c 80%)}
+.home h2,.entry,.scheduled,.note,.review{display:flex;align-items:center;gap:9px}
+.home h2{font-size:16px;margin:0 0 7px;line-height:26px}
+.home h2 svg{color:var(--section);width:27px;height:27px;border-radius:8px;padding:5px;background:color-mix(in srgb,currentColor 12%,transparent)}
+.home h2 :is(a,button),.home .expand,.entry span{margin-left:auto;font-size:12px;font-weight:500;color:#b5bbd5}
 .home h2 :is(a,button):hover,.home .expand:hover,.home a:hover b{color:var(--focus)}
-.home .line,.entry,.scheduled,.note{padding:13px 6px;margin:0 -6px;min-width:0}
-.home :is(.line,.note,.entry,.scheduled)+:is(.line,.note,.entry,.scheduled){border-top:1px solid var(--line)}
-.home :is(.line,.note,.entry,.scheduled,.review,.projects a):hover{background:var(--active);border-radius:9px}
-.home :is(.line b,.note b,.projects b,small,.note){display:block;overflow-wrap:anywhere}
-.home small,.home em,.empty{font-size:12px;color:var(--muted);font-style:normal}
-.home small{margin-top:6px;line-height:1.45}
-.home .line em{min-width:34px;text-align:center;line-height:27px;background:#a89cff12;border-radius:8px;color:#b7afff}.home .urgent em{color:#ff9caa;background:#fc688d18}
-.home b{line-height:1.45;font-weight:620}
-.line i{flex:none;margin-left:auto;color:var(--focus);font-size:12px;font-style:normal;background:var(--active);padding:4px 8px;border-radius:7px}
-.line i.wait{color:var(--amber);background:#efbd8014}
-.line i.done,.entry svg{color:var(--green)}
-.line i.risk{background:#f48da315;color:var(--red)}
 .home .expand{display:block;margin:auto;padding:9px}
-.empty{padding:13px 0;font-size:14px}
-.scheduled time{flex:none;width:55px;justify-content:space-between;font-weight:600;font-size:13px;display:flex;align-items:center;gap:0}
-.scheduled time:after{content:'';height:7px;width:7px;border-radius:50%;background:currentColor;box-shadow:0 0 0 4px var(--active)}
-.projects,.chart{display:grid;gap:10px;margin:14px 0 6px;grid-template-columns:repeat(auto-fit,minmax(min(146px,100%),1fr))}
-.projects a{--ring:#b29aff;padding:13px;background:linear-gradient(145deg,color-mix(in srgb,var(--ring) 14%,#11152a),#12182a);border:1px solid #ffffff14;border-radius:12px}
-.projects a:nth-child(2){--ring:#65deff}
-.projects a:nth-child(3){--ring:#6defcc}
-.meter{display:grid;place-items:center;float:right;width:45px;height:45px;border-radius:50%;background:conic-gradient(var(--ring) var(--fill),#ffffff17 0);margin-left:5px}
-.meter span{display:grid;place-items:center;background:#191d35;border-radius:50%;width:38px;height:38px;font-size:11px;color:var(--ring)}
-.home article{background:linear-gradient(125deg,#1d203acc,#10162bf5);border:1px solid #8095e03b;backdrop-filter:blur(24px);box-shadow:inset 0 1px #ffffff08}
-.home .stack:nth-child(2) article{background:linear-gradient(140deg,#183051d9,#10152afb)}
-.home h2 svg{color:#ffc580}
-.home .scheduled.next{background:linear-gradient(92deg,#4ca7ff27,transparent);border-radius:8px}
-.home .next time{color:#72f4ff}
-.home .next time:after{box-shadow:0 0 12px 3px #5aebff9c}
-.home .line{padding-block:11px}
-.home .line b{font-size:15px}
-.home .line small{color:#b4bad1}
-.home .line i{font-style:normal}
-.home .line+.line{border-color:#ffffff12}
-.home .review{background:linear-gradient(125deg,#503977,#213966)}
-.chart{grid-template-columns:repeat(7,1fr);align-items:end;text-align:center;font-size:12px;color:var(--muted)}
-.chart div div{margin:6px auto;background:linear-gradient(#a593ff,#6054b1);width:65%;max-width:42px;border-radius:5px}
-.chart .now{color:var(--focus)}
-.chart .now div{background:linear-gradient(#85fff5,#3882d8);box-shadow:0 0 16px #54baff55}
-.review{padding:18px 20px;font-weight:600}
-@media(max-width:1120px){.stats{gap:8px}.columns{grid-template-columns:minmax(0,1.6fr) minmax(235px,1fr)}}
-@media(max-width:940px){.columns{grid-template-columns:minmax(0,1fr)}.vista{padding:22px}.home .add{right:12px;top:12px}}
-@media(max-width:1020px){.stats{grid-template-columns:1fr 1fr}}
-@media(max-width:650px){.stats,.columns{margin:0 9px}.vista{padding:19px 15px;min-height:199px;align-items:flex-start}.vista p{max-width:56%;font-size:12px;margin:5px 0 10px}.vista :deep(h1){font-size:26px}.agenda-count{display:none}.home .add{position:static;padding:6px 9px;font-size:12px}.home article{padding:13px}.home .line em{display:none}.home .line{gap:6px}.home .line b{font-size:14px}.chart{gap:3px}}
-@media(max-width:380px){.vista p{max-width:54%}.stats button{padding:8px 6px}.stats .metric-key{font-size:9px}.stats .metric-note{white-space:normal}}
+.home .work-plan :deep(.top){font-size:12px;padding:0 0 3px;min-height:20px}
+.home .work-plan :deep(details){padding-top:8px;border-top:1px solid #ffffff12}
+.home .work-plan :deep(summary){font-size:12px;color:#aeb6d0;line-height:22px}
+.home .work-plan :deep(summary:hover){color:var(--focus)}
+.home .work-plan :deep(p),.empty{color:#aeb6d0;line-height:1.6;font-size:13px;margin:0;padding:13px 0 16px}
+.home .entry,.home .scheduled,.home .note{padding:12px 6px;margin:0 -6px;min-width:0;line-height:1.5}
+.entry+.entry,.note+.note{border-top:1px solid #ffffff10}
+.home :is(.note,.entry,.scheduled):hover{background:#adadff10;border-radius:8px}
+.home small{display:block;font-size:12px;color:#b1b7d0}
+.home b{font-weight:600;line-height:1.5;overflow-wrap:anywhere}
+.entry svg{color:var(--green)}
+.entry+.entry svg{color:#b9aaff}
+.entry span{color:var(--focus);font-weight:650}
+.scheduled{position:relative;font-size:13px}
+.scheduled+.scheduled:before{content:'';position:absolute;height:calc(100% - 12px);width:1px;background:#86dfff47;left:57px;bottom:calc(50% + 6px)}
+.scheduled time{flex:none;width:55px;justify-content:space-between;font-weight:600;display:flex;align-items:center;color:#a9b2d9}
+.scheduled time:after{content:'';height:7px;width:7px;border-radius:50%;background:currentColor;box-shadow:0 0 0 4px #98aaff13}
+.home .scheduled.next{background:linear-gradient(92deg,#4ca7ff24,transparent);border-radius:8px}
+.home .next time{color:#72eaff}
+.home .next time:after{box-shadow:0 0 9px 2px #5aebff9c}
+.home .scheduled b,.note b,.project-title b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.note small{margin-top:3px}
+.wave{display:flex;gap:2px;align-items:center;justify-content:center;flex:none;width:32px;height:32px;border-radius:9px;color:#e6b2fa;background:#d997ff16}
+.wave i{width:2px;height:6px;background:currentColor;border-radius:2px}
+.wave i:nth-child(2){height:13px}.wave i:nth-child(3){height:19px}.wave i:nth-child(4){height:10px}
+.home .review{order:4;position:relative;isolation:isolate;background:radial-gradient(ellipse at 80% 105%,#a0759e,transparent 49%),linear-gradient(116deg,#292948,#403d74);padding:16px 20px;min-height:80px}
+.home .review small{display:flex;align-items:center;margin-top:5px;color:#ddd7ff}
+.home .review .dusk{position:absolute;z-index:-1;bottom:0;right:0;width:min(190px,61%);height:auto;mask-image:linear-gradient(90deg,transparent,#000 33%)}
+.home .review:hover{border-color:#b29aff88}
+.projects{display:grid;gap:10px;margin:13px 0 4px;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr))}
+.projects a{display:grid;grid-template-rows:1fr auto 5px auto;gap:8px;min-width:0;padding:12px;border:1px solid color-mix(in srgb,var(--tone) 20%,transparent);border-radius:11px;background:linear-gradient(120deg,color-mix(in srgb,var(--tone) 10%,#13172a),#12182a)}
+.project-title,.completion,.counts{display:flex;align-items:center;gap:7px}
+.project-title{--emblem-size:29px;align-self:start}
+.project-title b{font-size:14px}
+.completion,.counts{justify-content:space-between;flex-wrap:wrap;align-self:end}
+.completion strong{color:var(--tone);font-size:15px}
+.progress{height:5px;border-radius:5px;background:#ffffff15}
+.progress i{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,color-mix(in srgb,var(--tone) 68%,#6575dc),var(--tone))}
+.home .projects a:hover{border-color:var(--tone)}
+@container(max-width:509px){
+ .projects{grid-template-columns:minmax(0,1fr);gap:6px}
+ .projects a{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto 5px auto;gap:6px;padding:9px 10px}
+ .progress,.counts{grid-column:1/-1}
+ .completion{align-self:center}
+ .completion small{display:none}
+}
+.home article:has(.chart){--section:var(--green)}
+.total{color:var(--green);font-size:13px;font-weight:550}
+.chart{display:grid;gap:6px;margin:12px 0 2px;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center;font-size:12px;color:#b4bad0}
+.chart>div{display:grid;gap:6px;justify-items:center;align-items:end}
+.chart .track{height:54px;width:min(60%,34px);border-radius:5px;background:#ffffff0b;display:flex;align-items:end;overflow:hidden}
+.track i{display:block;width:100%;border-radius:5px;background:linear-gradient(#b3a4ff,#786bd6)}
+.chart .future{opacity:.56}
+.chart .now{color:#84eadd;font-weight:600}
+.chart .now i{background:linear-gradient(#83f5dc,#459ac9)}
+@container(max-width:875px){
+ .stats{gap:9px}
+ .columns{grid-template-columns:minmax(0,1.55fr) minmax(245px,1fr)}
+ .vista{padding-inline:22px}
+ .home .add{right:15px;top:14px}
+}
+@container(max-width:760px){
+ .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .columns{grid-template-columns:minmax(0,1fr)}
+ .vista :deep(.planet){left:69%;width:158px}
+ .home .add{padding:7px 10px}
+}
+@container(max-width:600px){
+ .stats,.columns,.action-panel{margin-inline:9px}
+ .home article{padding:13px}
+ .vista{padding:18px 15px 5px;align-items:flex-start;min-height:169px}
+ .vista :deep(h1){font-size:26px}
+ .vista :deep(.hero-date){font-size:12px}
+ .vista :deep(.planet){left:77%;width:40%;max-width:155px}
+ .vista :deep(.planet strong){font-size:24px}
+ .vista :deep(.planet div){font-size:10px}
+ .vista p,.home .next-up{max-width:55%;font-size:12px;margin:6px 0 10px;gap:4px}
+ .next-up span,.next-up svg:last-child{display:none}
+ .home .add{position:static;padding:6px 9px;font-size:12px}
+ .extras{margin-inline:10px;gap:4px}
+ .layout summary,.sales-launch :deep(.ui-button){padding-inline:5px}
+ .extras :deep(.brief summary){font-size:12px;gap:4px}
+ .extras :deep(.brief summary span){font-size:11px;padding:2px 4px}
+}
+@container(max-width:365px){
+ .stats button{padding:8px}
+ .extras :deep(.brief summary svg:first-child),.layout summary svg{display:none}
+ .extras :deep(.brief summary span){display:none}
+ .layout summary,.sales-launch :deep(.ui-button){padding-inline:4px}
+}
 .home.background :deep(*),.home.background .next time:after{animation-play-state:paused!important}
 @media(prefers-reduced-motion:no-preference){
  .home .next time:after{animation:beacon 2.8s ease-in-out infinite}
- .home .chart div div{transform-origin:bottom;animation:rise .7s ease-out}
- .home .stats button,.home .projects a{transition:transform .25s,border-color .25s,box-shadow .25s}
- .home .stats button:after{content:'';position:absolute;inset:0;background:linear-gradient(110deg,transparent 34%,#ffffff24 50%,transparent 66%);transform:translateX(-100%);pointer-events:none}
+ .chart i,.progress i{animation:rise .65s ease-out;transform-origin:bottom}
+ .progress i{animation-name:fill-bar;transform-origin:left}
+ .stats button,.projects a,.review{transition:transform .2s,border-color .2s,box-shadow .2s}
 }
 @media(hover:hover) and (prefers-reduced-motion:no-preference){
- .home .stats button:hover,.home .projects a:hover{transform:translateY(-3px)}
- .home .projects a:hover{border-color:var(--ring)}
- .home .stats button:hover:after{transform:translateX(100%);transition:transform .65s}
+ .stats button:hover,.projects a:hover{transform:translateY(-2px)}
 }
 @keyframes beacon{0%,100%{box-shadow:0 0 7px 2px #5aebff80,0 0 0 0 #62e9ff61}70%{box-shadow:0 0 13px 3px #5aebffbd,0 0 0 7px #62e9ff00}}
 @keyframes rise{from{transform:scaleY(.05)}}
-.extras .sales-launch{align-self:flex-start;flex:none;font-size:12px;min-height:32px;height:auto}
-.extras{display:flex;align-items:start;gap:12px;margin:0 18px;font-size:13px}
-.extras>:first-child:not(.layout){flex:1;min-width:0}
-.layout{position:relative;margin-left:auto;color:var(--muted)}
-.layout summary{cursor:pointer}
-.layout-panel{position:absolute;right:0;top:26px;z-index:6;padding:14px;width:min(230px,72vw);border-radius:12px;background:var(--panel,#22212c);border:1px solid #9587cb55;box-shadow:0 8px 28px #0003;color:var(--text)}
-.layout-panel>div{border-block-start:1px solid #9587cb44;margin-top:8px;padding-top:6px}
-.setting{display:flex;align-items:center}.setting label{flex:1}
-.layout button{color:inherit;border:0;background:transparent;cursor:pointer;padding:6px 8px}
-.layout button:hover{background:#9686ee22;border-radius:6px}.layout button:disabled{opacity:.3}
-.columns.single{grid-template-columns:1fr}
+@keyframes fill-bar{from{transform:scaleX(0)}}
 </style>

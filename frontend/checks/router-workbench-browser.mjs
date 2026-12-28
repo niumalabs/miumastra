@@ -97,7 +97,10 @@ try{
   }
   await waitFor(()=>evaluate("document.querySelector('.classic-nav-link')!==null"),'workspace')
   await waitText('.home h2','今日重点')
-  if(process.env.NIUMA_CATALOG_CHECK==='1'){
+  if(process.env.NIUMA_HOME_CHECK==='1'){
+    const {checkHome}=await import('./home-browser.mjs')
+    await checkHome({evaluate,command,waitFor,click,waitText,workspaceDirectory,formal})
+  }else if(process.env.NIUMA_CATALOG_CHECK==='1'){
     const {checkCatalog}=await import('./catalog-browser.mjs')
     const demo=db??openDatabase(join(workspaceDirectory,'workspace.sqlite'))
     try {
