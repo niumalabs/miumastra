@@ -136,7 +136,8 @@ async function saveProject(input:ProjectInput){
           <progress aria-label="任务进度" :value="scope.ratio" max="100"/>
         </div>
       </section>
-      <WorkspaceHeader v-else :title="scope.name" kind="project" :project-status="scope.status||'active'"/>
+      <WorkspaceHeader v-else :title="scope.name" :summary="sections[projectSection]" kind="project"
+        :scene="projectSection" :project-status="scope.status||'active'"/>
       <SalesHub :key="scope.id" :section="projectSection" :project-id="scope.id"/>
       <WorkPlan v-if="projectSection==='overview'" :project-id="scope.id"/>
       <WorkAssistant v-if="projectSection==='overview'" :key="scope.id" :project-id="scope.id"/>

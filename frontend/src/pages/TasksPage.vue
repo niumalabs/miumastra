@@ -7,6 +7,7 @@ import TaskBatch from '../components/TaskBatch.vue'
 import { matchesTaskSearch, normalizeSearch } from '../composables/task-search'
 import WorkspaceTodayRail from '../components/WorkspaceTodayRail.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import type { SceneName } from '../components/scenes/scene'
 import type { EmblemKind } from '../components/WorkspaceEmblem.vue'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { taskTabFor, taskViewFor } from '../workspace-navigation'
@@ -318,17 +319,18 @@ const detailScope=computed(()=>{
 const searchLabel=computed(()=>detailScope.value==='list'?'搜索本清单':detailScope.value==='project'?'搜索本项目':'搜索任务')
 const catalogKind=computed(()=>detailScope.value==='list'||detailScope.value==='project'?detailScope.value:undefined)
 const canViewDeleted=computed(()=>route.name==='tasks'&&!!taskTabFor(route)&&!batching.value&&store.data?.hasDeletedTasks)
-const heading=computed<{title:string;kind:EmblemKind;summary?:string;date?:string}>(()=>{
+const heading=computed<{title:string;kind:EmblemKind;scene?:SceneName;summary?:string;date?:string}>(()=>{
   if(props.scope==='today')return {title:'今日任务',kind:'today',date:formattedToday.value}
-  if(props.scope==='upcoming')return {title:'最近 7 天',kind:'calendar',summary:day.value+' 至 '+through.value+' · 北京时间'}
+  if(props.scope==='upcoming')return {title:'最近 7 天',kind:'calendar',scene:'upcoming',summary:day.value+' 至 '+through.value+' · 北京时间'}
   if(props.scope==='inbox')return {title:'待分类',kind:'inbox',summary:'收集箱中尚未分配清单的任务'}
-  if(props.scope==='quadrants')return {title:'四象限',kind:'quadrants',summary:'高优先级为重要，今日到期或逾期为紧急'}
+  if(props.scope==='quadrants')return {title:'四象限',kind:'quadrants'}
   if(completeOnly.value)return {title:'已完成',kind:'done',summary:'按完成日期归档 · 共 '+complete.value+' 项'}
   if(filterMode.value)return {title:'筛选器',kind:'filters',summary:'保存的筛选条件可在日历中复用'}
   const closed=scoped.value.length-pending.value-complete.value
   return {
     title:scheduledLabel.value||scopeName.value||(messageId.value?'消息关联任务':meetingId.value?'听记关联任务':'全部任务'),
     kind:catalogKind.value||(scheduledLabel.value?'calendar':'tasks'),
+    scene:scheduledLabel.value?'timeline':messageId.value?'messages':meetingId.value?'meetings':undefined,
     summary:(archivedList.value?'已归档 · ':'')+'共 '+scoped.value.length+' 项任务'+(closed>0?' · 含已关闭 '+closed+' 项':''),
   }
 })
@@ -350,8 +352,11 @@ onMounted(()=>{
     <WorkspaceHeader v-bind="heading" class="task-intro"
       :project-status="catalogKind==='project'?(projectIndex.get(projectId)?.status||'active'):undefined"
       :class="{'day-cover':props.scope==='today','has-summary':!catalogKind&&props.scope!=='quadrants','list-intro':catalogKind==='list'}">
+      <template v-if="props.scope==='quadrants'" #summary>
+        <p>高优先级为重要，<span class="urgency-hint">今日到期或逾期为紧急</span></p>
+      </template>
       <template v-if="props.scope==='today'" #decoration>
-        <svg class="sunrise" aria-hidden="true" viewBox="0 0 510 160" preserveAspectRatio="xMaxYMid slice">
+        <svg class="sunrise" data-scene="today" aria-hidden="true" viewBox="0 0 510 160" preserveAspectRatio="xMaxYMid slice">
           <defs>
             <linearGradient id="morning168" x2=".24" y2="1">
               <stop stop-color="#46447a"/><stop offset=".52" stop-color="#b57690"/><stop offset="1" stop-color="#ffc183"/>
@@ -576,6 +581,7 @@ onMounted(()=>{
 .task-action-menu :deep(.ui-button:hover),.task-action-menu :deep(.ui-button:focus-visible){background:var(--control-hover);color:var(--text);outline-offset:-2px}
 .legacy-show-more{margin-top:5px}
 .quadrant-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.urgency-hint{display:inline-block;max-width:100%}
 .quadrant-grid .quadrant-card{--tone:var(--muted);background:var(--surface-subtle);padding:0;min-height:120px}
 .quadrant-card[data-quadrant=urgent-important]{--tone:var(--red)}
 .quadrant-card[data-quadrant=important]{--tone:var(--blue)}

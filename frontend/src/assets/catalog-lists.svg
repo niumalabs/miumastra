@@ -29,7 +29,7 @@
     <linearGradient id="blue" x2="0" y2="1">
       <stop stop-color="#9c7bdc"/><stop offset=".22" stop-color="#775bc5"/><stop offset="1" stop-color="#4b489d"/>
     </linearGradient>
-    <linearGradient id="wing" x1=".5" x2=".8" y2="1">
+    <linearGradient id="paper" x1=".5" x2=".8" y2="1">
       <stop stop-color="#fffcff"/><stop offset="1" stop-color="#d8d1ff"/>
     </linearGradient>
     <path id="star" d="M0-5C.6-1 .9-.6 4 0 .9.6.6 1 0 5-.6 1-.9.6-4 0c3.1-.6 3.4-1 4-5" fill="#fff9e7"/>
@@ -67,14 +67,26 @@
   <use href="#star" x="236" y="49"/><use href="#star" x="359" y="24"/>
   <use href="#star" x="505" y="41"/><use href="#star" x="699" y="71"/>
   <use href="#star" x="771" y="14"/><use href="#star" x="838" y="54"/>
-  <!-- Paper plane and the loop of its flight. -->
-  <path d="M221 119C314 63 347 65 420 107S562 117 554 84C547 53 495 85 538 96C561 102 581 81 597 66" stroke="#fff3ed" stroke-opacity=".88" stroke-width="1.8" stroke-dasharray="4 6" stroke-linecap="round"/>
-  <g transform="translate(570 18) rotate(-5 42 32)" stroke-linejoin="round">
-    <path d="M0 25 87 1 37 60 30 36Z" fill="#8972d1"/>
-    <path d="M0 25 87 1 30 36Z" fill="url(#wing)" stroke="#fff" stroke-width=".9"/>
-    <path d="M87 1 30 36 37 60 41 40Z" fill="#aea2fb"/>
-    <path d="M37 60 41 40 57 45Z" fill="#6750ad"/>
-    <path d="M87 1 41 40 71 55Z" fill="url(#wing)" stroke="#fff" stroke-width=".9"/>
-    <path d="M41 40 71 55 65 49Z" fill="#bcaaff"/>
+  <!-- Color-coded lists, with a separate check box for each task. -->
+  <path d="M228 120Q315 63 381 86T480 114Q540 135 592 84" stroke="#fff3ed" stroke-opacity=".7" stroke-width="1.7" stroke-dasharray="4 6" stroke-linecap="round"/>
+  <g transform="translate(612 66)" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(14 -6) rotate(12)">
+      <rect x="-30" y="-37" width="60" height="74" rx="8" fill="#8665c4" stroke="#d1c8ff"/>
+      <path d="M29-24H34V-12H29Z" fill="#8be4d0"/>
+      <path d="M29-8H34V4H29Z" fill="#ffbd96"/>
+    </g>
+    <rect x="-34" y="-39" width="62" height="77" rx="8" fill="#ac9afd" stroke="#efe9ff"/>
+    <g transform="translate(-14 2) rotate(-10)">
+      <rect x="-31" y="-35" width="62" height="77" rx="8" fill="#483782" opacity=".37"/>
+      <rect x="-31" y="-39" width="62" height="77" rx="8" fill="url(#paper)" stroke="#fff" stroke-width="1.6"/>
+      <path d="M-19-27H7" stroke="#635196" stroke-width="5"/>
+      <g fill="#8261db">
+        <rect x="-22" y="-16" width="12" height="12" rx="3"/>
+        <rect x="-22" y="1" width="12" height="12" rx="3"/>
+      </g>
+      <rect x="-21" y="19" width="10" height="10" rx="2.4" stroke="#8f77dc" stroke-width="2.4"/>
+      <path d="m-19-10 2 2.3 4-5m-6 19.7 2 2.3 4-5" stroke="#fff" stroke-width="2.1"/>
+      <path d="M-3-10H20M-3 7H14M-3 24H19" stroke="#7166aa" stroke-width="4"/>
+    </g>
   </g>
 </svg>

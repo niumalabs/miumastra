@@ -35,7 +35,7 @@ async function seedCatalog(longNames){
   await post('lists/archive',{id:list.id})
 }
 
-function layoutIssues(surface){
+function layoutIssues(surface,expectedScene){
   const issues=[]
   const one=s=>document.querySelector(s)
   const rect=s=>one(s).getBoundingClientRect()
@@ -55,11 +55,37 @@ function layoutIssues(surface){
     const bounds=banner.getBoundingClientRect()
     const identity=rect('.workspace-banner .page-heading-identity')
     const mark=rect('.workspace-banner .visual-mark')
-    const art=banner.querySelector('.bearing-route')?.getBoundingClientRect()
+    const scene=banner.querySelector('[data-scene]')
+    if(scene?.dataset.scene!==expectedScene||scene.getAttribute('aria-hidden')!=='true'){
+      issues.push(['插图与视图不匹配',expectedScene,scene?.dataset.scene])
+    }
+    const subject=scene?.querySelector('svg > g')
+    if(surface!=='today'&&!subject)issues.push('缺少模块插图主体')
+    if(surface==='meetings'&&!one('.records-toggle')?.offsetWidth&&!subject?.getBoundingClientRect().width){
+      issues.push('听记标题旁的空白区域未显示插图')
+    }
+    if(surface==='project'&&expectedScene!=='project'&&
+        banner.querySelector('.page-heading-copy p')?.textContent!==one('.sales-hub nav .chosen')?.textContent){
+      issues.push('项目栏目和标题不一致')
+    }
+    const art=banner.querySelector('.workspace-scene')?.getBoundingClientRect()
     const actions=banner.querySelector('.page-heading-actions')?.getBoundingClientRect()
+    if(surface==='quadrants'){
+      const cells=[...banner.querySelectorAll('[data-cell]')]
+      const sections=[...document.querySelectorAll('.quadrant-card')]
+      if(!subject?.getBoundingClientRect().width||cells.length!==4||sections.length!==4)issues.push('四象限矩阵缺失')
+      cells.forEach((cell,i)=>{
+        const section=sections[i]
+        if(cell.dataset.cell!==section?.dataset.quadrant||
+            getComputedStyle(cell).color!==getComputedStyle(section.querySelector('.legacy-group-heading')).color){
+          issues.push(['四象限插图与任务分区不对应',cell.dataset.cell])
+        }
+      })
+    }
     if(!one('[data-emblem="'+surface+'"][aria-hidden=true]')||mark.width<35)issues.push('立体图标缺失或过小')
-    if(art?.width&&(art.left<identity.right-1||art.right>(actions?.width?actions.left:bounds.right)+1||
-        art.top<bounds.top-1||art.bottom>bounds.bottom+1))issues.push('航线遮挡页头或越界')
+    const sameRow=actions?.width&&art&&actions.top<art.bottom-1
+    if(art?.width&&(art.left<identity.right-1||art.right>(sameRow?actions.left:bounds.right)+1||
+        art.top<bounds.top-1||art.bottom>bounds.bottom+1))issues.push('模块插图遮挡页头或越界')
     if(actions?.width&&actions.left<identity.right-1&&actions.top<identity.bottom-1)issues.push('标题与操作相交')
     for(const control of banner.querySelectorAll('a,button:not(:disabled),input:not(:disabled)')){
       const {left,top,width,height}=control.getBoundingClientRect()
@@ -67,7 +93,7 @@ function layoutIssues(surface){
       if(!control.contains(document.elementFromPoint(left+width/2,top+height/2)))issues.push('控件被遮挡 '+control.className)
     }
     if(!banner.classList.contains('long-name')&&bounds.width>=900){
-      if(surface!=='today'&&(!art?.width||art.height<70))issues.push('宽屏航线缺失')
+      if(surface!=='today'&&(!subject?.getBoundingClientRect().width||art.height<70))issues.push('宽屏模块插图缺失')
       if(Math.abs(bounds.height-88)>1||Math.abs(mark.left-bounds.left-19)>1)issues.push('页头未对齐')
     }
   }
@@ -104,7 +130,7 @@ export async function checkCatalog({evaluate,command,waitFor,click,waitText,text
     await waitFor(()=>evaluate("!window.beforeCatalogReload && !!document.querySelector('.catalog-hero')"),'catalog reload')
   }
   const widths=[320,390,540,768,1024,1600,1366]
-  async function checkWidths(route,sizes=widths,surface='catalog'){
+  async function checkWidths(route,sizes=widths,surface='catalog',expectedScene=surface){
     if(surface==='catalog')await evaluate("document.querySelector('.catalog-hero img').decode()")
     for(const width of sizes){
       await view(width)
@@ -112,7 +138,7 @@ export async function checkCatalog({evaluate,command,waitFor,click,waitText,text
         const {data}=await command('Page.captureScreenshot',{format:'png'})
         await writeFile(join(output,route+'-'+width+'.png'),Buffer.from(data,'base64'))
       }
-      const issues=await evaluate('('+layoutIssues.toString()+')('+JSON.stringify(surface)+')')
+      const issues=await evaluate('('+layoutIssues.toString()+')('+JSON.stringify(surface)+','+JSON.stringify(expectedScene)+')')
       assert.deepEqual(issues,[],route+' '+width+'px '+JSON.stringify(issues))
     }
   }
@@ -179,16 +205,24 @@ export async function checkCatalog({evaluate,command,waitFor,click,waitText,text
   await checkWidths('board',widths,'board')
 
   // Check the same alignment contract when the sidebar, task tabs and toolbar change.
-  const otherViews={
-    today:'today',upcoming:'calendar',tasks:'tasks',inbox:'inbox','tasks?status=done':'done','tasks?filters=1':'filters',
-    quadrants:'quadrants',meetings:'meetings','week-plan':'calendar',calendar:'calendar',templates:'templates',
-    ideas:'ideas',reports:'reports',reviews:'reviews',operations:'operations'
-  }
-  for(const [route,kind] of Object.entries(otherViews)){
+  const otherViews=[
+    ['today'],['upcoming','calendar','upcoming'],['tasks'],['inbox'],['tasks?status=done','done'],['tasks?filters=1','filters'],
+    ['tasks?message=catalog-ui','tasks','messages'],['tasks?meeting=sample','tasks','meetings'],
+    ['tasks?scheduled=1&day=2026-12-28','calendar','timeline'],
+    ['quadrants'],['meetings'],['week-plan','calendar','week'],['calendar'],['calendar?mode=timeline','calendar','timeline'],
+    ['templates'],['ideas'],['reports'],['reports?kind=weekly','reports','weekly'],['operations'],['reviews']
+  ]
+  for(const [route,kind=route,scene=kind] of otherViews){
     await go(route)
-    await waitFor(()=>evaluate("!!document.querySelector('.workspace-banner[data-banner="+kind+"]')"),route)
-    await checkWidths(route.replace('?','-'),[320,768,1366],kind)
+    await waitFor(()=>evaluate("!!document.querySelector('.workspace-banner [data-scene="+scene+"]')"),route)
+    await checkWidths(route.replace('?','-'),[320,768,1366],kind,scene)
   }
+  await click('.review-segment button:last-child')
+  await waitText('.workspace-banner h1','复盘记录')
+  await checkWidths('history',[320,641,768,1366],'reviews','history')
+  await textClick('新建项目复盘','#review-history button')
+  await waitText('.workspace-banner h1','项目复盘')
+  await checkWidths('project-review',[320,768,1366],'reviews','project-review')
 
   await go('projects')
   await waitText('.project-grid','云帆智造')
@@ -210,6 +244,13 @@ export async function checkCatalog({evaluate,command,waitFor,click,waitText,text
   await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1})
   await checkWidths('project',[390,1366],'cover')
   assert.equal(await emblemColor('.project-cover'),firstColor)
+  for(const section of ['brief','follow','technical','documents','profile']){
+    await click('.sales-hub nav a[href*="section='+section+'"]')
+    await waitText('.workspace-banner h1',first)
+    await checkWidths('sales-'+section,[320,768,1366],'project',section)
+  }
+  await textClick('概况','.sales-hub nav a')
+  await waitText('.project-cover h1',first)
   await click('.cover-progress a')
   await waitText('.task-intro h1',first)
   assert.equal(await emblemColor('.task-intro'),firstColor)
@@ -257,5 +298,5 @@ export async function checkCatalog({evaluate,command,waitFor,click,waitText,text
   await click('.card-link[aria-label^="查看任务 · 跨团队"]')
   await waitText('.list-intro h1','跨团队')
   await checkWidths('list-long',[309,320,768,1366],'list')
-  console.log('清单、项目、任务、收件箱和看板检查通过，含状态配色、双渠道、空页、窄屏、深色清单、归档恢复、逾期、键盘跳转、长标题和减少动态效果')
+  console.log('清单、项目、任务、收件箱和看板检查通过，含模块插图切换、四象限分区配色、双渠道、空页、窄屏、深色清单、归档恢复、逾期、键盘跳转、长标题和减少动态效果')
 }

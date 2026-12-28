@@ -88,6 +88,17 @@
     <use href="#grove" transform="translate(812 49) scale(1.68)"/>
   </g>
   <path fill="url(#fade)" d="M0 0H1040V144H0z"/>
+  <!-- Milestones lead up the ridge to the project goal. -->
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path d="M390 110C423 106 468 115 494 100S521 93 541 86S602 84 601 70 586 62 581 29" stroke="#233666" stroke-width="3.5" opacity=".46"/>
+    <path d="M390 110C423 106 468 115 494 100S521 93 541 86S602 84 601 70 586 62 581 29" stroke="#ffe0ac" stroke-width="1.9" stroke-dasharray="3 5"/>
+    <g fill="#30396b" stroke="#fff3d7" stroke-width="1.8">
+      <circle cx="452" cy="109" r="7.5"/>
+      <circle cx="541" cy="86" r="7.5"/>
+      <circle cx="597" cy="62" r="4.5" fill="#ffbc86"/>
+    </g>
+    <path d="m448.5 109 2.4 2.4 4.7-5m81.9-20.4 2.4 2.4 4.7-5" stroke="#8ff5e2" stroke-width="2.2"/>
+  </g>
   <path d="M581 29V9" stroke="#ffe2bc" stroke-width="1.6"/>
   <path d="M582 9c8-4 11 5 22 1-7 11-15 4-22 9Z" fill="#ffbe83"/>
 </svg>

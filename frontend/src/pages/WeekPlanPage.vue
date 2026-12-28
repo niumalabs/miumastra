@@ -46,7 +46,7 @@ function reset(){void router.replace({query:{...route.query,week:undefined,day:u
 </script>
 <template>
   <section class="page">
-    <WorkspaceHeader title="周计划" :summary="range" kind="calendar"><PeriodNavigation class="week-controls" period="week" @move="move" @reset="reset"/></WorkspaceHeader>
+    <WorkspaceHeader title="周计划" :summary="range" kind="calendar" scene="week"><PeriodNavigation class="week-controls" period="week" @move="move" @reset="reset"/></WorkspaceHeader>
     <div class="content-panel week-days" role="group" aria-label="一周日期">
       <button v-for="(row,i) in rows" :key="row.day" type="button" :aria-current="row.day===localDay?'date':undefined" :aria-pressed="row.day===selected"
         :aria-label="row.day+' '+row.tasks.length+' 项任务'" :disabled="!dateInBounds(row.day)" @click="select(row.day)">

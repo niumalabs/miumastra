@@ -262,9 +262,9 @@ async function create(draft:TaskInput,attachments?:AttachmentDraft){
 .hearing-search .text-link{font-size:12px;white-space:nowrap}
 .hearing-search :deep(button){min-height:36px}
 @container (max-width:790px){
-  .hearing-heading.workspace-banner{grid-template-columns:minmax(0,1fr)}
-  .hearing-heading.workspace-banner :deep(.page-heading-actions){width:100%;grid-column:1}
-  .hearing-heading :deep(.bearing-route){display:none}
+  .hearing-heading.workspace-banner{grid-template-columns:minmax(0,max-content) minmax(0,1fr)}
+  .hearing-heading.workspace-banner :deep(.page-heading-actions){width:100%;grid-column:1/-1}
+  .hearing-heading :deep(.workspace-scene){grid-row:1/2}
   .hearing-search,.hearing-search:has(.text-link){flex:1;grid-template-columns:minmax(0,1fr) auto auto}
   .hearing-search .text-link{grid-column:1/-1;justify-self:end}
 }
@@ -365,7 +365,8 @@ async function create(draft:TaskInput,attachments?:AttachmentDraft){
  .hearing-list-panel:not(.show-detail){display:grid;position:static;width:100%;max-height:none;box-shadow:none;z-index:auto}
  .hearing-list-panel:not(.show-detail) .hearing-records{max-height:none}
  .hearing-heading :deep(.page-heading-actions){display:contents}
- .hearing-heading :deep(.page-heading-identity){flex-basis:130px}
+ .hearing-heading :deep(.workspace-scene){position:relative;inset:auto;width:auto;flex:1;height:48px}
+ .hearing-heading :deep(.page-heading-identity){flex:0 1 130px}
  .hearing-heading.workspace-banner{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center}
  #meeting-top,.meeting-chapter,#meeting-tasks,#meeting-assistant{scroll-margin-top:60px}
 }

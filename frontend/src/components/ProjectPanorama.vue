@@ -24,6 +24,13 @@
     <path fill="#b19bc8" opacity=".65" d="M232 77l36-21 17 14 11-2 33 26-38-18-9 3-15-14-12 11 2-8zM559 90l8 2 26-21 14 8 21-13-21 22-14-9-8 11 1-6-19 14z"/>
     <path fill="#39386c" d="M0 98l148-40 117 68 58-17 64 27 51 9 41-6 36-7 47-24 20 3 98-46v98H0z"/>
     <path fill="url(#project-water)" d="M0 148h680v62H0z"/>
+    <g fill="none" stroke="#ffdfaa" stroke-linecap="round">
+      <path d="M512 141Q521 127 558 120T574 101Q571 96 593 71" stroke-width="1.8" stroke-dasharray="3 5"/>
+      <circle cx="558" cy="120" r="4.5" fill="#55529a" stroke-width="2"/>
+      <circle cx="579" cy="89" r="3" fill="#ffcf96"/>
+      <path d="M593 71V44" stroke-width="2"/>
+      <path d="M594 44C606 39 612 53 625 46Q614 61 594 57Z" fill="#ffb67f"/>
+    </g>
     <path fill="#ffdfbf" opacity=".7" d="M453 150h52l-28 2zm12 5h39l-27 2zm-21 7h78l-57 2zm21 8h40l-31 2zm-15 8h28l20 2z"/>
     <path fill="#242549" d="M0 82l235 27 56 26 63 6 58 14-103 6 87 15 49 34H0zm680 10-93 42-21 5-22 13 76 9 60-18z"/>
     <g fill="#181b37">

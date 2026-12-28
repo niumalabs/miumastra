@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import WorkspaceScene from './scenes/WorkspaceScene.vue'
+import type { SceneName } from './scenes/scene'
 import PageHeading from '../workbench/core/PageHeading.vue'
 import WorkspaceEmblem, { type EmblemKind } from './WorkspaceEmblem.vue'
 
@@ -7,6 +9,7 @@ defineProps<{
   summary?: string
   date?: string
   kind: EmblemKind
+  scene?: SceneName
   projectStatus?: string
 }>()
 </script>
@@ -18,28 +21,7 @@ defineProps<{
     <template v-if="$slots.summary" #summary><slot name="summary"/></template>
     <template #decoration>
       <slot name="decoration">
-        <svg class="bearing-route" viewBox="46 0 520 88" aria-hidden="true" fill="none"
-          stroke="currentColor" preserveAspectRatio="xMidYMid slice">
-          <g opacity=".2">
-            <circle cx="306" cy="90" r="81"/>
-            <circle cx="306" cy="90" r="71" stroke-width="7" stroke-dasharray="1 5.2"/>
-            <circle cx="306" cy="90" r="60"/>
-            <path d="M306 1v21m-61 7 13 13m109-13-13 13m-77-28 5 13m53-13-5 13"/>
-          </g>
-          <g opacity=".15">
-            <path v-for="n in 6" :key="n" :transform="'translate(0 '+(n*5)+')'"
-              d="M-24 38C126-34 176 107 338 50S458 25 588-4"/>
-          </g>
-          <path d="M-8 48C109-1 169 108 284 50" stroke-width="1.35" stroke-dasharray="3 5" stroke-linecap="round" opacity=".72"/>
-          <circle cx="145" cy="49" r="6" opacity=".32"/>
-          <g fill="currentColor" stroke="none">
-            <circle cx="145" cy="49" r="2.5"/>
-            <path d="M195 16q.8 5.2 6 6-5.2.8-6 6-.8-5.2-6-6 5.2-.8 6-6M403 34q.7 4.3 5 5-4.3.7-5 5-.7-4.3-5-5 4.3-.7 5-5" opacity=".68"/>
-            <path d="m290 44 35-13-14 31-7-12Z" opacity=".75"/>
-            <path d="m290 44 35-13-21 19Z" fill="white" opacity=".62"/>
-            <path d="m304 50 21-19-17 22 3 9Z" fill="#201b42" opacity=".55"/>
-          </g>
-        </svg>
+        <WorkspaceScene v-if="kind!=='today'" :scene="scene ?? kind"/>
       </slot>
     </template>
     <template v-if="$slots.default" #default><slot/></template>
@@ -79,35 +61,28 @@ defineProps<{
   filter: drop-shadow(0 3px 6px color-mix(in srgb,var(--banner-color) 18%,transparent));
 }
 .workspace-banner :deep(.page-heading-actions) { grid-column: 3; }
-.bearing-route {
-  position: absolute;
-  /* Bound both sides so the illustration never extends under a button. */
-  grid-column: 2 / 3;
-  z-index: -1;
-  inset: 0;
-  width: min(100%,540px);
-  height: 100%;
-  margin: auto;
-  color: var(--banner-color);
-  opacity: .76;
-  mask-image: linear-gradient(90deg,transparent,#000 24%,#000 76%,transparent);
-  pointer-events: none;
-}
-.long-name { grid-template-columns: minmax(0,1fr) auto; }
-.long-name :deep(.page-heading-actions) { grid-column: 2; }
+.workspace-banner :deep(.page-heading-actions:empty) { display: none; }
 .long-name :deep(h1) { font-size: clamp(17px,2.35cqi,22px); text-wrap: balance; line-height: 1.35; }
-.long-name .bearing-route { display: none; }
 @container (max-width: 655px) {
-  .bearing-route { display: none; }
   .workspace-banner { --emblem-size: 36px; --page-title-size: 22px; --page-title-gap: 9px; padding: 12px; gap: 8px; min-height: 76px; }
   .workspace-banner:not(.long-name) :deep(h1) { font-size: var(--page-title-size); }
-  .workspace-banner.task-intro { grid-template-columns: minmax(0,1fr); }
-  .workspace-banner.task-intro :deep(.page-heading-actions) { grid-column: 1; justify-content: flex-start; }
+  .workspace-banner.day-cover { grid-template-columns: minmax(0,1fr); }
+  .workspace-banner.task-intro:not(.day-cover,[data-banner="quadrants"]) {
+    grid-template-columns: minmax(0,max-content) minmax(0,1fr);
+  }
+  .workspace-banner.task-intro:not([data-banner="quadrants"]) .workspace-scene { grid-row: 1 / 2; }
+  .workspace-banner.task-intro :deep(.page-heading-actions) { grid-column: 1 / -1; justify-content: flex-start; }
+}
+@container (max-width: 419px) {
+  .workspace-banner[data-banner="quadrants"] { grid-template-columns: minmax(0,1fr) clamp(88px,27cqi,112px); }
 }
 @container (max-width: 435px) {
-  .workspace-banner:not(.task-intro,[data-banner="board"],[data-banner="operations"]) { grid-template-columns: minmax(0,1fr); }
+  .workspace-banner:not(.task-intro,[data-banner="board"],[data-banner="operations"]) {
+    grid-template-columns: minmax(0,max-content) minmax(0,1fr);
+  }
+  .workspace-banner:not(.task-intro,[data-banner="board"],[data-banner="operations"]) .workspace-scene { grid-row: 1 / 2; }
   .workspace-banner:not(.task-intro,[data-banner="board"],[data-banner="operations"]) :deep(.page-heading-actions) {
-    grid-column: 1; justify-content: flex-start;
+    grid-column: 1 / -1; justify-content: flex-start;
   }
 }
 </style>

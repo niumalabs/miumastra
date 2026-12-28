@@ -144,7 +144,8 @@ async function copyReview(){
 
 <template>
   <section class="page legacy-reviews">
-    <WorkspaceHeader :title="pane==='history'?'复盘记录':reviewKind==='project'?'项目复盘':'每日复盘'" kind="reviews">
+    <WorkspaceHeader :title="pane==='history'?'复盘记录':reviewKind==='project'?'项目复盘':'每日复盘'" kind="reviews"
+      :scene="pane==='history'?'history':reviewKind==='project'?'project-review':'reviews'">
       <nav class="review-segment" aria-label="复盘视图">
         <UiButton :aria-pressed="pane === 'write'" aria-controls="review-write" :disabled="store.editing||store.busy" @click="selectPane('write')">写复盘</UiButton>
         <UiButton :aria-pressed="pane === 'history'" aria-controls="review-history" :disabled="store.editing||store.busy" @click="selectPane('history')">复盘记录</UiButton>
@@ -278,7 +279,7 @@ async function copyReview(){
 .review-actions .saved{color:var(--green)}
 @media(max-width:900px){#review-write{grid-template-columns:minmax(0,1fr);gap:12px}.review-side{gap:10px}.review-context{max-height:225px;overflow:auto}}
 @media(max-width:520px){.review-actions small{width:100%}.review-actions{gap:6px}.review-actions :deep(button){font-size:12px;padding-inline:7px}.day-card{padding:14px}}
-#review-history{min-width:0}
+#review-history{min-width:0;container:review-history / inline-size}
 #review-history .section-heading{margin-bottom:16px;flex-wrap:wrap}
 .legacy-review-record[open] .review-clip{display:none}
 .review-record-body h3{display:flex;align-items:center;gap:7px;margin:0 0 5px}
@@ -292,7 +293,11 @@ async function copyReview(){
 .review-clip { display:block; margin:3px 0 0 14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .review-record-body { display:grid; gap:10px; padding:10px 0 4px 14px; align-items:start; justify-items:start; }
 .review-record-body p { white-space:pre-wrap; overflow-wrap:anywhere; }
-@media(max-width:640px) {
+@container review-history (max-width: 470px) {
+  .review-history-controls { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .review-history-controls > :first-child { grid-column:1/-1; }
+}
+@container review-history (max-width: 269px) {
   .review-history-controls { grid-template-columns:minmax(0,1fr); }
 }
 </style>

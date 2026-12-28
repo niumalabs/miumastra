@@ -104,7 +104,7 @@ function hourTarget(hour:number){
 </script>
 <template>
   <section class="page">
-    <WorkspaceHeader class="calendar-heading" :title="timeline?'日历时间轴':'日历月视图'" :summary="timeline?dayLabel(selected):monthLabel(month)" kind="calendar">
+    <WorkspaceHeader class="calendar-heading" :title="timeline?'日历时间轴':'日历月视图'" :summary="timeline?dayLabel(selected):monthLabel(month)" kind="calendar" :scene="timeline?'timeline':'calendar'">
       <div class="planner-controls">
         <PeriodNavigation :period="timeline?'day':'month'" @move="move" @reset="select(current)"/>
         <UiDate label="跳转日期" compact :model-value="selected" :clearable="false" @update:model-value="select"/>
@@ -186,8 +186,9 @@ a.timeline-slot:hover { color:var(--accent); }
 .timeline-event small { font-size:10px; color:#cfc0e8; }
 .timeline-event.done { opacity:.72; }
 @container (max-width:480px) {
-  .calendar-heading.workspace-banner{grid-template-columns:minmax(0,1fr)}
-  .calendar-heading.workspace-banner :deep(.page-heading-actions){grid-column:1;width:100%}
+  .calendar-heading.workspace-banner{grid-template-columns:minmax(0,max-content) minmax(0,1fr)}
+  .calendar-heading :deep(.workspace-scene){grid-row:1/2}
+  .calendar-heading.workspace-banner :deep(.page-heading-actions){grid-column:1/-1;width:100%}
 }
 @media(max-width:640px) {
   .planner-controls{display:grid;width:100%;grid-template-columns:auto minmax(0,1fr);gap:8px}

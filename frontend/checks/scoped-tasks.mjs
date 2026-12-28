@@ -17,10 +17,11 @@ export async function checkTaskContext(evaluate,title){
 
 function listHeaderFits(){
   const rect=selector=>document.querySelector(selector).getBoundingClientRect()
-  const art=rect('.list-intro .bearing-route')
+  const art=rect('.list-intro .workspace-scene')
+  const metrics=rect('.legacy-task-metrics')
   const top=rect('.classic-canvas').top+parseFloat(getComputedStyle(document.querySelector('.classic-canvas')).paddingTop)
   return document.documentElement.scrollWidth<=innerWidth+1 && Math.abs(top-rect('.task-intro').top)<1
-    && (!art.width || art.left>=rect('.page-heading-identity').right-1 && art.right<=rect('.legacy-task-metrics').left+1)
+    && (!art.width || art.left>=rect('.page-heading-identity').right-1 && (art.bottom<=metrics.top+1 || art.right<=metrics.left+1))
 }
 
 export async function checkListNavigation({evaluate,resize,click,fill,textClick,waitText,waitFor,day}){
