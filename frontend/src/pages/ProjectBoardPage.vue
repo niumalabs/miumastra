@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useConfirm } from '../components/use-confirm'
 const confirmAction = useConfirm()
-import PageHeading from '../workbench/core/PageHeading.vue'
+import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
 import { RouterLink,useRoute,useRouter } from 'vue-router'
 import { api } from '../api/client'
@@ -145,15 +145,20 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
 
 <template>
   <section ref="board" class="page board-page">
-    <PageHeading class="board-heading" title="项目看板" :summary="project==='*'?'':currentProject?.name||(project?'项目已不可用':'未分配项目')" glyph="board" tone="planning"><UiButton variant="primary" :disabled="store.busy||store.editing" @click="openEditor({kind:'task'})"><WorkspaceIcon name="plus"/>新建任务</UiButton></PageHeading>
+    <WorkspaceHeader class="board-heading" kind="board" title="项目看板" :project-status="currentProject?(currentProject.status||'active'):undefined"
+      :summary="project==='*'?'共 '+rows.length+' 项任务':currentProject?.name||(project?'项目已不可用':'未分配项目')">
+      <UiButton variant="primary" :disabled="store.busy||store.editing" @click="openEditor({kind:'task'})"><WorkspaceIcon name="plus"/>新建任务</UiButton>
+    </WorkspaceHeader>
     <div class="board-tools">
       <UiSelect class="board-filter" label="项目" :model-value="project" :options="[{value:'*',label:'全部项目'},{value:'',label:'未分配项目'},...projects.map(item=>({value:item.id,label:item.name}))]" :disabled="store.busy||store.editing" @update:model-value="setFilter('project',$event)" />
       <UiSelect class="board-filter" label="清单" :model-value="list" :options="[{value:'*',label:'全部清单'},{value:'',label:'收集箱'},...lists.map(item=>({value:item.id,label:item.name}))]" :disabled="store.busy||store.editing" @update:model-value="setFilter('list',$event)" />
-      <UiButton :disabled="store.busy||store.editing" @click="openEditor({kind:'project'})"><WorkspaceIcon name="plus"/>新建项目</UiButton>
-      <UiButton v-if="allowAssign" :disabled="store.busy||store.editing" @click="assign()"><WorkspaceIcon name="layers"/>归类未分配任务</UiButton>
-      <UiButton v-if="allowAssign&&store.data?.projectAi" :disabled="store.busy||store.editing" @click="assign(true)">AI 辅助归类</UiButton>
-      <RouterLink v-if="currentProject" class="ui-button" :to="{name:'projects',query:{project:currentProject.id}}">项目概要</RouterLink>
-      <UiButton v-if="currentProject" :disabled="store.busy||store.editing" @click="openEditor({kind:'project',project:currentProject})"><WorkspaceIcon name="edit"/>编辑项目</UiButton>
+      <div class="board-actions">
+        <UiButton :disabled="store.busy||store.editing" @click="openEditor({kind:'project'})"><WorkspaceIcon name="plus"/>新建项目</UiButton>
+        <UiButton v-if="allowAssign" :disabled="store.busy||store.editing" @click="assign()"><WorkspaceIcon name="layers"/>归类未分配任务</UiButton>
+        <UiButton v-if="allowAssign&&store.data?.projectAi" :disabled="store.busy||store.editing" @click="assign(true)">AI 辅助归类</UiButton>
+        <RouterLink v-if="currentProject" class="ui-button" :to="{name:'projects',query:{project:currentProject.id}}">项目概要</RouterLink>
+        <UiButton v-if="currentProject" :disabled="store.busy||store.editing" @click="openEditor({kind:'project',project:currentProject})"><WorkspaceIcon name="edit"/>编辑项目</UiButton>
+      </div>
     </div>
     <div v-if="assignmentTip&&project===''" class="board-tools board-assignment"><span role="status">{{ assignmentTip }}</span><UiButton v-if="assignment?.batchId" :disabled="store.busy||store.editing" @click="undo">撤销本次归类</UiButton></div>
     <div class="board-lanes" role="group" aria-label="任务状态">
@@ -194,18 +199,23 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
   </section>
 </template>
 <style scoped>
-.board-page{gap:0}.board-heading{margin:0 0 16px}.board-heading-identity{display:flex;align-items:center;gap:12px}.board-heading p{margin-top:3px}
-.board-mark{width:42px;height:42px;display:grid;place-items:center;color:#bcaaff;background:#29223d;border:1px solid #47365f;border-radius:10px}.board-mark svg{width:21px;height:21px}
-.board-tools{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 11px}.board-filter{display:grid;align-items:center;gap:6px;grid-template-columns:auto minmax(0,1fr);width:clamp(150px,18vw,240px);max-width:100%}
-@media(max-width:640px){
-  .board-heading :deep(.page-heading-identity){flex-basis:150px}
-  .board-heading :deep(.page-heading-copy p){display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .board-tools:not(.board-assignment){display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
-  .board-filter{width:100%;grid-column:span 3;grid-template-columns:minmax(0,1fr)}
-  .board-tools:not(.board-assignment) :deep(.ui-button){grid-column:span 2;padding-inline:4px;white-space:normal;text-align:center}
-  .board-tools:not(.board-assignment) :deep(.ui-button:last-child:nth-child(3)){grid-column:1/-1}
-  .board-tools:not(.board-assignment):has(> :last-child:nth-child(4)) :deep(.ui-button){grid-column:span 3}
-  .board-tools :deep(.ui-button){flex:1 1 auto}
+.board-tools,.board-actions{display:flex;align-items:center;gap:7px}
+.board-tools{flex-wrap:wrap}
+.board-filter{display:grid;align-items:center;gap:6px;grid-template-columns:auto minmax(0,1fr);width:clamp(150px,22cqi,240px);max-width:100%}
+.board-heading :deep(.page-heading-copy p){
+  max-width:min(42cqi,28rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+@container (max-width:700px){
+  .board-filter{flex:1 1 0;min-width:0}
+  .board-actions:has(> :nth-child(2)){flex-basis:100%}
+  .board-actions{align-items:stretch}
+  .board-actions :deep(.ui-button){flex:1 1 0;white-space:normal;padding-inline:6px;text-align:center}
+}
+@container (max-width:440px){
+  .board-heading :deep(.page-heading-copy p){white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .board-filter{grid-template-columns:minmax(0,1fr)}
+  .board-actions{flex-basis:100%}
+  .board-actions :deep(.ui-button){padding-inline:4px}
 }
 .board-filter :deep(button){height:34px;min-height:34px;font-size:12px}.board-tools :deep(.ui-button){min-height:34px}.board-assignment{color:var(--muted);font-size:12px}
 .board-lanes{display:none}

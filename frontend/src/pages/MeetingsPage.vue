@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import SalesLaunch from '../components/sales/SalesLaunch.vue'
 import WorkAssistant from '../components/WorkAssistant.vue'
-import PageHeading from '../workbench/core/PageHeading.vue'
+import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import MeetingOutline from "../components/MeetingOutline.vue"
 import WorkspaceIcon from "../components/WorkspaceIcon.vue"
 import { computed, nextTick, ref, watch } from 'vue'
@@ -138,7 +138,7 @@ async function create(draft:TaskInput,attachments?:AttachmentDraft){
 </script>
 <template>
   <section class="page">
-    <PageHeading title="AI 听记" :summary="loading&&!result?'正在读取…':(route.query.q||route.query.month?'找到 ':'')+(result?.total??0)+' 条听记'" glyph="mic" tone="knowledge" class="hearing-heading" @keydown.esc="records&&dismissRecords()">
+    <WorkspaceHeader title="AI 听记" :summary="loading&&!result?'正在读取…':(route.query.q||route.query.month?'找到 ':'')+(result?.total??0)+' 条听记'" kind="meetings" class="hearing-heading" @keydown.esc="records&&dismissRecords()">
       <form class="hearing-search" role="search" @submit.prevent="search">
         <div class="query-box"><WorkspaceIcon name="search"/><input v-model="q" type="search" aria-label="搜索会议内容" placeholder="搜索纪要、待办或标题" :disabled="store.editing||store.busy" maxlength="200"></div>
         <UiSelect compact label="按会议月份筛选" v-model="month" :options="months" :disabled="store.editing||store.busy" @update:model-value="search"/>
@@ -170,7 +170,7 @@ async function create(draft:TaskInput,attachments?:AttachmentDraft){
         </div>
         <PaginationBar v-if="result" :page="result.page" :pages="result.pages" :total="result.total" :disabled="store.editing||store.busy" @change="change({page:String($event),id:undefined})" />
       </section>
-    </PageHeading>
+    </WorkspaceHeader>
     <div class="hearing-archive" :aria-busy="loading" :class="{ 'show-detail':mobileDetail, reading:detail&&!mode, focused }">
       <div v-if="detail&&!mode" class="content-panel hearing-nav">
         <h2>纪要目录</h2>
@@ -253,7 +253,7 @@ async function create(draft:TaskInput,attachments?:AttachmentDraft){
 .hearing-archive:not(.reading){grid-template-columns:minmax(0,1fr)}
 #meeting-top,.meeting-chapter,#meeting-tasks,#meeting-assistant{scroll-margin-top:16px}
 .hearing-archive{display:grid;grid-template-columns:clamp(215px,21%,256px) minmax(0,1fr);gap:18px;align-items:start}
-.hearing-heading{flex-wrap:wrap;align-items:center}
+.hearing-heading:has(.hearing-list-panel.expanded){z-index:4}
 .query-box{position:relative;min-width:0}
 .query-box svg{position:absolute;left:10px;top:10px;width:16px;height:16px;color:var(--muted);pointer-events:none}
 .hearing-search{display:grid;grid-template-columns:minmax(0,250px) auto auto;align-items:center;gap:8px;min-width:0}
@@ -261,8 +261,10 @@ async function create(draft:TaskInput,attachments?:AttachmentDraft){
 .hearing-search:has(.text-link){grid-template-columns:minmax(0,220px) auto auto auto}
 .hearing-search .text-link{font-size:12px;white-space:nowrap}
 .hearing-search :deep(button){min-height:36px}
-@media(max-width:960px){
-  .hearing-heading :deep(.page-heading-actions){width:100%}
+@container (max-width:790px){
+  .hearing-heading.workspace-banner{grid-template-columns:minmax(0,1fr)}
+  .hearing-heading.workspace-banner :deep(.page-heading-actions){width:100%;grid-column:1}
+  .hearing-heading :deep(.bearing-route){display:none}
   .hearing-search,.hearing-search:has(.text-link){flex:1;grid-template-columns:minmax(0,1fr) auto auto}
   .hearing-search .text-link{grid-column:1/-1;justify-self:end}
 }
@@ -364,7 +366,7 @@ async function create(draft:TaskInput,attachments?:AttachmentDraft){
  .hearing-list-panel:not(.show-detail) .hearing-records{max-height:none}
  .hearing-heading :deep(.page-heading-actions){display:contents}
  .hearing-heading :deep(.page-heading-identity){flex-basis:130px}
- .hearing-heading{display:flex;flex-direction:row;justify-content:space-between;align-items:center}
+ .hearing-heading.workspace-banner{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center}
  #meeting-top,.meeting-chapter,#meeting-tasks,#meeting-assistant{scroll-margin-top:60px}
 }
 </style>

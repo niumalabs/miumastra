@@ -22,9 +22,10 @@ withDefaults(defineProps<{
       <div class="page-heading-copy">
         <h1>{{ title }}</h1>
         <div v-if="date" class="hero-date"><CoreIcon name="calendar"/>{{ date }}</div>
-        <p v-if="summary">{{ summary }}</p>
+        <slot name="summary"><p v-if="summary">{{ summary }}</p></slot>
       </div>
     </div>
+    <slot name="decoration"/>
     <div v-if="$slots.default" class="page-heading-actions"><slot/></div>
   </header>
 </template>

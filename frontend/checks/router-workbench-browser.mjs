@@ -99,6 +99,11 @@ try{
   await waitText('.home h2','今日重点')
   if(process.env.NIUMA_CATALOG_CHECK==='1'){
     const {checkCatalog}=await import('./catalog-browser.mjs')
+    const demo=db??openDatabase(join(workspaceDirectory,'workspace.sqlite'))
+    try {
+      demo.prepare('INSERT INTO messages(id,channel,source_scope,source_id,received_at,body,state) VALUES(?,?,?,?,?,?,?)')
+        .run('catalog-ui','weixin','demo','catalog-ui',Date.now(),'周五和云帆智造确认方案评审时间','review')
+    } finally { if(!db)demo.close() }
     await checkCatalog({evaluate,command,waitFor,click,waitText,textClick,formal})
   }else if(process.env.NIUMA_SALES_CHECK==='1'){
     const {checkSales}=await import('./sales-browser.mjs')
@@ -758,11 +763,14 @@ try{
   await click('.outline-list button:nth-child(2)')
   await waitFor(()=>evaluate("document.querySelector('.outline-list button:nth-child(2)')?.getAttribute('aria-current')==='location'"),'selected chapter')
   const readingTop=await evaluate("document.querySelector('.hearing-document').offsetTop")
+  await evaluate("document.querySelector('.records-toggle').scrollIntoView({block:'center',behavior:'instant'});true")
+  await waitFor(()=>inView('.records-toggle'),'meeting picker above document')
   await click('.records-toggle')
   assert.equal(await evaluate("document.querySelector('.hearing-document').offsetTop"),readingTop)
   assert(await evaluate("document.querySelector('#meeting-records').offsetWidth<=380"))
   assert(await evaluate("Math.abs(document.querySelector('#meeting-records').getBoundingClientRect().right-document.querySelector('.records-toggle').getBoundingClientRect().right)<1"))
   await waitText('.record-date','12月')
+  await waitFor(()=>inView('.hearing-records .intake-row.active'),'meeting item receives pointer events')
   await evaluate("document.querySelector('.records-toggle').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));true")
   await waitFor(()=>evaluate("document.activeElement.matches('.hearing-records .intake-row.active')"),'focus current meeting')
   await evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));true")

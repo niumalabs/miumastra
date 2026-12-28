@@ -314,6 +314,22 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); }
 .filter-manager{flex-wrap:wrap}
 #custom-filter-form{margin-top:16px}
 
+/* Size full-page headers against the canvas, including the collapsible sidebar. */
+:where(.page:has(> .workspace-banner)){container-type:inline-size;grid-template-columns:minmax(0,1fr)}
+[data-project-status]{
+  --project-tint:var(--accent);
+  --project-progress:linear-gradient(90deg,color-mix(in srgb,var(--project-tint) 75%,#454273),var(--project-tint))
+}
+[data-project-status="planned"]{--project-tint:var(--blue)}
+[data-project-status="paused"]{--project-tint:var(--amber)}
+[data-project-status="completed"]{--project-tint:var(--green)}
+[data-project-status] .project-status{
+  display:inline-flex;align-items:center;flex:none;gap:6px;
+  color:var(--project-tint);font-size:12px;border-radius:6px;padding:4px 8px;
+  background:color-mix(in srgb,currentColor 10%,transparent)
+}
+[data-project-status] .project-status::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+
 /* Shared page identity used by the routed and classic Vue workbenches. */
 .workbench-page-heading{min-width:0;align-items:flex-start;flex-wrap:wrap;gap:var(--page-title-gap)}
 .page-heading-identity{display:flex;align-items:flex-start;gap:var(--page-title-gap);min-width:0;flex:1 1 230px}

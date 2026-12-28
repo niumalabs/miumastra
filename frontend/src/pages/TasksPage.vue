@@ -7,8 +7,8 @@ import TaskBatch from '../components/TaskBatch.vue'
 import { matchesTaskSearch, normalizeSearch } from '../composables/task-search'
 import WorkspaceTodayRail from '../components/WorkspaceTodayRail.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
-import CardLandscape from '../components/CardLandscape.vue'
-import PageHeading from '../workbench/core/PageHeading.vue'
+import type { EmblemKind } from '../components/WorkspaceEmblem.vue'
+import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { taskTabFor, taskViewFor } from '../workspace-navigation'
 import { computed, onMounted, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
@@ -316,18 +316,19 @@ const detailScope=computed(()=>{
   return listId.value?'list':'project'
 })
 const searchLabel=computed(()=>detailScope.value==='list'?'搜索本清单':detailScope.value==='project'?'搜索本项目':'搜索任务')
+const catalogKind=computed(()=>detailScope.value==='list'||detailScope.value==='project'?detailScope.value:undefined)
 const canViewDeleted=computed(()=>route.name==='tasks'&&!!taskTabFor(route)&&!batching.value&&store.data?.hasDeletedTasks)
-const heading=computed(()=>{
-  if(props.scope==='today')return {title:'今日任务',glyph:'sun',tone:'planning',date:formattedToday.value}
-  if(props.scope==='upcoming')return {title:'最近 7 天',glyph:'calendar',summary:day.value+' 至 '+through.value+' · 北京时间'}
-  if(props.scope==='inbox')return {title:'待分类',glyph:'inbox',summary:'收集箱中尚未分配清单的任务'}
-  if(props.scope==='quadrants')return {title:'四象限',glyph:'grid',summary:'高优先级为重要，今天到期或逾期为紧急。'}
-  if(completeOnly.value)return {title:'已完成',glyph:'checkcircle',tone:'success',summary:'按完成日期归档 · 共 '+complete.value+' 项'}
-  if(filterMode.value)return {title:'筛选器',glyph:'filter',summary:'保存的筛选条件可在日历中复用'}
+const heading=computed<{title:string;kind:EmblemKind;summary?:string;date?:string}>(()=>{
+  if(props.scope==='today')return {title:'今日任务',kind:'today',date:formattedToday.value}
+  if(props.scope==='upcoming')return {title:'最近 7 天',kind:'calendar',summary:day.value+' 至 '+through.value+' · 北京时间'}
+  if(props.scope==='inbox')return {title:'待分类',kind:'inbox',summary:'收集箱中尚未分配清单的任务'}
+  if(props.scope==='quadrants')return {title:'四象限',kind:'quadrants',summary:'高优先级为重要，今日到期或逾期为紧急'}
+  if(completeOnly.value)return {title:'已完成',kind:'done',summary:'按完成日期归档 · 共 '+complete.value+' 项'}
+  if(filterMode.value)return {title:'筛选器',kind:'filters',summary:'保存的筛选条件可在日历中复用'}
   const closed=scoped.value.length-pending.value-complete.value
   return {
     title:scheduledLabel.value||scopeName.value||(messageId.value?'消息关联任务':meetingId.value?'听记关联任务':'全部任务'),
-    glyph:scheduledLabel.value?'calendar':projectId.value?'folder':'layers',
+    kind:catalogKind.value||(scheduledLabel.value?'calendar':'tasks'),
     summary:(archivedList.value?'已归档 · ':'')+'共 '+scoped.value.length+' 项任务'+(closed>0?' · 含已关闭 '+closed+' 项':''),
   }
 })
@@ -346,26 +347,28 @@ onMounted(()=>{
 
 <template>
   <section class="page legacy-task-page">
-    <div class="task-intro" :class="{'day-cover':props.scope==='today','has-summary':props.scope!=='quadrants','long-scope':detailScope&&heading.title.length>10,'list-intro':detailScope==='list'}">
-      <CardLandscape v-if="detailScope==='list'" class="list-landscape" :seed="listId"/>
-      <svg v-if="props.scope==='today'" class="sunrise" aria-hidden="true" viewBox="0 0 510 160" preserveAspectRatio="xMaxYMid slice">
-        <defs>
-          <linearGradient id="morning168" x2=".24" y2="1">
-            <stop stop-color="#46447a"/><stop offset=".52" stop-color="#b57690"/><stop offset="1" stop-color="#ffc183"/>
-          </linearGradient>
-          <linearGradient id="lake168" x2="0" y2="1"><stop stop-color="#aa839c"/><stop offset="1" stop-color="#444670"/></linearGradient>
-        </defs>
-        <path d="M0 0H510V160H0Z" fill="url(#morning168)"/>
-        <circle cx="379" cy="69" r="44" fill="#ffd49d" opacity=".18"/>
-        <circle cx="379" cy="69" r="29" fill="#ffdfa8"/>
-        <path d="M0 100 119 55 151 68 228 43 300 82 332 76 399 96 470 48 510 61V120H0Z" fill="#76618a"/>
-        <path d="M0 100 127 63 208 85 233 77 345 107H0M377 106 453 79 467 81 510 58V110Z" fill="#514f7d"/>
-        <path d="M0 106H510V160H0Z" fill="url(#lake168)"/>
-        <path d="M351 109h55m-40 5h27m-17 6h32m-59 5h33m-16 8h27m-11 7h30" stroke="#ffd4a8" stroke-width="2" opacity=".65" stroke-linecap="round"/>
-        <path d="M0 52 207 89 244 101 310 112 232 120 355 160H0M510 89 429 117 476 122 400 160H510Z" fill="#333358"/>
-        <path d="M289 40q5 -3 10 2q3 -6 9 -6m9 -10q4 -1 7 2q2 -5 7 -5" fill="none" stroke="#f4c9cd" stroke-width="1.6"/>
-      </svg>
-      <PageHeading v-bind="heading"/>
+    <WorkspaceHeader v-bind="heading" class="task-intro"
+      :project-status="catalogKind==='project'?(projectIndex.get(projectId)?.status||'active'):undefined"
+      :class="{'day-cover':props.scope==='today','has-summary':!catalogKind&&props.scope!=='quadrants','list-intro':catalogKind==='list'}">
+      <template v-if="props.scope==='today'" #decoration>
+        <svg class="sunrise" aria-hidden="true" viewBox="0 0 510 160" preserveAspectRatio="xMaxYMid slice">
+          <defs>
+            <linearGradient id="morning168" x2=".24" y2="1">
+              <stop stop-color="#46447a"/><stop offset=".52" stop-color="#b57690"/><stop offset="1" stop-color="#ffc183"/>
+            </linearGradient>
+            <linearGradient id="lake168" x2="0" y2="1"><stop stop-color="#aa839c"/><stop offset="1" stop-color="#444670"/></linearGradient>
+          </defs>
+          <path d="M0 0H510V160H0Z" fill="url(#morning168)"/>
+          <circle cx="379" cy="69" r="44" fill="#ffd49d" opacity=".18"/>
+          <circle cx="379" cy="69" r="29" fill="#ffdfa8"/>
+          <path d="M0 100 119 55 151 68 228 43 300 82 332 76 399 96 470 48 510 61V120H0Z" fill="#76618a"/>
+          <path d="M0 100 127 63 208 85 233 77 345 107H0M377 106 453 79 467 81 510 58V110Z" fill="#514f7d"/>
+          <path d="M0 106H510V160H0Z" fill="url(#lake168)"/>
+          <path d="M351 109h55m-40 5h27m-17 6h32m-59 5h33m-16 8h27m-11 7h30" stroke="#ffd4a8" stroke-width="2" opacity=".65" stroke-linecap="round"/>
+          <path d="M0 52 207 89 244 101 310 112 232 120 355 160H0M510 89 429 117 476 122 400 160H510Z" fill="#333358"/>
+          <path d="M289 40q5 -3 10 2q3 -6 9 -6m9 -10q4 -1 7 2q2 -5 7 -5" fill="none" stroke="#f4c9cd" stroke-width="1.6"/>
+        </svg>
+      </template>
       <FilterManager v-if="filterMode" v-model="filterValue" />
       <div v-else-if="preferences.settings.showStats && !completeOnly && props.scope!=='quadrants'"
         class="legacy-task-metrics" role="group" aria-label="按任务统计筛选">
@@ -375,7 +378,7 @@ onMounted(()=>{
           <WorkspaceIcon :name="m.icon" aria-hidden="true"/><span>{{ m.label }}</span><strong>{{ m.count }}</strong>
         </button>
       </div>
-    </div>
+    </WorkspaceHeader>
     <div class="task-layout">
       <section class="legacy-task-list">
         <div class="legacy-task-toolbar">
@@ -643,39 +646,11 @@ button.legacy-group-heading:hover{color:var(--text)}
 @media(prefers-reduced-motion:no-preference){
   button.legacy-group-heading svg{transition:transform var(--motion-fast) ease-out}
 }
-.task-intro{min-width:0}
-.task-intro.has-summary{
-  position:relative;isolation:isolate;display:grid;align-items:center;
-  grid-template-columns:minmax(0,1fr) auto;gap:12px;min-height:88px;padding:14px 18px;
-  border:1px solid var(--line);border-radius:var(--radius);
-  background:linear-gradient(110deg,var(--surface-raised),var(--surface-subtle))
-}
-.task-intro.has-summary :deep(.workbench-page-heading){margin:0;--page-title-size:26px;--page-title-mark:38px}
-.task-intro :deep(.page-heading-identity){align-items:center}
-.task-intro.long-scope :deep(.workbench-page-heading){--page-title-size:clamp(17px,2.35cqi,22px)}
-.task-intro.long-scope :deep(h1){font-size:var(--page-title-size);text-wrap:balance;overflow-wrap:anywhere;line-height:1.35}
-.task-intro.long-scope :deep(.page-heading-identity){align-items:flex-start}
-.task-intro :deep(.page-heading-copy p){margin-top:3px;line-height:1.5}
-.task-intro.list-intro{
-  --viz:var(--list-tint,var(--accent));
-  background:linear-gradient(110deg,color-mix(in srgb,var(--viz) 10%,var(--panel)),var(--surface-subtle) 68%)
-}
-.task-intro.list-intro:not(:has(.legacy-task-metrics)){min-height:0}
-.list-intro .list-landscape{display:none}
-@container tasks (min-width:811px){
-  .task-intro.list-intro:not(.long-scope){grid-template-columns:minmax(0,max-content) minmax(0,1fr) auto}
-  .list-intro:not(.long-scope) .legacy-task-metrics{grid-column:3}
-  .list-intro:not(.long-scope) .list-landscape{
-    display:block;grid-column:2/3;inset:auto auto 0 50%;transform:translateX(-50%);width:min(100%,198px);max-height:100%;
-    color:var(--viz);opacity:.72;--sky-fade:linear-gradient(to left,transparent,#000 30%)
-  }
-}
 .task-intro.day-cover{overflow:hidden;background:linear-gradient(105deg,#25223d,#37304c 50%,#211f34);border-color:#423c5b}
 .sunrise{
   position:absolute;inset:0 auto 0 39%;transform:translateX(-50%);z-index:-1;pointer-events:none;
   height:100%;width:min(44%,330px);mask-image:linear-gradient(90deg,transparent,#000 50%,#000 78%,transparent)
 }
-.day-cover :deep(.visual-mark){color:var(--amber);background:#f7bb7020;border-color:#f7bb7040}
 .day-cover :deep(.hero-date){color:#e6d9fc;font-weight:500}
 .task-intro :deep(.filter-manager){width:min(48cqi,460px);justify-content:flex-end}
 .task-intro :deep(.filter-manager .ui-popover){flex:1 1 110px;min-width:0;max-width:320px;width:auto}
@@ -698,14 +673,16 @@ button.legacy-group-heading:hover{color:var(--text)}
   .sunrise{left:38%;width:38%;opacity:.65}
 }
 @container tasks (max-width:655px){
-  .task-intro.has-summary{grid-template-columns:minmax(0,1fr);padding:12px;gap:8px;min-height:120px}
-  .task-intro.has-summary :deep(.workbench-page-heading){--page-title-mark:36px}
-  .task-intro.has-summary:not(.long-scope) :deep(.workbench-page-heading){--page-title-size:22px}
+  .task-intro.has-summary{min-height:120px}
   .task-intro :deep(.filter-manager){width:100%;justify-content:flex-start}
   .legacy-task-metrics{width:100%}
   .legacy-task-metric{min-height:34px;padding-inline:1px;gap:5px;font-size:12px}
   .legacy-task-metric strong{font-size:18px}
-  .sunrise{left:auto;right:0;transform:none;width:min(68%,380px);opacity:1;mask-image:linear-gradient(0deg,transparent,#000 55%),linear-gradient(90deg,transparent,#000 85%);mask-composite:intersect}
+  .sunrise{
+    grid-row:1/2;grid-column:1/2;inset:-12px -12px auto auto;transform:none;
+    width:min(66%,330px);height:calc(100% + 20px);opacity:1;
+    mask-image:linear-gradient(0deg,transparent,#000 32%),linear-gradient(90deg,transparent,#000 66%);mask-composite:intersect
+  }
 }
 @container tasks (max-width:340px){
   .legacy-task-metric{font-size:11px;gap:3px}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import SalesLaunch from '../components/sales/SalesLaunch.vue'
-import PageHeading from '../workbench/core/PageHeading.vue'
+import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute,useRouter } from 'vue-router'
 import { api } from '../api/client'
@@ -117,17 +117,17 @@ async function removeArchived(){
 </script>
 <template>
   <section class="page">
-    <PageHeading class="inbox-heading" title="消息收件箱" glyph="chat" tone="success">
-      <template v-if="connections?.mode==='local'" #default>
-        <nav v-if="channelStatus.length" class="channel-status" aria-label="消息渠道">
+    <WorkspaceHeader class="inbox-heading" title="消息收件箱" kind="messages">
+      <template v-if="connections?.mode==='local' && channelStatus.length" #summary>
+        <nav class="channel-status" aria-label="消息渠道">
           <RouterLink v-for="item in channelStatus" :key="item.key" :data-state="item.state" :title="item.hint" :to="channelSettings">{{ item.text }}</RouterLink>
         </nav>
-        <div class="inbox-header-actions">
-          <RouterLink class="ui-button" :to="channelSettings"><WorkspaceIcon name="settings"/>接入管理</RouterLink>
-          <UiButton v-if="connections.wechat?.outbound==='ready'" variant="primary" :disabled="store.editing||store.busy" @click="openComposer">发到微信</UiButton>
-        </div>
       </template>
-    </PageHeading>
+      <div v-if="connections?.mode==='local'" class="inbox-header-actions">
+        <RouterLink class="ui-button" :to="channelSettings"><WorkspaceIcon name="settings"/>接入管理</RouterLink>
+        <UiButton v-if="connections.wechat?.outbound==='ready'" variant="primary" :disabled="store.editing||store.busy" @click="openComposer">发到微信</UiButton>
+      </div>
+    </WorkspaceHeader>
     <dialog v-if="original" ref="taskDialog" class="classic-dialog legacy-task-dialog" aria-label="确认任务" @cancel.prevent="taskEditor?.requestCancel()">
       <TaskEditor ref="taskEditor" heading="确认任务" :project-id="original.suggestedProject?.id" :initial="{title:original.body.slice(0,240),notes:original.body.slice(0,40000)}" @save="convert" @cancel="close" />
     </dialog>
@@ -205,7 +205,6 @@ async function removeArchived(){
 .inbox-search{gap:8px;margin-bottom:12px}
 .inbox-search :deep(.ui-popover){min-width:110px;max-width:180px}
 .inbox-search :deep(.picker-trigger),.inbox-search-box input,.inbox-search-box :deep(.ui-button){height:36px;min-height:36px;font-size:13px}
-@media(max-width:600px){.inbox-search :deep(.ui-popover){flex:1;max-width:none}}
 .inbox-search-box{min-width:0;flex:1 1 190px;flex-wrap:nowrap}
 .inbox-search-box input{flex:1;width:0;min-width:0;padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit}
 .inbox-search-status{justify-content:space-between;margin-bottom:8px;font-size:12px}
@@ -236,23 +235,25 @@ async function removeArchived(){
  .inbox-body:not(.show-detail) .inbox-detail,.inbox-body.show-detail :is(.inbox-list,.inbox-search,.inbox-search-status){display:none}
  .inbox-detail .inbox-back{display:inline-flex;justify-self:start}
 }
+@container (max-width:500px){
+ .inbox-search-box{flex-basis:100%}
+ .inbox-search :deep(.ui-popover){flex:1;max-width:none}
+}
 @container (max-width:420px){
  .inbox-toolbar .inbox-refresh{padding:6px;min-width:32px}
  .inbox-refresh span{display:none}
  .inbox-tabs{gap:2px;padding:2px}
  .inbox-tabs button{font-size:12px;gap:3px;padding-inline:3px}
- .inbox-search-box{flex-basis:100%}
 }
-.inbox-heading{align-items:center}
 .channel-status,.inbox-header-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.channel-status{column-gap:14px;margin-inline-end:6px}
-.channel-status a{display:inline-flex;align-items:center;gap:6px;min-height:32px;color:var(--amber);font-size:13px;text-decoration:none;white-space:nowrap}
+.channel-status{gap:0 14px}
+.channel-status a{display:inline-flex;align-items:center;gap:6px;min-height:24px;color:var(--amber);font-size:12px;text-decoration:none;white-space:nowrap}
 .channel-status a[data-state=connected]{color:var(--green)}
 .channel-status a::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
 .channel-status a:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:4px}
-@media(max-width:640px){
-  .inbox-heading :deep(.page-heading-actions){row-gap:4px}
-  .channel-status a{font-size:12px;min-height:28px}
+@container (max-width:435px){
+  .inbox-header-actions{width:100%}
+  .inbox-header-actions .ui-button{flex:1 1 auto}
 }
 .inbox-toolbar{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:10px}
 .inbox-tabs{max-width:390px}

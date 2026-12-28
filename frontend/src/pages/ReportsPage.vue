@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import UiPopover from '../components/UiPopover.vue'
 import CoreIcon from '../workbench/core/CoreIcon.vue'
-import PageHeading from '../workbench/core/PageHeading.vue'
+import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { reportBodyNotice, type ReportBodyResult, type ReportContext, type ReportGenerationPlan, type ReportAssistPlan, type ReportWriteMode } from '../api/report-commands'
@@ -231,7 +231,7 @@ watch(() => route.query, () => {
 
 <template>
   <section class="page legacy-reports">
-    <PageHeading v-show="!focused&&!generation&&!sending" title="日报 / 周报" summary="检查工作素材，整理报告草稿" glyph="report" tone="report"><UiButton :disabled="dirty||store.busy||isCurrent" @click="selectPeriod(store.kind,today())">当前周期</UiButton></PageHeading>
+    <WorkspaceHeader v-show="!focused&&!generation&&!sending" title="日报 / 周报" summary="检查工作素材，整理报告草稿" kind="reports"><UiButton :disabled="dirty||store.busy||isCurrent" @click="selectPeriod(store.kind,today())">当前周期</UiButton></WorkspaceHeader>
     <div v-show="!focused&&!generation&&!sending" class="period-bar">
       <UiSelect label="报告类型" :model-value="store.kind" :options="kindOptions" :disabled="dirty||store.busy" @update:model-value="selectPeriod($event,store.day)" />
       <UiDate label="报告日期" v-model="selectedDay" :clearable="false" :disabled="dirty||store.busy" @update:model-value="selectPeriod(store.kind, selectedDay)" />

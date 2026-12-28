@@ -18,6 +18,8 @@ import CoreIcon from '../workbench/core/CoreIcon.vue'
 import ProjectPanorama from '../components/ProjectPanorama.vue'
 import ListOverviewCard from '../components/ListOverviewCard.vue'
 import CatalogHero from '../components/CatalogHero.vue'
+import WorkspaceEmblem from '../components/WorkspaceEmblem.vue'
+import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import ProjectOverviewCard from '../components/ProjectOverviewCard.vue'
 import UiField from '../components/UiField.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -117,11 +119,13 @@ async function saveProject(input:ProjectInput){
         <button type="button" class="back" @click="detail()"><CoreIcon name="left"/>项目总览</button>
         <div class="catalog-controls"><UiButton :disabled="store.editing || store.busy" @click="start(scope)">编辑项目</UiButton><RouterLink class="ui-button" :to="{path:'/board',query:{project:scope.id}}">项目看板</RouterLink><RouterLink class="ui-button ui-button--primary" :to="{name:'tasks',query:{project:scope.id,create:'1'}}">＋ 新建任务</RouterLink></div>
       </div>
-      <section v-if="projectSection==='overview'" class="project-cover">
+      <section v-if="projectSection==='overview'" class="project-cover" :data-project-status="scope.status||'active'">
         <ProjectPanorama/>
         <div class="cover-copy">
           <div class="cover-heading">
-            <PageHeading :title="scope.name" glyph="folder" tone="planning"/>
+            <PageHeading :title="scope.name">
+              <template #mark><WorkspaceEmblem kind="project"/></template>
+            </PageHeading>
             <span class="project-status">{{ projectStates[scope.status as keyof typeof projectStates]||'进行中' }}</span>
           </div>
           <dl class="project-facts"><div><dt>负责人</dt><dd>{{ scope.owner||'未设置' }}</dd></div><div><dt>计划开始</dt><dd>{{ scope.startDate||'未设置' }}</dd></div><div><dt>计划完成</dt><dd>{{ scope.dueDate||'未设置' }}</dd></div></dl><p v-if="scope.summary" class="project-summary">{{ scope.summary }}</p>
@@ -132,7 +136,7 @@ async function saveProject(input:ProjectInput){
           <progress aria-label="任务进度" :value="scope.ratio" max="100"/>
         </div>
       </section>
-      <PageHeading v-else :title="scope.name" glyph="folder" tone="planning"/>
+      <WorkspaceHeader v-else :title="scope.name" kind="project" :project-status="scope.status||'active'"/>
       <SalesHub :key="scope.id" :section="projectSection" :project-id="scope.id"/>
       <WorkPlan v-if="projectSection==='overview'" :project-id="scope.id"/>
       <WorkAssistant v-if="projectSection==='overview'" :key="scope.id" :project-id="scope.id"/>
@@ -218,18 +222,19 @@ async function saveProject(input:ProjectInput){
 .cover-heading{gap:12px}
 .cover-heading :deep(.page-heading){margin:0;min-width:0;max-width:100%}
 .cover-heading :deep(h1){font-size:26px;overflow-wrap:anywhere}
-.project-status{border:1px solid #7263a2;background:#39305e;color:#d7caff;font-size:12px;border-radius:20px;padding:3px 10px}
+.cover-heading :deep(.page-heading-identity){align-items:center}
+.cover-heading .workspace-emblem{color:var(--project-tint)}
 .project-facts{margin:16px 0;gap:8px 20px;font-size:12px}
 .project-facts dt{color:#b4b1cf}
 .project-facts dd{margin:0;overflow-wrap:anywhere}
 .project-summary{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
 .cover-progress{font-size:13px;margin-top:20px}
-.cover-progress strong{color:var(--aqua)}
+.cover-progress strong{color:var(--project-tint)}
 .cover-progress a{margin-left:auto;color:#ded6ff}
 .project-cover progress{display:block;width:100%;appearance:none;border:0;border-radius:4px;overflow:hidden;height:6px;background:#494569;margin-top:9px}
 .project-cover progress::-webkit-progress-bar{background:#494569}
-.project-cover progress::-webkit-progress-value{background:linear-gradient(90deg,var(--accent),var(--aqua))}
-.project-cover progress::-moz-progress-bar{background:var(--aqua)}
+.project-cover progress::-webkit-progress-value{background:var(--project-progress)}
+.project-cover progress::-moz-progress-bar{background:var(--project-progress)}
 .legacy-project-late{margin-bottom:12px}
 .detail-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .stat-card{color:var(--text);text-decoration:none;padding:13px 16px;border-radius:10px;border:1px solid var(--line);font-size:13px;background:linear-gradient(110deg,color-mix(in srgb,var(--metric) 9%,var(--panel)),var(--panel))}

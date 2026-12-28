@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import CoreIcon from '../workbench/core/CoreIcon.vue'
-import PageHeading from '../workbench/core/PageHeading.vue'
+import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { computed,onBeforeUnmount,ref,watch } from 'vue'
 import { RouterLink,useRoute,useRouter } from 'vue-router'
 import { api } from '../api/client'
@@ -144,12 +144,12 @@ async function copyReview(){
 
 <template>
   <section class="page legacy-reviews">
-    <PageHeading :title="pane==='history'?'复盘记录':reviewKind==='project'?'项目复盘':'每日复盘'" glyph="review" tone="knowledge">
+    <WorkspaceHeader :title="pane==='history'?'复盘记录':reviewKind==='project'?'项目复盘':'每日复盘'" kind="reviews">
       <nav class="review-segment" aria-label="复盘视图">
         <UiButton :aria-pressed="pane === 'write'" aria-controls="review-write" :disabled="store.editing||store.busy" @click="selectPane('write')">写复盘</UiButton>
         <UiButton :aria-pressed="pane === 'history'" aria-controls="review-history" :disabled="store.editing||store.busy" @click="selectPane('history')">复盘记录</UiButton>
       </nav>
-    </PageHeading>
+    </WorkspaceHeader>
     <section v-show="pane==='write'" id="review-write">
       <aside class="review-side">
         <div class="day-card">

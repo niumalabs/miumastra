@@ -2,7 +2,7 @@
 import {useConfirm} from '../components/use-confirm'
 import {modelFeatures} from '../api/model-commands'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
-import PageHeading from '../workbench/core/PageHeading.vue'
+import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { computed,onBeforeUnmount,ref,watch } from 'vue'
 import { RouterLink,useRoute,useRouter } from 'vue-router'
 import { api } from '../api/client'
@@ -53,7 +53,7 @@ onBeforeUnmount(()=>{seq++})
 </script>
 <template>
   <section class="page">
-    <PageHeading title="提醒与运行" summary="计划时间均为北京时间" glyph="clock" tone="planning"><UiButton :disabled="loading" @click="load">{{ loading?'读取中…':'刷新记录' }}</UiButton></PageHeading>
+    <WorkspaceHeader title="提醒与运行" summary="计划时间均为北京时间" kind="operations"><UiButton :disabled="loading" @click="load">{{ loading?'读取中…':'刷新记录' }}</UiButton></WorkspaceHeader>
     <div v-if="result?.notificationPlan||result?.reportPlan" class="operation-plan">
       <section v-if="result.notificationPlan" class="plan">
         <header><WorkspaceIcon name="bell"/><h2>当前提醒计划</h2><RouterLink :to="{name:'settings',query:{section:'notify'}}">设置提醒 <WorkspaceIcon name="right"/></RouterLink></header>

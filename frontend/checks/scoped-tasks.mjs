@@ -17,7 +17,7 @@ export async function checkTaskContext(evaluate,title){
 
 function listHeaderFits(){
   const rect=selector=>document.querySelector(selector).getBoundingClientRect()
-  const art=rect('.list-landscape')
+  const art=rect('.list-intro .bearing-route')
   const top=rect('.classic-canvas').top+parseFloat(getComputedStyle(document.querySelector('.classic-canvas')).paddingTop)
   return document.documentElement.scrollWidth<=innerWidth+1 && Math.abs(top-rect('.task-intro').top)<1
     && (!art.width || art.left>=rect('.page-heading-identity').right-1 && art.right<=rect('.legacy-task-metrics').left+1)

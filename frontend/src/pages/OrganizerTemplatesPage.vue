@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import UiSelect from '../components/UiSelect.vue'
-import PageHeading from '../workbench/core/PageHeading.vue'
+import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { organizerApi, type TaskTemplate } from '../api/organizer'
 import { useWorkspace } from '../stores/workspace'
@@ -51,7 +51,7 @@ function create(){
 </script>
 <template>
   <section class="page collection-page">
-    <PageHeading title="任务模板" summary="把重复工作的项目、清单和子任务一次设好。" glyph="layers" tone="planning"><button class="ui-button ui-button--primary" :disabled="busy || hasDraft" @click="edit()">新建模板</button></PageHeading>
+    <WorkspaceHeader title="任务模板" summary="预设项目、清单和子任务，方便复用" kind="templates"><button class="ui-button ui-button--primary" :disabled="busy || hasDraft" @click="edit()">新建模板</button></WorkspaceHeader>
     <p v-if="error" role="alert">{{ error }}</p><p v-if="saved" role="status">{{ saved }} <RouterLink v-if="saved.includes('#')" :to="{path:'/tasks',query:{q:'#'+taskNumber}}">查看任务</RouterLink></p><p v-if="loading">正在加载模板…</p>
     <form v-if="form" class="editor-panel template-editor" @submit.prevent="save">
       <h2>{{ form.id?'编辑模板':'新建模板' }}</h2>

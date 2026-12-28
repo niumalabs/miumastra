@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import PageHeading from '../workbench/core/PageHeading.vue'
+import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import {computed,nextTick,ref,watch} from 'vue'
 import {RouterLink,useRoute,useRouter} from 'vue-router'
 import {useWorkspace} from '../stores/workspace'
@@ -104,12 +104,12 @@ function hourTarget(hour:number){
 </script>
 <template>
   <section class="page">
-    <PageHeading class="calendar-heading" :title="timeline?'日历时间轴':'日历月视图'" :summary="timeline?dayLabel(selected):monthLabel(month)" glyph="calendar" tone="planning">
+    <WorkspaceHeader class="calendar-heading" :title="timeline?'日历时间轴':'日历月视图'" :summary="timeline?dayLabel(selected):monthLabel(month)" kind="calendar">
       <div class="planner-controls">
         <PeriodNavigation :period="timeline?'day':'month'" @move="move" @reset="select(current)"/>
         <UiDate label="跳转日期" compact :model-value="selected" :clearable="false" @update:model-value="select"/>
       </div>
-    </PageHeading>
+    </WorkspaceHeader>
     <div class="planner-controls planner-secondary">
       <div class="planner-tabs" role="group" aria-label="切换日历视图"><UiButton :aria-pressed="!timeline" @click="change({mode:undefined})">月视图</UiButton><UiButton :aria-pressed="timeline" @click="change({mode:'timeline'})">时间轴</UiButton></div>
       <UiSelect label="筛选器" compact :model-value="effectiveFilter" :options="filterOptions" @update:model-value="change({filter:$event==='all'?undefined:$event,list:undefined})" />
@@ -185,8 +185,11 @@ a.timeline-slot:hover { color:var(--accent); }
 .timeline-event strong,.timeline-event small { max-width:100%; flex-shrink:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; }
 .timeline-event small { font-size:10px; color:#cfc0e8; }
 .timeline-event.done { opacity:.72; }
+@container (max-width:480px) {
+  .calendar-heading.workspace-banner{grid-template-columns:minmax(0,1fr)}
+  .calendar-heading.workspace-banner :deep(.page-heading-actions){grid-column:1;width:100%}
+}
 @media(max-width:640px) {
-  .calendar-heading :deep(.page-heading-actions){width:100%}
   .planner-controls{display:grid;width:100%;grid-template-columns:auto minmax(0,1fr);gap:8px}
   .planner-controls :deep(.ui-button){padding-inline:8px}
   .planner-secondary{margin-bottom:0}

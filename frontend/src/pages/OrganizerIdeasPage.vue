@@ -2,7 +2,7 @@
 import CoreIcon from '../workbench/core/CoreIcon.vue'
 import { formatDateTime } from '../composables/dates'
 import UiSelect from '../components/UiSelect.vue'
-import PageHeading from '../workbench/core/PageHeading.vue'
+import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { organizerApi, type Idea, type Category } from '../api/organizer'
 import { useWorkspace } from '../stores/workspace'
@@ -94,10 +94,10 @@ function create(){
 </script>
 <template>
   <section class="page collection-page">
-    <PageHeading title="灵感与资料库" glyph="spark" tone="knowledge">
+    <WorkspaceHeader title="灵感与资料库" kind="ideas">
       <button class="ui-button ui-button--secondary" :disabled="loading||busy||hasDraft" @click="manage"><CoreIcon name="tag"/>管理分类</button>
       <button class="ui-button ui-button--primary" :disabled="loading||busy||hasDraft" @click="edit()"><CoreIcon name="plus"/>新建记录</button>
-    </PageHeading>
+    </WorkspaceHeader>
     <p v-if="error" role="alert">{{ error }}</p><p v-if="notice" role="status">{{ notice }} <RouterLink v-if="notice.includes('#')" :to="{path:'/tasks',query:{q:'#'+taskNumber}}">查看任务</RouterLink></p>
     <dialog ref="manager" class="idea-manager" @close="notice='';error=''" aria-labelledby="category-title" @cancel.prevent="closeManager">
       <div class="section-heading">
