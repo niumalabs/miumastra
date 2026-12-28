@@ -97,7 +97,10 @@ try{
   }
   await waitFor(()=>evaluate("document.querySelector('.classic-nav-link')!==null"),'workspace')
   await waitText('.home h2','今日重点')
-  if(process.env.NIUMA_SALES_CHECK==='1'){
+  if(process.env.NIUMA_CATALOG_CHECK==='1'){
+    const {checkCatalog}=await import('./catalog-browser.mjs')
+    await checkCatalog({evaluate,command,waitFor,click,waitText,textClick,formal})
+  }else if(process.env.NIUMA_SALES_CHECK==='1'){
     const {checkSales}=await import('./sales-browser.mjs')
     await checkSales({evaluate,command,waitFor,fill,textClick,click,waitText,formal})
   }else await checkWorkbench()

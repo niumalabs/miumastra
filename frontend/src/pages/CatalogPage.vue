@@ -16,7 +16,8 @@ import { useWorkspace } from '../stores/workspace'
 import UiButton from '../components/UiButton.vue'
 import CoreIcon from '../workbench/core/CoreIcon.vue'
 import ProjectPanorama from '../components/ProjectPanorama.vue'
-import CardLandscape from '../components/CardLandscape.vue'
+import ListOverviewCard from '../components/ListOverviewCard.vue'
+import CatalogHero from '../components/CatalogHero.vue'
 import ProjectOverviewCard from '../components/ProjectOverviewCard.vue'
 import UiField from '../components/UiField.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -110,7 +111,7 @@ async function saveProject(input:ProjectInput){
 </script>
 
 <template>
-  <section class="page" :class="{'collection-page':!isProject}">
+  <section class="page">
     <template v-if="isProject&&scope">
       <div class="project-actions">
         <button type="button" class="back" @click="detail()"><CoreIcon name="left"/>项目总览</button>
@@ -136,9 +137,9 @@ async function saveProject(input:ProjectInput){
       <WorkPlan v-if="projectSection==='overview'" :project-id="scope.id"/>
       <WorkAssistant v-if="projectSection==='overview'" :key="scope.id" :project-id="scope.id"/>
     </template>
-    <PageHeading v-else :title="isProject?'项目总览':'清单管理'" :summary="isProject?'查看任务进度和逾期情况':rows.length+' 个清单'" :glyph="isProject?'folder':'layers'" tone="planning">
+    <CatalogHero v-else :kind="kind" :count="rows.length">
       <UiButton variant="primary" :disabled="store.editing || store.busy" @click="start()">＋ 新建{{ title }}</UiButton>
-    </PageHeading>
+    </CatalogHero>
     <ProjectEditor v-if="open&&isProject" :project="editingProject" :busy="store.busy" @save="saveProject" @cancel="cancel"><template v-if="projectError" #error>{{ projectError }}</template></ProjectEditor>
     <dialog v-if="open&&!isProject" ref="listDialog" class="classic-dialog list-dialog" aria-labelledby="list-heading" @cancel.prevent="!store.busy && cancel()">
       <form @submit.prevent="create">
@@ -175,33 +176,21 @@ async function saveProject(input:ProjectInput){
     <EmptyState v-if="!rows.length" :title="'还没有' + title" :detail="'创建' + title + '后可在任务中分配归属。'" :icon="isProject?'folder':'layers'">
       <UiButton :disabled="store.editing || store.busy" @click="start()">创建{{ title }}</UiButton>
     </EmptyState>
-    <div v-if="isProject&&!scope" class="project-toolbar">
-      <div role="group" aria-label="项目状态">
-        <button v-for="item in projectFilters" :key="item.key" type="button" :aria-pressed="filter===item.key" @click="filter=item.key;showLate=false">{{ item.label }} <span>{{ item.count }}</span></button>
-      </div>
+    <div v-if="isProject&&!scope" class="project-toolbar" role="group" aria-label="项目状态和逾期任务">
+      <button v-for="item in projectFilters" :key="item.key" type="button" :aria-pressed="filter===item.key" @click="filter=item.key;showLate=false">{{ item.label }} <span>{{ item.count }}</span></button>
       <button type="button" class="late-toggle" :class="{risk:lateTasks.length}" :aria-expanded="showLate" @click="showLate=!showLate"><CoreIcon name="clock"/>逾期任务 {{ lateTasks.length }}<CoreIcon name="down"/></button>
     </div>
     <section v-if="isProject&&!scope&&showLate" class="content-panel legacy-project-late"><div class="section-heading"><h2>项目逾期任务</h2><UiButton @click="showLate=false">收起明细</UiButton></div><EmptyState v-if="!lateTasks.length" title="暂无项目逾期任务" /><article v-for="task in lateTasks" :key="task.id" class="source-task-row"><RouterLink :to="{name:'tasks',query:{q:'#'+task.number}}">{{ task.title }}</RouterLink><time>{{ task.dueDate }} {{ task.dueTime }}</time></article></section>
     <template v-if="isProject&&!scope">
-      <div v-if="shown.length" class="project-grid">
+      <div v-if="shown.length" class="project-grid catalog-tiles">
         <ProjectOverviewCard v-for="row in shown" :key="row.id" :project="row" :status-label="projectStates[row.status as keyof typeof projectStates]||'进行中'" @open="detail(row.id)"/>
       </div>
       <EmptyState v-else-if="rows.length" title="没有符合该状态的项目"><UiButton @click="filter='all'">查看全部项目</UiButton></EmptyState>
       <RouterLink v-if="unassigned" class="unassigned" :to="{path:'/board',query:{project:''}}"><CoreIcon name="inbox"/>查看 {{ unassigned }} 项未分配项目的任务<CoreIcon name="right"/></RouterLink>
     </template>
-    <div v-else-if="!isProject" class="catalog-grid collection-grid">
-      <article v-for="row in shown" :key="row.id" class="catalog-card" :style="row.color?{'--list-tint':row.color}:undefined">
-        <CardLandscape :seed="row.id" class="list-landscape"/>
-        <div class="section-heading"><h2>{{ row.name }}</h2><span class="list-dot" aria-hidden="true"></span></div>
-
-        <div class="catalog-metrics"><div><span>待完成</span><strong>{{ row.pending }}</strong></div><div><span>已完成</span><strong>{{ row.completed }}</strong></div><div><span>全部</span><strong>{{ row.total }}</strong></div></div>
-        <div class="progress-label"><span>任务进度 {{ row.completed }}/{{ row.total }}</span><strong>{{ row.ratio }}%</strong></div><progress :value="row.ratio" max="100">{{ row.ratio }}%</progress>
-
-        <div class="list-footer">
-        <RouterLink class="card-link" :to="{ name: 'tasks', query: { list: row.id } }">查看任务 <span aria-hidden="true">›</span></RouterLink>
-        <div class="catalog-controls list-actions"><UiButton :disabled="store.editing||store.busy" @click="start(row)">编辑</UiButton><UiButton :disabled="store.editing||store.busy" @click="archive(row)">{{ row.archivedAt?'恢复使用':'归档' }}</UiButton></div>
-        </div>
-      </article>
+    <div v-else-if="!isProject&&shown.length" class="collection-grid catalog-tiles">
+      <ListOverviewCard v-for="row in shown" :key="row.id" :list="row" :disabled="store.editing||store.busy"
+        @edit="start(row)" @archive="archive(row)"/>
     </div>
     <template v-if="isProject&&scope&&projectSection==='overview'">
       <div class="detail-stats"><RouterLink v-for="metric in detailMetrics" :key="metric.status" class="stat-card" :style="{'--metric':metric.tone}" :to="{name:'tasks',query:{project:scope.id,status:metric.status}}"><CoreIcon :name="metric.icon"/><span>{{ metric.label }}</span><strong>{{ metric.count }}</strong></RouterLink></div>
@@ -265,18 +254,50 @@ async function saveProject(input:ProjectInput){
   .catalog-controls .ui-button{font-size:12px;padding-inline:7px}
   .cover-progress a{background:#26213bbf;border-radius:5px;padding:3px 6px}
 }
-.project-toolbar,.project-toolbar div,.project-toolbar button,.unassigned{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.project-toolbar{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:10px}
+.project-toolbar,.project-toolbar button,.unassigned{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.project-toolbar{container-type:inline-size;min-width:0;border-bottom:1px solid var(--line);padding-bottom:10px}
+.late-toggle{margin-left:auto}
 .project-toolbar button,.unassigned{color:var(--muted);font-size:13px;background:none;border:0;border-radius:7px;cursor:pointer;padding:8px 10px}
 .project-toolbar button:hover,.unassigned:hover{color:var(--focus);background:var(--surface-raised)}
-.project-toolbar button[aria-pressed=true]{background:var(--active);color:var(--focus);font-weight:600}
+.project-toolbar button[aria-pressed=true]{background:color-mix(in srgb,var(--blue) 15%,var(--panel));color:var(--blue);font-weight:600}
 .project-toolbar span{font-size:12px;font-variant-numeric:tabular-nums}
 .project-toolbar svg,.unassigned svg{width:15px;height:15px}
 .project-toolbar .risk{color:var(--red)}
 .late-toggle[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
 .unassigned{justify-self:start;text-decoration:none;padding-inline:4px}
-.project-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,308px),1fr));gap:14px;align-items:start}
-@media(max-width:600px){.project-toolbar div{gap:3px}.project-toolbar button{padding:7px;gap:4px}}
+.catalog-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,clamp(258px,30vw,288px)),1fr));
+  gap: 14px;
+  min-width: 0;
+}
+.catalog-tiles > article {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb,var(--tone) 16%,var(--line));
+  background:
+    radial-gradient(ellipse at var(--light-at),color-mix(in srgb,var(--tone) 13%,transparent),transparent 68%),
+    var(--panel);
+  font-variant-numeric: tabular-nums;
+}
+.catalog-tiles > article:is(:hover,:focus-within) {
+  border-color: color-mix(in srgb,var(--tone) 68%,var(--line));
+  box-shadow: 0 5px 18px #09091532;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .catalog-tiles > article { transition: border-color var(--motion-fast),box-shadow var(--motion-fast); }
+}
+@container (max-width: 645px) {
+  .project-toolbar button { flex: 1 1 calc((100% - 14px)/3); justify-content: center; gap: 4px; padding: 8px 2px; }
+}
+@container (max-width: 392px) {
+  .project-toolbar button { font-size: 12px; }
+  .late-toggle svg:first-child { display: none; }
+}
 .list-tabs {
   display: inline-flex;
   justify-self: start;
@@ -318,21 +339,9 @@ async function saveProject(input:ProjectInput){
   font-variant-numeric: tabular-nums;
 }
 .list-tabs [aria-pressed=true] span { background: var(--accent); color: var(--panel); }
-.collection-grid .catalog-card{position:relative;isolation:isolate;background:radial-gradient(ellipse at top right,color-mix(in srgb,var(--list-tint,var(--accent)) 16%,transparent),transparent 74%),var(--panel);display:flex;flex-direction:column;padding:15px;gap:12px}
-.collection-grid .list-landscape{top:0;width:min(46%,138px);color:var(--list-tint,var(--accent));border-top-right-radius:inherit;--sky-fade:linear-gradient(#000 36%,transparent 94%)}
-.collection-grid .section-heading{margin:0;justify-content:flex-start;gap:9px}
-.list-dot{order:-1;width:10px;height:10px;border-radius:50%;flex:none;background:var(--list-tint,var(--accent))}
-.collection-grid .catalog-metrics{padding:0}
-.collection-grid .catalog-metrics strong{font-size:20px;font-variant-numeric:tabular-nums}
-.collection-grid .progress-label{margin:auto 0 0}
-.collection-grid progress{appearance:none;height:4px;width:100%;margin:-5px 0 0;border:none;background:var(--line);border-radius:5px;overflow:hidden}
-.collection-grid progress::-webkit-progress-bar{background:var(--line)}
-.collection-grid progress::-webkit-progress-value{background:var(--list-tint,var(--accent))}
-.collection-grid progress::-moz-progress-bar{background:var(--list-tint,var(--accent))}
-.list-footer{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--line)}
-.list-footer .card-link{border:none;padding:0;margin:0;gap:6px}
-.list-actions{gap:5px}
-.list-actions :deep(.ui-button){min-height:30px;padding:4px 8px;font-size:12px}
+@media (pointer:coarse) {
+  .project-toolbar button,.list-tabs button { min-height: 40px; }
+}
 .page-title-group{display:flex;gap:12px;align-items:center}.page-title-mark{display:grid;place-items:center;width:42px;height:42px;border-radius:10px;background:var(--surface-raised);border:1px solid var(--line);color:var(--accent)}@media(max-width:650px){.detail-panels{grid-template-columns:1fr}}
 .catalog-controls :deep(.picker-trigger){height:36px}
 .list-dialog{width:min(408px,calc(100vw - 24px));padding:clamp(16px,4vw,22px)}

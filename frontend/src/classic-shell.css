@@ -1,5 +1,7 @@
 /* Stable workbench chrome (dist/index.html and dist/style.css). Vue owns state; this file owns layout. */
 :root{
+  /* Switching between short and scrollable grids should not shift the actions. */
+  scrollbar-gutter:stable;
   --classic-gutter:var(--app-gutter);
   --bg:#121217;--sidebar:#101015;--panel:#1d1d26;--line:#34333f;--muted:#adaabd;
   color:var(--text);background:var(--bg);font-size:var(--body-size);
