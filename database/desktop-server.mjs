@@ -1,3 +1,4 @@
+import {createICloudLibrary} from './icloud-library.mjs';
 import {createCloudWorkspace} from './cloud-workspace.mjs';
 import {createAgentAccess} from './agent-access.mjs';
 import {localPraxisAccess} from './praxis-access.mjs';
@@ -47,6 +48,7 @@ function desktopServices(options,shared){
   const hearingTarget=()=>modelSettings.reportTarget('hearing');
   const hearingSummary=
     createHearingSummaryService(db,{clock,timeoutMs:68000,resolveTarget:hearingTarget,assist:(input,signal,{target,port})=>modelSettings.assistHearing(target,port,input,signal)});
+  const library=options.acceptance?null:createICloudLibrary({db,local:workspaceDirectory,clock});
   const cloud=options.acceptance?null:createCloudWorkspace({db,local:workspaceDirectory,clock,models:modelSettings,
     onRole(active){
       for(const channel of [personalWechat,personalDingtalk]){
@@ -67,6 +69,8 @@ function desktopServices(options,shared){
   const runner=createWorkspaceRunner({reports:gated(reportAutomation),reminders:gated(liveNotifications),ai:gated(automation)},{clock});
   function attach(server){
     if(cloud){
+      server.once('listening',library.start);
+      server.once('close',library.stop);
       server.once('listening',cloud.start);
       server.once('close',cloud.stop);
     }else{
@@ -80,7 +84,7 @@ function desktopServices(options,shared){
     server.once('close',runner.stop);
     server.stopReportAutomation=runner.stop;
   }
-  return {attach,cloud,runner,automation,agents,hearingReceiver,hearingImport:hearingReceiver.receiver,allowHearingTaskRead:true,
+  return {attach,cloud,library,runner,automation,agents,hearingReceiver,hearingImport:hearingReceiver.receiver,allowHearingTaskRead:true,
     hearingTarget,hearingSummary,personalWechat,personalDingtalk,reportSettings,
     reportAutomation,suppressBrief,liveNotifications,invalidateReportAuthorization,reportBody,manualReport};
 }

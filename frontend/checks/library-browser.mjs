@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict'
+import {join} from 'node:path'
+import {mkdir,writeFile} from 'node:fs/promises'
+import {createICloudLibrary} from '../../database/icloud-library.mjs'
+import {openDatabase} from '../../database/sqlite.mjs'
+import {createTaskService} from '../../database/task-service.mjs'
+
+export async function checkLibrary({root,command,click,waitText,waitFor,textClick,fill,evaluate,formal}){
+  assert.ok(formal)
+  const drive=join(root,'Library/Mobile Documents/com~apple~CloudDocs')
+  const local=join(root,'old-mac'),shots=process.env.NIUMA_LIBRARY_SHOTS
+  await mkdir(drive,{recursive:true})
+  await mkdir(join(local,'blobs'),{recursive:true})
+  if(shots)await mkdir(shots,{recursive:true})
+  const db=openDatabase(':memory:')
+  let code
+  try{
+    createTaskService(db).create({title:'换机演示'})
+    const source=createICloudLibrary({db,local,drive,verify:()=>true})
+    source.command({action:'save'})
+    code=source.command({action:'code'}).code
+  }finally{db.close()}
+  async function view(width,stage){
+    await command('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false})
+    await evaluate('new Promise(resolve=>setTimeout(()=>resolve(true),180))')
+    assert.ok(await evaluate(`['.settings-pane','.library'].every(s=>{const el=document.querySelector(s);return el.scrollWidth<=el.clientWidth+1})`),'资料库横向布局 '+stage+' '+width)
+    if(shots){
+      const {data}=await command('Page.captureScreenshot',{format:'png'})
+      await writeFile(join(shots,stage+'-'+width+'.png'),Buffer.from(data,'base64'))
+    }
+  }
+  const act=label=>textClick(label,'.library button')
+  await click('.classic-profile')
+  await waitText('dialog[open] h1','个人设置')
+  await click('#classic-setting-backup')
+  await textClick('前往 iCloud 资料库','.settings-pane button')
+  await waitText('.library','尚未备份')
+  await act('从 iCloud 恢复')
+  await fill('.library input',code)
+  await act('查找备份')
+  await waitText('.library','预览备份')
+  await act('预览备份')
+  await waitText('.library','确认恢复')
+  for(const w of [320,390,1366])await view(w,'restore')
+  await act('确认恢复')
+  await waitText('.library','已恢复 1 条任务')
+  await act('立即保存')
+  await waitText('.library','查看恢复码')
+  await act('查看恢复码')
+  await waitFor(()=>evaluate("document.querySelector('.library input[readonly]')?.value.length===47"),'恢复码')
+  await act('隐藏恢复码')
+  assert.ok(await evaluate("!document.querySelector('.library input[readonly]')"))
+  for(const state of ['true','false']){
+    await click('.library .switch')
+    await waitFor(()=>evaluate("document.querySelector('.library .switch').getAttribute('aria-checked')==='"+state+"'"),'自动保存 '+state)
+  }
+  for(const w of [1366,390,320])await view(w,'saved')
+  await act('从 iCloud 恢复')
+  await fill('.library input',code)
+  await act('查找备份')
+  await act('预览备份')
+  await waitText('.library','已有数据')
+  console.log('资料库验证通过，含换机恢复、保存、开关、非空保护和窄屏布局')
+}

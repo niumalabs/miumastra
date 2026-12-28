@@ -192,15 +192,35 @@ export function createWorkspaceHttpServer(options,compose){
         if(searchParams.size)fail(400,'导出不接受查询参数');
         try{return send(200,exportWorkspaceBackup(db,workspaceDirectory));}catch(error){if(error.status)throw error;fail(422,'无法完整读取备份或附件，未导出。');}
       }
-      if(localRelease&&req.method==='POST'&&['/api/legacy-import/check','/api/legacy-import/apply'].includes(pathname)){
+      if(services.library&&pathname==='/api/settings/icloud-library'){
+        if(searchParams.size)fail(400,'资料库不接受查询参数');
+        const body=req.method==='POST'?await readBody(req,2048):{action:'status'};
+        if(!sessions.active(token))fail(401,'请重新打开工作台');
+        try{return send(200,services.library.command(body));}
+        catch(e){if(e.status)throw e;fail(409,'无法访问 iCloud 资料库，请检查云盘、可用空间和文件权限。');}
+      }
+      const fromLibrary=!!services.library&&['/api/icloud-import/check','/api/icloud-import/apply'].includes(pathname);
+      if(localRelease&&req.method==='POST'&&(fromLibrary||['/api/legacy-import/check','/api/legacy-import/apply'].includes(pathname))){
         if(searchParams.size)fail(400,'导入不接受查询参数');
+        const body=await readBody(req,fromLibrary?2048:importByteLimit);
+        if(!sessions.active(token))fail(401,'请从罗盘菜单重新打开工作台');
+        if(!body||typeof body!=='object')fail(400,'请选择备份文件');
+        const {previewId}=body;
+        let backup=body.backup;
+        if(fromLibrary){
+          const sync=services.cloud.status();
+          if(sync.enabled||sync.broken)fail(409,'该工作区已配置双机同步，请在未配对的新 Mac 上恢复。');
+          if(db.prepare('SELECT 1 FROM notification_settings UNION ALL SELECT 1 FROM report_delivery_settings LIMIT 1').get())
+            fail(409,'工作区已有提醒设置，请在空工作区恢复。');
+          try{backup=services.library.load(body.code,body.name);}
+          catch(e){if(e.status)throw e;fail(422,'未能读取备份，请检查 iCloud 下载状态。');}
+          if(backup?.format!==workspaceBackupFormat)fail(422,'备份版本不兼容。');
+        }
         assertEmptyLegacyImport(db);
-        const {backup,previewId}=await readBody(req,importByteLimit);
         const nativeBackup=backup?.format===workspaceBackupFormat;
         if(!backup||typeof backup!=='object'||!nativeBackup&&(backup.format!==undefined||!Array.isArray(backup.tasks)||!Array.isArray(backup.lists)))
           fail(400,'请选择牛马罗盘导出的 JSON 备份文件');
-        if(!sessions.active(token))fail(401,'请从罗盘菜单重新打开工作台');
-        const fingerprint=sha(JSON.stringify(backup)).toString('hex');
+        const fingerprint=sha(JSON.stringify(fromLibrary?[body.name,backup]:backup)).toString('hex');
         if(pathname.endsWith('/check')){
           let result;
           try{result=nativeBackup?previewWorkspaceBackup(backup):migrateLegacy({browser:backup});}
@@ -208,7 +228,7 @@ export function createWorkspaceHttpServer(options,compose){
           const id=randomBytes(32).toString('base64url');
           for(const [session,entry] of importChecks)if(entry.expires<=clock()||!sessions.active(session))importChecks.delete(session);
           importChecks.set(token,{id,fingerprint,expires:clock()+5*60000});
-          return send(200,{previewId:id,kind:nativeBackup?'workspace':'legacy',...importSummary(result)});
+          return send(200,{previewId:id,kind:nativeBackup?'workspace':'legacy',...importSummary(result),...(fromLibrary?{counts:result.counts}:{})});
         }
         const check=importChecks.get(token);
         if(!check||check.expires<=clock()||check.id!==previewId||check.fingerprint!==fingerprint)

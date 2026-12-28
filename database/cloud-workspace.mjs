@@ -12,7 +12,7 @@ function run(a){
  const u=$.NSURL.fileURLWithPath(a[0]),v=Ref();
  return u.getResourceValueForKeyError(v,$.NSURLUbiquitousItemIsUploadedKey,null)&&ObjC.unwrap(v[0])?"yes":"no"
 }`;
-function uploaded(path){
+export function uploaded(path){
   if(process.platform!=='darwin')return false;
   try{return execFileSync('/usr/bin/osascript',['-l','JavaScript','-e',proofScript,path],
     {timeout:2500,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim()==='yes';}

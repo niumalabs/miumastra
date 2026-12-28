@@ -97,7 +97,10 @@ try{
   }
   await waitFor(()=>evaluate("document.querySelector('.classic-nav-link')!==null"),'workspace')
   await waitText('.home h2','今日重点')
-  if(process.env.NIUMA_HOME_CHECK==='1'){
+  if(process.env.NIUMA_LIBRARY_CHECK==='1'){
+    const {checkLibrary}=await import('./library-browser.mjs')
+    await checkLibrary({root,command,click,waitText,waitFor,textClick,fill,evaluate,formal})
+  }else if(process.env.NIUMA_HOME_CHECK==='1'){
     const {checkHome}=await import('./home-browser.mjs')
     await checkHome({evaluate,command,waitFor,click,waitText,workspaceDirectory,formal})
   }else if(process.env.NIUMA_CATALOG_CHECK==='1'){
@@ -952,7 +955,8 @@ try{
     await waitText('dialog[open] h1','个人设置')
     await click('#classic-setting-cloud')
     await waitText('.cloud-panel','首选设备')
-    await click('.choices button')
+    await click('.cloud-panel details summary')
+    await click('.cloud-panel .choices button')
     await textClick('备份并开启同步','.cloud-panel button')
     await waitText('.cloud-panel','等待配对')
     assert.equal(await evaluate("document.querySelector('.cloud-panel input').value.length"),43)

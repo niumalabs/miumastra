@@ -40,12 +40,12 @@ onUnmounted(()=>clearInterval(timer))
 <template>
   <div class="cloud-panel">
     <div class="cloud-heading">
-      <div class="line"><strong>iCloud Drive</strong><span class="state" :class="{ok:status?.verified&&!status?.error&&!status?.paused}">{{status?.broken||status?.error?'等待处理':status?.paused?'已暂停':!status?.enabled?'未开启':!status.paired?'等待配对':!status.verified?'等待云端确认':status.confirmed>=status.checked?'对端已接收':'等待对端接收'}}</span></div>
-      <p>任务、听记、消息收件箱、项目、报告、复盘、附件和工作区偏好将加密同步。账号凭证、模型密钥和发送授权留在本机。</p>
+      <div class="line"><strong>双机同步</strong><span class="state" :class="{ok:status?.verified&&!status?.error&&!status?.paused}">{{status?.broken||status?.error?'等待处理':status?.paused?'已暂停':!status?.enabled?'未开启':!status.paired?'等待配对':!status.verified?'等待云端确认':status.confirmed>=status.checked?'对端已接收':'等待对端接收'}}</span></div>
+      <p>两台 Mac 持续交换变更，自动切换主设备。只需备份或换机时，无需配对。</p>
     </div>
     <p v-if="error||status?.error" role="alert">{{error||status?.error}}</p>
     <template v-if="status&&!status.broken">
-      <template v-if="!status.enabled">
+      <details v-if="!status.enabled"><summary>配置双机同步与主设备切换</summary>
         <h3>设置这台 Mac</h3>
         <div class="choices">
           <button :class="{chosen:mode==='create'}" @click="mode='create';key=''"><b>首选设备</b><span>在日常使用的 Mac 创建同步空间</span></button>
@@ -57,7 +57,7 @@ onUnmounted(()=>clearInterval(timer))
           <div class="line"><UiButton variant="primary" :loading="busy" :disabled="mode==='join'&&key.trim().length!==43" @click="run(mode)">{{mode==='create'?'备份并开启同步':'备份并加入同步'}}</UiButton>
           <UiButton :disabled="busy" @click="mode='';key=''">取消</UiButton></div>
         </template>
-      </template>
+      </details>
       <template v-else>
         <template v-if="!status.paired&&status.side===0">
           <p>请在 Mac mini 选择「备用设备」并输入工作区配对码。它是解密密钥，请勿发给他人或截屏分享。</p>
@@ -83,9 +83,9 @@ onUnmounted(()=>clearInterval(timer))
         </details>
         <details><summary>本机同步前备份</summary><p>工作区目录下的 {{status.backup}}</p></details>
       </template>
-      <h3>自动切换主设备</h3>
+      <template v-if="status.enabled"><h3>自动切换主设备</h3>
       <p>每 30 秒更新心跳。首选设备失联约 3 分钟后，备用设备尝试接管。首选设备恢复后自动交回。无法确认上传时，后台任务暂停。</p>
-      <p>保持两端罗盘运行。接收消息和自动发送需要每台 Mac 分别配置渠道及授权。云盘延迟可能影响切换，测试期间请核对发送记录。</p>
+      <p>保持两端罗盘运行。接收消息和自动发送需要每台 Mac 分别配置渠道及授权。云盘延迟可能影响切换，测试期间请核对发送记录。</p></template>
     </template>
   </div>
 </template>
@@ -101,6 +101,6 @@ onUnmounted(()=>clearInterval(timer))
 .choices .chosen,.choices button:hover{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--surface))}
 p,h3{margin:0}p,.choices span,.state{font-size:13px;line-height:1.65}h3{font-size:15px}
 .state,.devices span,summary{color:var(--accent)}.ok{color:var(--success,var(--accent))}
-summary{cursor:pointer}input{min-width:0;flex:1 1 240px;font:13px monospace}
+details[open]{display:grid;gap:12px}summary{cursor:pointer}input{min-width:0;flex:1 1 240px;font:13px monospace}
 pre{white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12px}
 </style>
