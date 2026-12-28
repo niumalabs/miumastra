@@ -130,6 +130,10 @@ function layoutIssues(surface,expectedScene){
   for(const row of document.querySelectorAll('.list-footer')){
     if(new Set([...row.children].map(el=>el.offsetTop)).size>1)issues.push('卡片操作换行')
   }
+  for(const title of document.querySelectorAll('.catalog-name')){
+    if(title.clientHeight>41)issues.push('长标题撑高清单或项目卡片')
+  }
+  if(one('.report-range strong')&&rect('.report-range strong').height>26)issues.push('统计周期日期断行')
   for(const row of document.querySelectorAll('.board-actions,.inbox-search')){
     const cells=row.querySelectorAll(row.matches('.board-actions')?'.ui-button':'.ui-popover')
     if(new Set([...cells].map(el=>el.offsetTop)).size>1)issues.push('同组操作未对齐')
@@ -146,12 +150,14 @@ export async function checkCatalog({evaluate,command,waitFor,click,fill,waitText
   const settle=()=>evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))')
   const go=route=>evaluate('location.hash='+JSON.stringify('#/'+route)+';true')
   const emblemColor=parent=>evaluate('getComputedStyle(document.querySelector('+JSON.stringify(parent+' [data-emblem]')+')).color')
-  const projectMark=parent=>evaluate(`(()=>{
-    const mark=document.querySelector(${JSON.stringify(parent+' [data-project-mark]')})
+  const markAt=(parent,kind)=>evaluate(`(()=>{
+    const mark=document.querySelector(${JSON.stringify(parent+' [data-'+kind+'-mark]')})
     const field=mark.querySelector('linearGradient')
-    return [mark.dataset.projectMark,getComputedStyle(mark).color,mark.textContent.trim(),
+    return [mark.dataset.projectMark??mark.dataset.listMark,getComputedStyle(mark).color,mark.textContent.trim(),
       field.getAttribute('gradientTransform'),getComputedStyle(field.lastElementChild).stopColor]
   })()`)
+  const projectMark=parent=>markAt(parent,'project')
+  const listMark=parent=>markAt(parent,'list')
   async function view(width){
     await command('Emulation.setDeviceMetricsOverride',{width,height:width<600?812:900,deviceScaleFactor:1,mobile:false})
     await settle()
@@ -184,6 +190,20 @@ export async function checkCatalog({evaluate,command,waitFor,click,fill,waitText
   await go('lists')
   await waitText('.collection-grid','客户项目')
   await checkWidths('lists')
+  const clientCard='.catalog-card:has([aria-label="客户项目任务进度"])'
+  const clientMark=await listMark(clientCard)
+  assert.deepEqual(await listMark('.classic-list-link[title="客户项目"]'),clientMark)
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.catalog-card [data-list-mark]'),m=>m.dataset.listMark).sort()"),
+    ['bid','briefcase','flask','person','report'])
+  assert.ok(await evaluate(`[...document.querySelectorAll('.catalog-card')].every(card=>{
+    const hit=selector=>{
+      const {x,y,width,height}=card.querySelector(selector).getBoundingClientRect()
+      return document.elementFromPoint(x+width/2,y+height/2)
+    }
+    return hit('.list-mark')?.closest('.card-link')&&hit('.catalog-metrics')?.closest('.card-link')
+      &&hit('button')?.closest('button')===card.querySelector('button')
+      &&hit('button:last-child')?.closest('button')===card.querySelector('button:last-child')
+  })`),'清单整卡可以打开，编辑和归档按钮保持独立')
   assert.equal(await evaluate(`document.querySelector('[aria-label="客户项目任务进度"]').getAttribute('aria-valuenow')`),'63')
   // A 320px window can leave just 309px for content with a classic 11px scrollbar.
   await checkWidths('lists-scrollbar',[309,390])
@@ -193,23 +213,33 @@ export async function checkCatalog({evaluate,command,waitFor,click,fill,waitText
   await settle()
   assert.equal(await evaluate("document.querySelector('.catalog-hero').clientWidth"),width,'切换短清单时页头宽度不变')
   await checkWidths('archive',[320,768,1366])
+  const oldMark=await listMark('.catalog-card')
   await textClick('恢复使用','.list-footer button')
   await waitText('.empty-state','暂无已归档清单')
   await click('.list-tabs button:first-child')
   await waitText('.collection-grid','旧版资料')
   await click('.catalog-card:has([aria-label="旧版资料任务进度"]) button')
   await waitText('.list-dialog[open]','编辑清单')
+  assert.deepEqual(await listMark('.list-dialog'),oldMark)
   assert.equal(await evaluate("document.querySelector('.list-dialog input[type=color]').value"),'#101014')
+  await fill('.list-dialog input[maxlength]','客户会议')
+  assert.equal((await listMark('.list-dialog'))[0],'meeting')
+  assert.equal(await evaluate("document.querySelector('.list-dialog input[type=color]').value"),'#101014')
+  await fill('.list-dialog input[type=color]','#ffffff')
+  assert.notEqual((await listMark('.list-dialog'))[1],oldMark[1])
   await textClick('取消','.list-dialog button')
+  assert.deepEqual(await listMark('.catalog-card:has([aria-label="旧版资料任务进度"])'),oldMark)
   await click('.catalog-card:has([aria-label="旧版资料任务进度"]) button:last-child')
   await textClick('确认','.ui-confirm button')
   await waitFor(()=>evaluate("document.querySelectorAll('.catalog-card').length===5"),'archive list')
   await evaluate("document.querySelector('.classic-notice button')?.click()")
   await click('.card-link[aria-label="查看任务 · 客户项目"]')
   await waitText('.list-intro h1','客户项目')
+  assert.deepEqual(await listMark('.list-intro'),clientMark)
   assert.ok(await evaluate("!document.querySelector('.catalog-hero')"))
   await click('.classic-nav-link[title="周报与知识沉淀"]')
   await waitText('.list-intro h1','周报与知识沉淀')
+  assert.deepEqual(await listMark('.list-intro'),await listMark('.classic-list-link[aria-current=page]'))
   await checkWidths('list',widths,'list')
   await go('messages?group=pending')
   await waitText('.inbox-heading','接入管理')
@@ -406,5 +436,23 @@ export async function checkCatalog({evaluate,command,waitFor,click,fill,waitText
   await click('.card-link[aria-label^="查看任务 · 跨团队"]')
   await waitText('.list-intro h1','跨团队')
   await checkWidths('list-long',[309,320,768,1366],'list')
-  console.log('清单、项目、任务、收件箱和看板检查通过，含宽屏对齐、项目图标跨页一致性、模板预览与焦点、灵感快记、复盘翻页、模块插图、窄屏、键盘跳转和减少动态效果')
+  await click('.classic-list-new')
+  await waitText('.list-dialog[open]','新建清单')
+  await fill('.list-dialog input[maxlength]','客户需求')
+  await click('.swatches input:checked')
+  const pinned=await evaluate("document.querySelector('.list-dialog input[type=color]').value")
+  await fill('.list-dialog input[maxlength]','【远航】')
+  const preview=await listMark('.list-dialog')
+  assert.equal(preview[2],'远')
+  assert.equal(await evaluate("document.querySelector('.list-dialog input[type=color]').value"),pinned)
+  await click('.list-dialog button[type=submit]')
+  const created='.catalog-card:has([aria-label="【远航】任务进度"])'
+  await waitText('.collection-grid','【远航】')
+  assert.deepEqual(await listMark(created),preview)
+  assert.deepEqual(await listMark('.classic-list-link[title="【远航】"]'),preview)
+  await evaluate(`document.querySelector('${created} .card-link').focus();true`)
+  for(const type of ['keyDown','keyUp'])await command('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13})
+  await waitText('.list-intro h1','【远航】')
+  assert.deepEqual(await listMark('.list-intro'),preview)
+  console.log('清单、项目、任务、收件箱和看板检查通过，含清单和项目图标跨页一致性、改名预览、卡片点击区域、长标题、报告周期、宽窄屏、模板预览与焦点、灵感快记、复盘翻页、模块插图、键盘跳转和减少动态效果')
 }

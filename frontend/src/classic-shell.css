@@ -38,7 +38,11 @@
 .classic-list-section{position:relative}
 .classic-list-section .classic-module>summary{padding-right:36px}
 .classic-list-new{position:absolute;top:4px;right:5px}
-.classic-dot{width:10px;height:10px;border:1px solid currentColor;border-radius:4px;margin:0 3px;flex:none;background:color-mix(in srgb,currentColor 18%,transparent)}
+.classic-list-link .workspace-emblem{width:19px;height:19px;margin-inline:-1px;color:var(--list-tint)}
+.classic-list-link{--nav-tone:color-mix(in srgb,var(--list-tint) 65%,white)}
+@supports (color:oklch(from red l c h)){
+  .classic-list-link{--nav-tone:oklch(from var(--list-tint) max(.78,l) c h)}
+}
 .classic-nav-link[aria-current=page] small{background:color-mix(in srgb,var(--nav-tone) 11%,transparent);color:var(--nav-tone);border-radius:5px;padding:2px 7px}
 .classic-side-foot{margin-top:auto;flex:none;padding:4px 0 env(safe-area-inset-bottom,0px)}
 .classic-profile{display:grid;place-items:center;width:var(--nav-control-size);height:var(--nav-control-size);border-radius:var(--nav-control-radius);color:var(--muted)}

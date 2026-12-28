@@ -360,12 +360,16 @@ watch(() => route.query, () => {
 .waiting{display:grid;place-content:center;text-align:center;font-size:13px}
 .waiting strong{color:var(--text);font-size:15px}
 @media(max-width:840px){.pair{grid-template-columns:minmax(0,1fr)}.pair .passage{min-height:0;max-height:29dvh}.passage,.waiting{padding:12px}}
-.period-bar{display:grid;grid-template-columns:minmax(130px,190px) minmax(140px,190px) minmax(0,1fr);gap:14px;align-items:end;padding:18px;border:1px solid var(--line);background:var(--surface);border-radius:var(--radius)}
+.period-bar{display:grid;grid-template-columns:minmax(130px,190px) minmax(140px,190px) minmax(max-content,1fr);gap:14px;align-items:end;padding:18px;border:1px solid var(--line);background:var(--surface);border-radius:var(--radius)}
 .report-range{display:grid;gap:10px;min-width:0;padding-bottom:8px}.report-range strong{overflow-wrap:anywhere;font-size:14px}
 .report-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:16px}.report-columns>#report-materials{grid-column:1;grid-row:1}.report-columns>#report-write{grid-column:2;grid-row:1}
 .report-reviews{border-top:1px solid var(--line);margin-top:16px;padding-top:12px}
 @media(max-width:1050px){.report-columns{grid-template-columns:minmax(0,1fr)}.report-columns>#report-materials,.report-columns>#report-write{grid-column:1;grid-row:auto}.report-columns>#report-materials{order:-1}}
-@media(max-width:600px){.period-bar{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:9px}.report-range{grid-column:1/-1}}
+@container (max-width:550px){
+  .period-bar{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:9px}
+  .report-range{grid-column:1/-1;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;padding:0}
+  .report-range strong{font-variant-numeric:tabular-nums;font-size:13px}
+}
 .report-columns #report-materials{background:var(--surface-subtle)}
 #report-write{container:draft / inline-size;display:grid;gap:14px}
 .draft-head,.report-tools,.report-tools>div,.legacy-actions,.legacy-actions>div,.draft-state,.editor-status{display:flex;align-items:center}

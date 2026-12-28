@@ -163,6 +163,12 @@ try{
     await waitText('.agent-settings','当前授权（0）')
     assert.equal(await evaluate("[...document.querySelectorAll('.agent-settings input[type=checkbox]')].every(e=>e.offsetWidth===16&&e.offsetHeight===16)"),true)
     await command('Emulation.setDeviceMetricsOverride',{width:375,height:600,deviceScaleFactor:1,mobile:false})
+    const selectedTabVisible=()=>evaluate(`(()=>{
+      const nav=document.querySelector('.settings-nav'),box=nav.getBoundingClientRect()
+      const tab=nav.querySelector('[aria-selected=true]').getBoundingClientRect()
+      return tab.left>=box.left-1&&tab.right<=box.left+nav.clientWidth+1&&tab.top>=box.top-1&&tab.bottom<=box.top+nav.clientHeight+1
+    })()`)
+    await waitFor(selectedTabVisible,'窄窗口应露出当前设置分类')
     assert(await evaluate(`(()=>{
       const pane=document.querySelector('.settings-pane'),tab=document.querySelector('.settings-nav')
       const top=tab.getBoundingClientRect().top
@@ -170,6 +176,7 @@ try{
       return pane.scrollTop>0&&top===tab.getBoundingClientRect().top&&document.querySelector('.settings-footer').getBoundingClientRect().bottom<=innerHeight
     })()`))
     await command('Emulation.clearDeviceMetricsOverride')
+    await waitFor(selectedTabVisible,'恢复宽窗口时应露出当前设置分类')
     await fill('.agent-settings input[placeholder]','browser-test')
     await textClick('生成临时凭证','.agent-settings button')
     await textClick('确认','.ui-confirm button')

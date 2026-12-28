@@ -32,7 +32,12 @@ export async function checkListNavigation({evaluate,resize,click,fill,textClick,
   await checkTaskContext(evaluate,'清单切换样本')
   assert.equal(await evaluate("document.querySelectorAll('.legacy-task-row').length"),2)
   assert(await evaluate("!document.querySelector('.legacy-task-list').textContent.includes('清单切换样本')"))
-  assert(await evaluate("getComputedStyle(document.querySelector('.classic-nav-link[aria-current=page] .classic-dot')).color===getComputedStyle(document.querySelector('.list-intro .visual-mark')).color"))
+  assert(await evaluate(`(()=>{
+    const side=document.querySelector('.classic-list-link[aria-current=page] [data-list-mark]')
+    const header=document.querySelector('.list-intro [data-list-mark]')
+    return side.dataset.listMark===header.dataset.listMark && getComputedStyle(side).color===getComputedStyle(header).color
+      && side.textContent.trim()===header.textContent.trim()
+  })()`),'侧栏与清单任务页的图案、颜色和首字一致')
   for(const width of [1440,1080,768,375,320]){
     await resize(width,800)
     await checkRouteControls(evaluate,'tasks')

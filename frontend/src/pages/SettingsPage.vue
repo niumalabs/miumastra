@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed,nextTick,onUnmounted,ref,watch } from 'vue'
+import { computed,nextTick,onMounted,onUnmounted,ref,watch } from 'vue'
 import {useRoute} from 'vue-router'
 import { usePreferences } from '../stores/preferences'
 import { useWorkspace } from '../stores/workspace'
@@ -57,6 +57,25 @@ function save(){
 function locked(tab:Tab){
   return store.busy||(anyDirty.value&&!(modelDirty.value&&['ai','routes','automation'].includes(tab)))
 }
+const navigation=ref<HTMLElement>()
+let navObserver:ResizeObserver|undefined
+// Switching between a column and a horizontal strip must only scroll the tab list.
+function revealCurrentTab(){
+  const nav=navigation.value
+  const tab=nav?.querySelector('[aria-selected=true]')
+  if(!nav||!tab)return
+  const box=nav.getBoundingClientRect(),item=tab.getBoundingClientRect()
+  const x=item.left-box.left,y=item.top-box.top
+  nav.scrollBy(x<0?x:Math.max(0,x+item.width-nav.clientWidth),y<0?y:Math.max(0,y+item.height-nav.clientHeight))
+}
+onMounted(()=>{
+  if(navigation.value&&typeof ResizeObserver!=='undefined'){
+    navObserver=new ResizeObserver(revealCurrentTab)
+    navObserver.observe(navigation.value)
+  }
+})
+onUnmounted(()=>navObserver?.disconnect())
+watch(query,value=>{if(!value)revealCurrentTab()},{flush:'post'})
 function select(tab:Tab){
   if(locked(tab))return
   current.value=tab
@@ -65,7 +84,7 @@ function select(tab:Tab){
   void nextTick(()=>{
     document.getElementById('classic-settings-panel')?.scrollTo(0,0)
     document.getElementById('classic-setting-'+tab)?.focus({preventScroll:true})
-    document.getElementById('classic-setting-'+tab)?.scrollIntoView({block:'nearest',inline:'nearest'})
+    revealCurrentTab()
   })
 }
 function moveTab(event:KeyboardEvent){
@@ -84,7 +103,7 @@ function moveTab(event:KeyboardEvent){
       <label class="find"><WorkspaceIcon name="search"/><input type="search" aria-label="搜索设置" placeholder="搜索设置" v-model="query" :disabled="anyDirty||store.busy" @keydown.enter.prevent="!$event.isComposing&&visible.length&&select(visible[0].key)" @keydown.esc="query&&($event.preventDefault(),query='')"></label>
       <button type="button" class="classic-icon" aria-label="关闭" @click="emit('close')"><WorkspaceIcon name="close"/></button></header>
     <div class="settings-layout">
-      <div role="tablist" aria-label="设置分类" class="settings-nav" @keydown="moveTab">
+      <div ref="navigation" role="tablist" aria-label="设置分类" class="settings-nav" @keydown="moveTab">
         <template v-for="(tab,i) in visible" :key="tab.key">
         <span v-if="tab.group&&tab.group!==visible[i-1]?.group" class="settings-group" aria-hidden="true">{{ tab.group }}</span>
         <button :id="'classic-setting-'+tab.key" type="button" role="tab" :tabindex="(current===tab.key||(!visible.some(t=>t.key===current)&&i===0))?0:-1" :aria-selected="current===tab.key" :disabled="locked(tab.key)&&current!==tab.key" aria-controls="classic-settings-panel" @click="select(tab.key)"><WorkspaceIcon :name="tab.icon"/>{{ tab.label }}</button>
@@ -213,7 +232,10 @@ function moveTab(event:KeyboardEvent){
 .settings-nav button{font-size:13px}
 #classic-setting-connections :deep(svg){color:var(--green)}
 #classic-setting-reports :deep(svg){color:var(--aqua)}
-@media(min-width:571px){#classic-setting-about{margin-top:auto}}
+@media(min-width:571px){
+  .settings-nav{gap:2px}
+  #classic-setting-about{margin-top:auto}
+}
 @media(max-width:570px){
   .settings-nav{display:flex;flex-direction:row;flex-wrap:nowrap;overflow:auto;padding-bottom:4px}
   .settings-nav button{flex:none;white-space:nowrap}

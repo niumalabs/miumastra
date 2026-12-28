@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { useId } from 'vue'
-import ProjectMark from './ProjectMark.vue'
+import CatalogMark from './CatalogMark.vue'
 
 export type EmblemKind = 'list' | 'project' | 'board' | 'messages' | 'meetings' | 'today' | 'calendar'
   | 'tasks' | 'inbox' | 'quadrants' | 'done' | 'filters' | 'operations' | 'ideas' | 'reviews' | 'reports' | 'templates'
-defineProps<{ kind: EmblemKind; projectName?: string }>()
+defineProps<{ kind: EmblemKind; name?: string }>()
 // Cards and the page header can appear together. Give each finish its own paint server.
 const finish = useId()
 const enamel = 'url(#'+finish+'-enamel)'
 </script>
 
 <template>
-  <svg class="workspace-emblem" :data-emblem="kind" :viewBox="kind==='list'?'0 0 36 36':'0 0 40 36'"
+  <svg class="workspace-emblem" :data-emblem="kind" viewBox="0 0 40 36"
     aria-hidden="true" focusable="false" fill="none" stroke-linecap="round" stroke-linejoin="round">
     <defs>
       <linearGradient :id="finish+'-enamel'" x1=".22" x2=".47" y2="1">
@@ -26,16 +26,7 @@ const enamel = 'url(#'+finish+'-enamel)'
       </linearGradient>
     </defs>
 
-    <g v-if="kind==='list'">
-      <rect x="6" y="4" width="25" height="30" rx="5" fill="currentColor" opacity=".65"/>
-      <rect x="7" y="4" width="23" height="28" rx="4" fill="white" opacity=".84"/>
-      <rect x="6" y="2" width="25" height="28" rx="5" fill="var(--list-tint,var(--accent))" stroke="color-mix(in srgb,var(--list-tint,var(--accent)) 64%,white)"/>
-      <rect x="6" y="2" width="25" height="28" rx="5" :fill="'url(#'+finish+')'"/>
-      <path d="M3 10h6m-6 6h6m-6 6h6" stroke="#212037" stroke-opacity=".65" stroke-width="3"/>
-      <path d="M3 9h6m-6 6h6m-6 6h6" stroke="#eeeafa" stroke-width="2.3"/>
-      <path d="M15 12h10m-10 5h7" stroke="var(--book-ink,var(--ink))" stroke-width="2.2" opacity=".72"/>
-    </g>
-
+    <CatalogMark v-if="kind==='list'" kind="list" :name="name||''" :finish="finish"/>
     <g v-else-if="kind==='messages'" fill="currentColor">
       <path fill="currentColor" opacity=".66" d="M19 9h10a9 9 0 0 1 9 9v3a9 9 0 0 1-4 7.5l1 5.5-7-4h-9a9 9 0 0 1-9-9v-3a9 9 0 0 1 9-9Z"/>
       <path :id="finish+'-face'" d="M12 3h10a10 10 0 0 1 10 10v3a10 10 0 0 1-10 10h-8l-7.5 5 1-6A10 10 0 0 1 2 16v-3A10 10 0 0 1 12 3Z"/>
@@ -43,7 +34,7 @@ const enamel = 'url(#'+finish+'-enamel)'
       <path d="M10.5 14.7h.1m6.3 0h.1m6.3 0h.1" stroke="#113e39" stroke-width="3.4"/>
     </g>
 
-    <ProjectMark v-else-if="projectName && (kind==='project'||kind==='board')" :name="projectName" :finish="finish"/>
+    <CatalogMark kind="project" v-else-if="name && (kind==='project'||kind==='board')" :name="name" :finish="finish"/>
     <g v-else-if="kind==='project'||kind==='board'" fill="currentColor">
       <path fill="currentColor" d="M2 8a4 4 0 0 1 4-4h9l5 4h12a4 4 0 0 1 4 4v16a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5Z" opacity=".75"/>
       <rect x="5" y="10" width="28" height="15" rx="2.5" fill="currentColor"/>
@@ -138,11 +129,5 @@ const enamel = 'url(#'+finish+'-enamel)'
   height: var(--emblem-size, 44px);
   flex: none;
   pointer-events: none;
-}
-/* The cover keeps the chosen list color, even for a near-black swatch. */
-@supports (color: oklch(from red l c h)) {
-  [data-emblem="list"] {
-    --book-ink: oklch(from var(--list-tint,var(--accent)) clamp(.16,calc((.67 - l) * 9),.96) 0 0);
-  }
 }
 </style>

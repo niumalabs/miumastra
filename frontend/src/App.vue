@@ -3,6 +3,7 @@ import { computed,nextTick,onMounted,onUnmounted,ref,shallowRef,watch } from 'vu
 import { RouterLink,useRoute,useRouter,type RouteLocationNormalizedLoaded } from 'vue-router'
 import UiButton from './components/UiButton.vue'
 import WorkspaceIcon from './components/WorkspaceIcon.vue'
+import WorkspaceEmblem from './components/WorkspaceEmblem.vue'
 import WorkspacePage from './components/WorkspacePage.vue'
 import TaskViewTabs from './components/TaskViewTabs.vue'
 import TaskSearchDialog from './components/TaskSearchDialog.vue'
@@ -13,7 +14,7 @@ import { createWorkspaceRefreshQueue,subscribeWorkspaceEvents } from './api/work
 import { usePreferences } from './stores/preferences'
 import { useCloudPreferences } from './composables/cloud-preferences'
 import { taskTabFor, workspaceNav } from './workspace-navigation'
-import { listColors as palette } from './workbench/catalog/list-colors'
+import { listTint } from './workbench/catalog/name-mark'
 import { beijing } from './composables/task-focus'
 import { scopeTask,taskIsOpen } from './composables/task-views'
 import { today,validDay } from './composables/dates'
@@ -41,8 +42,7 @@ const activeName=computed(()=>String(activeRoute.value?.name??'today'))
 const query=computed(()=>activeRoute.value?.query??{})
 const isTasks=computed(()=>activeName.value==='tasks')
 const listId=computed(()=>isTasks.value&&typeof query.value.list==='string'?query.value.list:'')
-const lists=computed(()=>(store.data?.lists??[]).filter(list=>list.deletedAt==null&&list.archivedAt==null)
-  .map((list,index)=>({...list,color:list.color||palette[index%palette.length]})))
+const lists=computed(()=>(store.data?.lists??[]).filter(list=>list.deletedAt==null&&list.archivedAt==null))
 const currentList=computed(()=>listId.value?(lists.value.find(list=>list.id===listId.value)??store.data?.lists.find(list=>list.id===listId.value)):undefined)
 const taskTab=computed(()=>activeRoute.value?taskTabFor(activeRoute.value):'')
 const navId=computed(()=>{
@@ -227,7 +227,14 @@ async function connect(){if(await store.login(key.value))key.value=''}
             <details class="classic-module" :open="!preferences.settings.listsCollapsed" :data-current="listId||navId==='lists'?'':undefined">
               <summary @click.prevent="preferences.toggleLists()"><span>我的清单</span><WorkspaceIcon name="right"/></summary>
               <RouterLink :to="{name:'lists'}" custom v-slot="{href,navigate}"><a class="classic-nav-link" :href="href" :aria-current="navId==='lists'?'page':undefined" @click="navigate"><WorkspaceIcon name="layers"/><span>清单管理</span></a></RouterLink>
-              <RouterLink v-for="list in lists" :key="list.id" :to="{name:'tasks',query:{list:list.id}}" custom v-slot="{href,navigate}"><a class="classic-nav-link" :href="href" :title="list.name" :aria-current="listId===list.id?'page':undefined" @click="navigate"><i class="classic-dot" aria-hidden="true" :style="{color:list.color}"/><span>{{ list.name }}</span><small v-if="preferences.settings.showCounts">{{ navCounts.byList.get(list.id)??0 }}</small></a></RouterLink>
+              <RouterLink v-for="list in lists" :key="list.id" :to="{name:'tasks',query:{list:list.id}}" custom v-slot="{href,navigate}">
+                <a class="classic-nav-link classic-list-link" :href="href" :title="list.name" :aria-current="listId===list.id?'page':undefined"
+                  :style="{'--list-tint':listTint(list.name,list.color)}" @click="navigate">
+                  <WorkspaceEmblem kind="list" :name="list.name"/>
+                  <span>{{ list.name }}</span>
+                  <small v-if="preferences.settings.showCounts">{{ navCounts.byList.get(list.id)??0 }}</small>
+                </a>
+              </RouterLink>
             </details>
             <RouterLink :to="{name:'lists',query:{create:'1'}}" custom v-slot="{href,navigate}">
               <a class="classic-icon classic-list-new" :href="href" aria-label="新建清单" title="新建清单" @click="navigate"><WorkspaceIcon name="plus"/></a>
@@ -253,7 +260,7 @@ async function connect(){if(await store.login(key.value))key.value=''}
         <span role="status" aria-live="polite">{{ store.notice }}</span>
         <button type="button" class="classic-icon" aria-label="关闭提示" @click="noticeVisible=false"><WorkspaceIcon name="close"/></button>
       </div>
-      <div class="classic-canvas" :class="{'has-task-tabs':taskTab}" :style="{'--list-tint':currentList?.color}">
+      <div class="classic-canvas" :class="{'has-task-tabs':taskTab}" :style="{'--list-tint':currentList&&listTint(currentList.name,currentList.color)}">
         <TaskViewTabs v-if="taskTab" :selected="taskTab"/>
         <WorkspacePage v-if="activeRoute" :route="activeRoute" :key="activeName"/>
       </div>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import WorkspaceEmblem from './WorkspaceEmblem.vue'
+import { listTint } from '../workbench/catalog/name-mark'
 import type { CatalogEntry } from '../api/types'
 import CoreIcon from '../workbench/core/CoreIcon.vue'
 import UiButton from './UiButton.vue'
@@ -12,14 +13,14 @@ defineEmits<{ edit: []; archive: [] }>()
 </script>
 
 <template>
-  <article class="catalog-card" :style="{ '--list-tint':list.color||'var(--accent)' }">
+  <article class="catalog-card" :style="{ '--list-tint':listTint(list.name,list.color) }">
     <svg class="paper-edges" viewBox="0 0 152 86" aria-hidden="true" fill="none" stroke="currentColor">
       <path v-for="line in 9" :key="line" :transform="'translate(0 '+(line*5)+')'"
         d="M-5 14C48 20 47-27 98-13S126 7 161-12"/>
     </svg>
     <header>
-      <WorkspaceEmblem class="notebook" kind="list"/>
-      <h2>{{ list.name }}</h2>
+      <WorkspaceEmblem class="list-mark" kind="list" :name="list.name"/>
+      <h2 class="catalog-name">{{ list.name }}</h2>
     </header>
     <div class="catalog-metrics">
       <div><span>待完成</span><strong>{{ list.pending }}</strong></div>
@@ -36,7 +37,7 @@ defineEmits<{ edit: []; archive: [] }>()
       </div>
     </div>
     <footer class="list-footer">
-      <RouterLink class="card-link" :to="{ name:'tasks',query:{list:list.id} }" :aria-label="'查看任务 · '+list.name">
+      <RouterLink class="card-link" :to="{ name:'tasks',query:{list:list.id} }" :title="list.name" :aria-label="'查看任务 · '+list.name">
         查看任务<CoreIcon name="right"/>
       </RouterLink>
       <UiButton :disabled="disabled" :aria-label="'编辑清单 · '+list.name" @click="$emit('edit')"><CoreIcon name="edit"/>编辑</UiButton>
@@ -51,10 +52,10 @@ defineEmits<{ edit: []; archive: [] }>()
 .catalog-card {
   --light-at: right top;
   --tone: color-mix(in srgb,var(--list-tint) 36%,white);
-  gap: 16px;
+  gap: 13px;
   padding: 16px 17px 12px;
 }
-/* Keep the user's actual swatch on the notebook. Very dark choices need a lighter ring and link. */
+/* A dark swatch still needs a legible progress ring and link. */
 @supports (color: oklch(from red l c h)) {
   .catalog-card { --tone: oklch(from var(--list-tint) max(.78,l) c h); }
 }
@@ -73,9 +74,9 @@ defineEmits<{ edit: []; archive: [] }>()
   pointer-events: none;
 }
 header,.list-footer { display: flex; align-items: center; }
-header { gap: 10px; }
-.notebook { --emblem-size: 32px; color: var(--tone); }
-h2 { font-size: 16px; overflow-wrap: anywhere; }
+header { gap: 10px; min-height: 40px; }
+.list-mark { --emblem-size: 34px; color: var(--tone); }
+h2 { font-size: 16px; }
 .catalog-metrics {
   display: grid;
   grid-template-columns: repeat(3,minmax(0,1fr)) 54px;
@@ -100,7 +101,12 @@ h2 { font-size: 16px; overflow-wrap: anywhere; }
   color: var(--tone);
   font-weight: 550;
 }
+.card-link::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
+.card-link:focus-visible { outline: none; }
+.card-link:focus-visible::after { outline: 2px solid var(--focus); outline-offset: 2px; }
 .list-footer .ui-button {
+  position: relative;
+  z-index: 1;
   min-height: 32px;
   padding: 4px 7px;
   gap: 4px;

@@ -11,6 +11,8 @@ import { RouterLink,useRoute,useRouter } from 'vue-router'
 import { api } from '../api/client'
 import type { CatalogEntry, CatalogKind, ProjectInput } from '../api/types'
 import { catalogTasks,catalogOverviewModel,projectTaskSlices } from '../workbench/catalog/project-model'
+import { listColors } from '../workbench/catalog/list-colors'
+import { listTint } from '../workbench/catalog/name-mark'
 import { taskViewFields } from '../composables/task-views'
 import { useWorkspace } from '../stores/workspace'
 import UiButton from '../components/UiButton.vue'
@@ -39,17 +41,22 @@ const unassigned=computed(()=>overview.value.unassigned)
 const projectSection=computed<Section>(()=>typeof route.query.section==='string'&&Object.hasOwn(sections,route.query.section)?route.query.section as Section:'overview')
 const scope=computed(()=>rows.value.find(row=>row.id===route.query.project))
 const listTab=ref<'active'|'archived'>('active')
-import { listColors } from '../workbench/catalog/list-colors'
 const colorNames=['藤紫','雾蓝','杏橙','薄荷绿','丁香粉','珊瑚红']
 const listDialog=ref<HTMLDialogElement>()
 const listError=ref('')
 watch(listDialog,dialog=>dialog?.showModal(),{flush:'post'})
-const listColor=ref(listColors[0]),editingList=ref<CatalogEntry>()
+const editingList=ref<CatalogEntry>()
 const shown=computed(()=>rows.value.filter(row=>isProject.value?filter.value==='all'||(row.status||'active')===filter.value:listTab.value==='archived'?!!row.archivedAt:!row.archivedAt))
 const detailSlices=computed(()=>projectTaskSlices(live.value.filter(t=>t.projectId===scope.value?.id),store.minute,()=>0))
 const detailMetrics=computed(()=>[{label:'待完成',status:'open',icon:'layers',tone:'var(--blue)',count:String(detailSlices.value.open.length)},{label:'已完成',status:'completed-inline',icon:'checkcircle',tone:'var(--green)',count:String(detailSlices.value.done.length)},{label:'逾期任务',status:'overdue',icon:'clock',tone:'var(--red)',count:String(detailSlices.value.late.length)},{label:'交付节点',status:'milestones',icon:'flag',tone:'var(--amber)',count:detailSlices.value.milestones.filter(t=>t.done).length+'/'+detailSlices.value.milestones.length}])
 function detail(id?:string){void router.replace({query:id?{project:id}:{}})}
 const name = ref('')
+const selectedColor=ref('')
+const listColor=computed({
+  get:()=>listTint(name.value,selectedColor.value),
+  set:(color:string)=>{selectedColor.value=color},
+})
+const usesCustomColor=computed(()=>!listColors.includes(listColor.value))
 const open = ref(false)
 const editingProject=ref<CatalogEntry>()
 const projectError=ref('')
@@ -69,7 +76,7 @@ const projectFilters=computed(()=>[
 function start(project?:CatalogEntry) {
   if(store.busy||store.editing)return
   if(isProject.value)editingProject.value=project
-  else{editingList.value=project;name.value=project?.name??'';listColor.value=project?.color?.toLowerCase()||listColors[0]}
+  else{editingList.value=project;name.value=project?.name??'';selectedColor.value=project?.color?.toLowerCase()||''}
   projectError.value=''
   open.value = true; store.editing = true
 }
@@ -124,7 +131,7 @@ async function saveProject(input:ProjectInput){
         <div class="cover-copy">
           <div class="cover-heading">
             <PageHeading :title="scope.name">
-              <template #mark><WorkspaceEmblem kind="project" :project-name="scope.name"/></template>
+              <template #mark><WorkspaceEmblem kind="project" :name="scope.name"/></template>
             </PageHeading>
             <span class="project-status">{{ projectStates[scope.status as keyof typeof projectStates]||'进行中' }}</span>
           </div>
@@ -148,18 +155,22 @@ async function saveProject(input:ProjectInput){
     <ProjectEditor v-if="open&&isProject" :project="editingProject" :busy="store.busy" @save="saveProject" @cancel="cancel"><template v-if="projectError" #error>{{ projectError }}</template></ProjectEditor>
     <dialog v-if="open&&!isProject" ref="listDialog" class="classic-dialog list-dialog" aria-labelledby="list-heading" @cancel.prevent="!store.busy && cancel()">
       <form @submit.prevent="create">
-        <h2 id="list-heading"><span :style="{color:listColor}"><CoreIcon name="layers"/></span>{{ editingList?'编辑清单':'新建清单' }}</h2>
+        <h2 id="list-heading">
+          <WorkspaceEmblem v-if="name.trim()" kind="list" :name="name" :style="{'--list-tint':listColor}"/>
+          <span v-else :style="{'--swatch':listColor}"><CoreIcon name="layers"/></span>
+          {{ editingList?'编辑清单':'新建清单' }}
+        </h2>
         <UiField label="清单名称"><input v-model="name" :disabled="store.busy" autofocus required maxlength="60" placeholder="输入清单名称"></UiField>
         <fieldset :disabled="store.busy">
           <legend>清单颜色</legend>
           <div class="swatches">
             <label v-for="(color,index) in listColors" :key="color" :style="{'--swatch':color}" :title="colorNames[index]">
-              <input v-model="listColor" type="radio" name="list-color" :value="color" :aria-label="colorNames[index]">
+              <input v-model="listColor" type="radio" name="list-color" :value="color" :aria-label="colorNames[index]" @click="selectedColor=color">
               <span><CoreIcon v-if="listColor===color" name="check"/></span>
             </label>
             <label class="custom-color" title="自定义颜色" :style="{'--swatch':listColor}">
               <input v-model="listColor" type="color" aria-label="自定义清单颜色">
-              <span :class="{custom:!listColors.includes(listColor)}"><CoreIcon name="plus"/></span>
+              <span :class="{custom:usesCustomColor}"><CoreIcon :name="usesCustomColor?'check':'plus'"/></span>
             </label>
           </div>
         </fieldset>
@@ -294,6 +305,15 @@ async function saveProject(input:ProjectInput){
   border-color: color-mix(in srgb,var(--tone) 68%,var(--line));
   box-shadow: 0 5px 18px #09091532;
 }
+/* Keep metrics aligned across rows. Only the text is clipped, never the card link. */
+.catalog-tiles :deep(.catalog-name) {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
 @media (prefers-reduced-motion:no-preference) {
   .catalog-tiles > article { transition: border-color var(--motion-fast),box-shadow var(--motion-fast); }
 }
@@ -354,8 +374,9 @@ async function saveProject(input:ProjectInput){
 .list-dialog form{display:grid;gap:20px}
 .list-dialog h2,.list-dialog footer,.swatches{display:flex;align-items:center;gap:10px}
 .list-dialog h2{font-size:18px;margin:0}
-.list-dialog h2 span{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:color-mix(in srgb,currentColor 14%,var(--panel))}
-.list-dialog h2 svg{width:20px;height:20px}
+.list-dialog h2 span{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;color:color-mix(in srgb,var(--swatch) 52%,white);background:color-mix(in srgb,currentColor 14%,var(--panel))}
+.list-dialog h2 span svg{width:20px;height:20px}
+.list-dialog h2 .workspace-emblem{--emblem-size:34px}
 .list-dialog fieldset{min-width:0;border:0;padding:0;margin:0}
 .list-dialog legend{padding:0;margin-bottom:9px;color:#c1bfce;font-size:13px;font-weight:550}
 .swatches{justify-content:space-between;gap:3px;flex-wrap:wrap}
@@ -363,11 +384,19 @@ async function saveProject(input:ProjectInput){
 .swatches input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}
 .swatches span{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--swatch);color:var(--ink);pointer-events:none}
 .swatches svg{width:16px;height:16px;stroke-width:2.6}
-.swatches input:checked+span,.swatches .custom{box-shadow:0 0 0 3px var(--panel),0 0 0 5px var(--swatch)}
+.swatches input:checked+span,.swatches .custom{box-shadow:0 0 0 3px var(--panel),0 0 0 5px var(--ring,var(--swatch))}
 .swatches input:focus-visible+span,.swatches input:enabled:hover+span{outline:2px solid var(--text);outline-offset:3px}
 .custom-color span{background:conic-gradient(#f58fa8,#efb783,#71dabe,#8fa9ff,#df9fdb,#f58fa8);padding:2px}
 .custom-color svg{background:var(--panel);color:var(--text);width:22px;height:22px;padding:3px;border-radius:50%}
-.custom-color .custom{background:var(--swatch)}
+.custom-color .custom{
+  --ring:color-mix(in srgb,var(--swatch) 52%,white);
+  background:var(--swatch);
+  border:1px solid #ffffff40;
+}
+.custom-color .custom svg{width:16px;height:16px;padding:1px}
+@supports (color:contrast-color(black)){
+  .custom-color .custom svg{background:none;color:contrast-color(var(--swatch));padding:0}
+}
 .list-dialog footer{justify-content:flex-end;border-top:1px solid var(--line);padding-top:16px}
 .list-dialog [role=alert]{margin:0;color:var(--red)}
 </style>

@@ -20,8 +20,8 @@ defineEmits<{ open: [] }>()
       <circle cx="70" cy="24" r="2" fill="currentColor"/>
     </svg>
     <header>
-      <WorkspaceEmblem class="project-mark" kind="project" :project-name="project.name"/>
-      <h2><button type="button" class="project-name" @click="$emit('open')">{{ project.name }}</button></h2>
+      <WorkspaceEmblem class="project-mark" kind="project" :name="project.name"/>
+      <h2><button type="button" class="project-name" :title="project.name" @click="$emit('open')"><span class="catalog-name">{{ project.name }}</span></button></h2>
       <span class="project-status">{{ statusLabel }}</span>
     </header>
     <div class="completion">
@@ -62,17 +62,18 @@ defineEmits<{ open: [] }>()
   mask-composite: intersect;
 }
 header,footer,.completion,footer span { display: flex; align-items: center; }
-header { gap: 10px; margin-bottom: 18px; }
+header { gap: 10px; min-height: 40px; margin-bottom: 12px; }
 .project-mark { --emblem-size: 34px; color: var(--tone); }
 h2 { min-width: 0; font-size: 16px; line-height: 1.4; }
 .project-name {
+  display: block;
+  max-width: 100%;
   background: none;
   border: 0;
   color: inherit;
   font: inherit;
   padding: 0;
   text-align: left;
-  overflow-wrap: anywhere;
 }
 .project-name::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
 .project-name:focus-visible { outline: none; }
