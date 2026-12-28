@@ -43,7 +43,7 @@ export const api = {
   progress: (task: Task, text: string) => sendTaskCommand(taskCommands.progress(task,text)),
   deletedTasks: (page:number)=>request<{items:Pick<Task,'id'|'number'|'title'|'status'|'revision'|'deletedAt'>[];page:number;pages:number;total:number}>('tasks/deleted',{page}),
   transition: (task: Pick<Task,'id'|'revision'>, action: TaskAction, result = '') => sendTaskCommand(taskCommands.transition(task,action,result)),
-  saveList: (name:string,color:string,id?:string) => id?request<{list:CatalogEntry}>('lists/update',{id,patch:{name,color}}):request<{list:CatalogEntry}>('lists/create',{name,color}),
+  saveList: (name:string,color:string,id?:string,icon?:CatalogEntry['icon']|null) => id?request<{list:CatalogEntry}>('lists/update',{id,patch:{name,color,icon}}):request<{list:CatalogEntry}>('lists/create',{name,color,icon}),
   markReminder: (id:string) => request('task-reminders/read',{id}),
   archiveList: (id:string,restore=false) => request<{list:CatalogEntry}>('lists/'+(restore?'restore':'archive'),{id}),
   createCatalog: (kind: CatalogKind, name: string) => request(kind + '/create', { name }),

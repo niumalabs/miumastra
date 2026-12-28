@@ -19,18 +19,29 @@ function aliases(value=[]) {
   if(!Array.isArray(value)||value.length>50) fail(400,'无效的项目别名');
   return [...new Set(value.map(alias=>string(alias,'别名',180)))];
 }
-function legacyProject(row) {
+function catalogMetadata(row) {
   const parsed=JSON.parse(row.legacy_json??'{}');
   return parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:{};
 }
+// Only built-in glyphs are persisted. Omitted for automatic icons and older clients.
+const icons=new Set(['briefcase','bid','flask','report','meeting','book','idea','calendar','home','person','code','network','plane','power','factory','parcel','chip']);
+function patchIcon(data,icon) {
+  if(icon===null) delete data.catalogIcon;
+  else if(icon!==undefined) {
+    if(!icons.has(icon)) fail(400,'无效的图标');
+    data.catalogIcon=icon;
+  }
+}
+const iconField=data=>icons.has(data.catalogIcon)?{icon:data.catalogIcon}:{};
 const metadataText=(data,key)=>typeof data[key]==='string'?data[key]:'';
 const project=row=>{
   if(!row) return null;
-  const data=legacyProject(row);
+  const data=catalogMetadata(row);
   return {id:row.id,name:row.name,status:row.status,aliases:JSON.parse(row.aliases_json),archivedAt:row.deleted_at,deletedAt:row.deleted_at,
-    owner:metadataText(data,'owner'),startDate:metadataText(data,'startDate'),dueDate:metadataText(data,'dueDate'),summary:metadataText(data,'summary')};
+    ...iconField(data),owner:metadataText(data,'owner'),startDate:metadataText(data,'startDate'),dueDate:metadataText(data,'dueDate'),summary:metadataText(data,'summary')};
 };
 function projectMetadata(data,patch) {
+  patchIcon(data,patch.icon);
   if (patch.owner!==undefined) {
     data.owner=patch.owner===''?'':string(patch.owner,'负责人',60);
   }
@@ -51,9 +62,9 @@ function projectMetadata(data,patch) {
 }
 const list=row=>{
   if(!row) return null;
-  const color=JSON.parse(row.legacy_json??'{}')?.color;
+  const data=catalogMetadata(row),{color}=data;
   return {id:row.id,name:row.name,position:row.position,archivedAt:row.archived_at,deletedAt:row.deleted_at,
-    ...(/^#[a-f0-9]{6}$/i.test(color??'')?{color}:{})};
+    ...iconField(data),...(/^#[a-f0-9]{6}$/i.test(color??'')?{color}:{})};
 };
 
 export function createCatalogService(db,{clock=Date.now,id=randomUUID}={}) {
@@ -87,9 +98,14 @@ export function createCatalogService(db,{clock=Date.now,id=randomUUID}={}) {
     return getProject(key);
   }
   function listMetadata(row,patch) {
-    if(patch.color===undefined) return row?.legacy_json??null;
-    if(typeof patch.color!=='string'||!/^#[a-f0-9]{6}$/i.test(patch.color)) fail(400,'无效的清单颜色');
-    return JSON.stringify({...legacyProject(row??{}),color:patch.color});
+    if(patch.color===undefined&&patch.icon===undefined) return row?.legacy_json??null;
+    const data=catalogMetadata(row??{});
+    patchIcon(data,patch.icon);
+    if(patch.color!==undefined) {
+      if(typeof patch.color!=='string'||!/^#[a-f0-9]{6}$/i.test(patch.color)) fail(400,'无效的清单颜色');
+      data.color=patch.color;
+    }
+    return JSON.stringify(data);
   }
   function createList(input) {
     const key=string(input?.id??id(),'清单编号');
@@ -104,7 +120,7 @@ export function createCatalogService(db,{clock=Date.now,id=randomUUID}={}) {
     db.prepare('UPDATE projects SET name=?,status=?,aliases_json=?,legacy_json=? WHERE id=?').run(
       patch.name===undefined?prior.name:uniqueProjectName(patch.name,prior),
       patch.status===undefined?prior.status:projectStatus(patch.status),
-      JSON.stringify(patch.aliases===undefined?prior.aliases:aliases(patch.aliases)),projectMetadata(legacyProject(row),patch),prior.id);
+      JSON.stringify(patch.aliases===undefined?prior.aliases:aliases(patch.aliases)),projectMetadata(catalogMetadata(row),patch),prior.id);
     return getProject(prior.id);
   }
   function updateList(key,patch={}) {

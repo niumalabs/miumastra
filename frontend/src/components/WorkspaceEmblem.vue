@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import type { CatalogIcon } from '../workbench/catalog/name-mark'
 import { useId } from 'vue'
 import CatalogMark from './CatalogMark.vue'
 
 export type EmblemKind = 'list' | 'project' | 'board' | 'messages' | 'meetings' | 'today' | 'calendar'
   | 'tasks' | 'inbox' | 'quadrants' | 'done' | 'filters' | 'operations' | 'ideas' | 'reviews' | 'reports' | 'templates'
-defineProps<{ kind: EmblemKind; name?: string }>()
+defineProps<{ icon?:CatalogIcon|null; kind: EmblemKind; name?: string }>()
 // Cards and the page header can appear together. Give each finish its own paint server.
 const finish = useId()
 const enamel = 'url(#'+finish+'-enamel)'
@@ -26,7 +27,7 @@ const enamel = 'url(#'+finish+'-enamel)'
       </linearGradient>
     </defs>
 
-    <CatalogMark v-if="kind==='list'" kind="list" :name="name||''" :finish="finish"/>
+    <CatalogMark :icon="icon" v-if="kind==='list'" kind="list" :name="name||''" :finish="finish"/>
     <g v-else-if="kind==='messages'" fill="currentColor">
       <path fill="currentColor" opacity=".66" d="M19 9h10a9 9 0 0 1 9 9v3a9 9 0 0 1-4 7.5l1 5.5-7-4h-9a9 9 0 0 1-9-9v-3a9 9 0 0 1 9-9Z"/>
       <path :id="finish+'-face'" d="M12 3h10a10 10 0 0 1 10 10v3a10 10 0 0 1-10 10h-8l-7.5 5 1-6A10 10 0 0 1 2 16v-3A10 10 0 0 1 12 3Z"/>
@@ -34,7 +35,7 @@ const enamel = 'url(#'+finish+'-enamel)'
       <path d="M10.5 14.7h.1m6.3 0h.1m6.3 0h.1" stroke="#113e39" stroke-width="3.4"/>
     </g>
 
-    <CatalogMark kind="project" v-else-if="name && (kind==='project'||kind==='board')" :name="name" :finish="finish"/>
+    <CatalogMark :icon="icon" kind="project" v-else-if="(name || icon) && (kind==='project'||kind==='board')" :name="name||''" :finish="finish"/>
     <g v-else-if="kind==='project'||kind==='board'" fill="currentColor">
       <path fill="currentColor" d="M2 8a4 4 0 0 1 4-4h9l5 4h12a4 4 0 0 1 4 4v16a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5Z" opacity=".75"/>
       <rect x="5" y="10" width="28" height="15" rx="2.5" fill="currentColor"/>

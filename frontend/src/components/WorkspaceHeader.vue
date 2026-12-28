@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import type { CatalogIcon } from '../workbench/catalog/name-mark'
 import WorkspaceScene from './scenes/WorkspaceScene.vue'
 import type { SceneName } from './scenes/scene'
 import PageHeading from '../workbench/core/PageHeading.vue'
 import WorkspaceEmblem, { type EmblemKind } from './WorkspaceEmblem.vue'
 
 defineProps<{
+  icon?: CatalogIcon | null
   title: string
   summary?: string
   date?: string
@@ -19,7 +21,7 @@ defineProps<{
   <PageHeading class="workspace-banner" :class="{'long-name':title.length>10}" :title="title" :summary="summary" :date="date"
     :data-banner="kind" :data-project-status="projectStatus">
     <template #mark>
-      <WorkspaceEmblem class="visual-mark" :kind="kind" :name="kind==='list'||kind==='project'?title:projectName"/>
+      <WorkspaceEmblem :icon="icon" class="visual-mark" :kind="kind" :name="kind==='list'||kind==='project'?title:projectName"/>
     </template>
     <template v-if="$slots.summary" #summary><slot name="summary"/></template>
     <template #decoration>

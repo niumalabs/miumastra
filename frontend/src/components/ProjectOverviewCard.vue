@@ -20,7 +20,7 @@ defineEmits<{ open: [] }>()
       <circle cx="70" cy="24" r="2" fill="currentColor"/>
     </svg>
     <header>
-      <WorkspaceEmblem class="project-mark" kind="project" :name="project.name"/>
+      <WorkspaceEmblem class="project-mark" kind="project" :icon="project.icon" :name="project.name"/>
       <h2><button type="button" class="project-name" :title="project.name" @click="$emit('open')"><span class="catalog-name">{{ project.name }}</span></button></h2>
       <span class="project-status">{{ statusLabel }}</span>
     </header>

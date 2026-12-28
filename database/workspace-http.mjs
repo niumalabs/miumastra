@@ -309,12 +309,12 @@ export function createWorkspaceHttpServer(options,compose){
         if(pathname==='/api/messages/delete') return send(200,intake.deleteArchivedMessage(body));
         if(pathname==='/api/projects/create') return send(201,{project:catalog.createProject(body)});
         if(pathname==='/api/projects/update') return send(200,{project:catalog.updateProject(id,patch)});
-        if(pathname==='/api/lists/create') return send(201,{list:catalog.createList({name:body.name,color:body.color})});
+        if(pathname==='/api/lists/create') return send(201,{list:catalog.createList({name:body.name,color:body.color,icon:body.icon})});
         if((workbenchDirectory||frontendDirectory)&&pathname==='/api/lists/archive') return send(200,{list:catalog.archiveList(id)});
         if((workbenchDirectory||frontendDirectory)&&pathname==='/api/lists/restore') return send(200,{list:catalog.restoreList(id)});
         if(pathname==='/api/lists/update') {
           if(!patch||typeof patch!=="object"||Array.isArray(patch)) fail(400,'缺少清单修改内容');
-          return send(200,{list:catalog.updateList(id,{name:patch.name,color:patch.color})});
+          return send(200,{list:catalog.updateList(id,{name:patch.name,color:patch.color,icon:patch.icon})});
         }
       }
       fail(404,'接口不存在');

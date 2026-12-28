@@ -1,9 +1,12 @@
+import type { CatalogIcon } from '../workbench/catalog/name-mark'
+
 export type TaskStatus = 'todo' | 'doing' | 'waiting' | 'done' | 'closed'
 export type ReportKind = 'daily' | 'weekly'
 export type TaskAction = 'complete' | 'close' | 'reopen' | 'delete' | 'restore'
 export type CatalogKind = 'projects' | 'lists'
 export type ProjectStatus = 'planned' | 'active' | 'paused' | 'completed'
 export interface ProjectInput {
+  icon?: CatalogIcon | null
   name: string
   owner: string
   status: ProjectStatus
@@ -14,6 +17,7 @@ export interface ProjectInput {
 }
 
 export interface CatalogEntry {
+  icon?: CatalogIcon
   id: string
   name: string
   status?: string

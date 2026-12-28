@@ -12,7 +12,7 @@ import { api } from '../api/client'
 import type { CatalogEntry, CatalogKind, ProjectInput } from '../api/types'
 import { catalogTasks,catalogOverviewModel,projectTaskSlices } from '../workbench/catalog/project-model'
 import { listColors } from '../workbench/catalog/list-colors'
-import { listTint } from '../workbench/catalog/name-mark'
+import { listTint, type CatalogIcon } from '../workbench/catalog/name-mark'
 import { taskViewFields } from '../composables/task-views'
 import { useWorkspace } from '../stores/workspace'
 import UiButton from '../components/UiButton.vue'
@@ -25,6 +25,7 @@ import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import ProjectOverviewCard from '../components/ProjectOverviewCard.vue'
 import UiField from '../components/UiField.vue'
 import EmptyState from '../components/EmptyState.vue'
+import CatalogIconPicker from '../components/CatalogIconPicker.vue'
 import ProjectEditor from '../components/ProjectEditor.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 
@@ -45,6 +46,7 @@ const colorNames=['藤紫','雾蓝','杏橙','薄荷绿','丁香粉','珊瑚红'
 const listDialog=ref<HTMLDialogElement>()
 const listError=ref('')
 watch(listDialog,dialog=>dialog?.showModal(),{flush:'post'})
+const listIcon=ref<CatalogIcon|null>(null)
 const editingList=ref<CatalogEntry>()
 const shown=computed(()=>rows.value.filter(row=>isProject.value?filter.value==='all'||(row.status||'active')===filter.value:listTab.value==='archived'?!!row.archivedAt:!row.archivedAt))
 const detailSlices=computed(()=>projectTaskSlices(live.value.filter(t=>t.projectId===scope.value?.id),store.minute,()=>0))
@@ -73,10 +75,15 @@ const projectFilters=computed(()=>[
   {key:'all',label:'全部项目',count:rows.value.length},
   ...Object.entries(projectStates).map(([key,label])=>({key,label,count:rows.value.filter(row=>(row.status||'active')===key).length}))
 ])
-function start(project?:CatalogEntry) {
+function start(entry?:CatalogEntry) {
   if(store.busy||store.editing)return
-  if(isProject.value)editingProject.value=project
-  else{editingList.value=project;name.value=project?.name??'';selectedColor.value=project?.color?.toLowerCase()||''}
+  if(isProject.value)editingProject.value=entry
+  else{
+    editingList.value=entry
+    listIcon.value=entry?.icon??null
+    name.value=entry?.name??''
+    selectedColor.value=entry?.color?.toLowerCase()||''
+  }
   projectError.value=''
   open.value = true; store.editing = true
 }
@@ -89,7 +96,7 @@ function cancel() { listDialog.value?.close(); listError.value = ''; open.value 
 onBeforeUnmount(()=>{if(open.value)cancel()})
 async function create() {
   listError.value = ''
-  const saved = await store.write(() => api.saveList(name.value.trim(),listColor.value,editingList.value?.id), editingList.value?'清单已更新。':'清单已创建。', cancel)
+  const saved = await store.write(() => api.saveList(name.value.trim(),listColor.value,editingList.value?.id,listIcon.value), editingList.value?'清单已更新。':'清单已创建。', cancel)
   if(!saved)listError.value=store.notice||'保存失败，请重试。'
 }
 async function archive(row:CatalogEntry){
@@ -131,7 +138,7 @@ async function saveProject(input:ProjectInput){
         <div class="cover-copy">
           <div class="cover-heading">
             <PageHeading :title="scope.name">
-              <template #mark><WorkspaceEmblem kind="project" :name="scope.name"/></template>
+              <template #mark><WorkspaceEmblem kind="project" :icon="scope.icon" :name="scope.name"/></template>
             </PageHeading>
             <span class="project-status">{{ projectStates[scope.status as keyof typeof projectStates]||'进行中' }}</span>
           </div>
@@ -144,7 +151,7 @@ async function saveProject(input:ProjectInput){
         </div>
       </section>
       <WorkspaceHeader v-else :title="scope.name" :summary="sections[projectSection]" kind="project"
-        :scene="projectSection" :project-status="scope.status||'active'"/>
+        :icon="scope.icon" :scene="projectSection" :project-status="scope.status||'active'"/>
       <SalesHub :key="scope.id" :section="projectSection" :project-id="scope.id"/>
       <WorkPlan v-if="projectSection==='overview'" :project-id="scope.id"/>
       <WorkAssistant v-if="projectSection==='overview'" :key="scope.id" :project-id="scope.id"/>
@@ -156,11 +163,12 @@ async function saveProject(input:ProjectInput){
     <dialog v-if="open&&!isProject" ref="listDialog" class="classic-dialog list-dialog" aria-labelledby="list-heading" @cancel.prevent="!store.busy && cancel()">
       <form @submit.prevent="create">
         <h2 id="list-heading">
-          <WorkspaceEmblem v-if="name.trim()" kind="list" :name="name" :style="{'--list-tint':listColor}"/>
+          <WorkspaceEmblem v-if="name.trim()||listIcon" :icon="listIcon" kind="list" :name="name" :style="{'--list-tint':listColor}"/>
           <span v-else :style="{'--swatch':listColor}"><CoreIcon name="layers"/></span>
           {{ editingList?'编辑清单':'新建清单' }}
         </h2>
         <UiField label="清单名称"><input v-model="name" :disabled="store.busy" autofocus required maxlength="60" placeholder="输入清单名称"></UiField>
+        <CatalogIconPicker v-model="listIcon" kind="list" :name="name" :disabled="store.busy" :style="{'--list-tint':listColor}"/>
         <fieldset :disabled="store.busy">
           <legend>清单颜色</legend>
           <div class="swatches">

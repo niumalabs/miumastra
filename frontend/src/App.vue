@@ -230,7 +230,7 @@ async function connect(){if(await store.login(key.value))key.value=''}
               <RouterLink v-for="list in lists" :key="list.id" :to="{name:'tasks',query:{list:list.id}}" custom v-slot="{href,navigate}">
                 <a class="classic-nav-link classic-list-link" :href="href" :title="list.name" :aria-current="listId===list.id?'page':undefined"
                   :style="{'--list-tint':listTint(list.name,list.color)}" @click="navigate">
-                  <WorkspaceEmblem kind="list" :name="list.name"/>
+                  <WorkspaceEmblem kind="list" :icon="list.icon" :name="list.name"/>
                   <span>{{ list.name }}</span>
                   <small v-if="preferences.settings.showCounts">{{ navCounts.byList.get(list.id)??0 }}</small>
                 </a>

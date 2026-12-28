@@ -19,7 +19,7 @@ defineEmits<{ edit: []; archive: [] }>()
         d="M-5 14C48 20 47-27 98-13S126 7 161-12"/>
     </svg>
     <header>
-      <WorkspaceEmblem class="list-mark" kind="list" :name="list.name"/>
+      <WorkspaceEmblem class="list-mark" kind="list" :icon="list.icon" :name="list.name"/>
       <h2 class="catalog-name">{{ list.name }}</h2>
     </header>
     <div class="catalog-metrics">

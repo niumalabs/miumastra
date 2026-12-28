@@ -2,6 +2,8 @@
 import { useConfirm } from './use-confirm'
 import { computed,onMounted,reactive,ref } from 'vue'
 import type { CatalogEntry, ProjectInput, ProjectStatus } from '../api/types'
+import CatalogIconPicker from './CatalogIconPicker.vue'
+import WorkspaceEmblem from './WorkspaceEmblem.vue'
 import UiButton from './UiButton.vue'
 import UiDate from './UiDate.vue'
 import UiField from './UiField.vue'
@@ -10,7 +12,7 @@ import UiSelect from './UiSelect.vue'
 const props=defineProps<{project?:CatalogEntry;busy?:boolean}>()
 const emit=defineEmits<{save:[input:ProjectInput];cancel:[]}>()
 const options=[{value:'planned',label:'待启动'},{value:'active',label:'进行中'},{value:'paused',label:'已暂停'},{value:'completed',label:'已完成'}]
-const state=reactive({name:props.project?.name??'',owner:props.project?.owner??'',status:options.find(x=>x.value===props.project?.status)?.value??(props.project?'active':'planned'),
+const state=reactive({icon:props.project?.icon??null,name:props.project?.name??'',owner:props.project?.owner??'',status:options.find(x=>x.value===props.project?.status)?.value??(props.project?'active':'planned'),
   startDate:props.project?.startDate??'',dueDate:props.project?.dueDate??'',aliases:props.project?.aliases?.join('、')??'',summary:props.project?.summary??''})
 const dialog=ref<HTMLDialogElement>(),input=ref<HTMLInputElement>()
 const initial=JSON.stringify(state)
@@ -30,17 +32,18 @@ function save(){
   const {name,owner,status,startDate,dueDate,aliases,summary}=state
   touched.value=true
   if(error.value){if(!name.trim())input.value?.focus();return}
-  emit('save',{name:name.trim(),owner:owner.trim(),status:status as ProjectStatus,startDate,dueDate,
+  emit('save',{icon:state.icon,name:name.trim(),owner:owner.trim(),status:status as ProjectStatus,startDate,dueDate,
     aliases:aliases.split(/[,，、;；\n]/).map(x=>x.trim()).filter(Boolean),summary:summary.trim()})
 }
 </script>
 
 <template>
   <dialog ref="dialog" class="project-editor" aria-labelledby="project-editor-heading" @cancel.prevent="cancel">
-    <div class="section-heading"><h2 id="project-editor-heading">{{ project?'编辑项目':'新建项目' }}<small v-if="dirty" class="dirty-mark">未保存</small></h2><UiButton :disabled="busy" aria-label="取消" @click="cancel">×</UiButton></div>
+    <div class="section-heading"><h2 id="project-editor-heading"><WorkspaceEmblem kind="project" :name="state.name.trim()" :icon="state.icon"/>{{ project?'编辑项目':'新建项目' }}<small v-if="dirty" class="dirty-mark">未保存</small></h2><UiButton :disabled="busy" aria-label="取消" @click="cancel">×</UiButton></div>
     <form @submit.prevent="save">
       <div class="project-editor-fields">
         <UiField label="项目名称" class="span-all"><input ref="input" autofocus @blur="touched=true" :aria-invalid="touched && !state.name.trim()" v-model="state.name" required maxlength="60" :disabled="busy"></UiField>
+        <CatalogIconPicker v-model="state.icon" class="span-all" kind="project" :name="state.name" :disabled="busy"/>
         <UiField label="负责人"><input v-model="state.owner" maxlength="60" :disabled="busy"></UiField>
         <UiSelect v-model="state.status" label="项目状态" :options="options" :disabled="busy" />
         <UiDate label="计划开始" v-model="state.startDate" min="1900-01-01" max="9999-12-31" :disabled="busy"/>
@@ -56,6 +59,7 @@ function save(){
 </template>
 
 <style scoped>
+#project-editor-heading{display:flex;align-items:center;gap:10px;--emblem-size:34px}
 .project-editor{box-sizing:border-box;width:min(590px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;background:var(--surface);color:inherit;border:1px solid var(--line);border-radius:14px;padding:16px}
 .project-editor::backdrop{background:#0b0918b3}.project-editor-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
 .span-all{grid-column:1/-1}.project-editor-actions{display:flex;justify-content:flex-end;margin-top:14px}.project-editor-error,.project-editor [role=alert]{color:#ffa5a9}

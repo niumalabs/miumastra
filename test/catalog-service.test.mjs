@@ -78,3 +78,31 @@ test('原消息来源按范围、消息和事项定位，不复用已删除任�
   assert.equal(s.findSource({kind:'weixin',scope:'device-b',id:'m',itemKey:'part-1'}),null);
   assert.deepEqual(s.findSource({kind:'weixin',scope:'device-a',id:'m',itemKey:'part-1'}),{kind:'weixin',scope:'device-a',id:'m',itemKey:'part-1',taskId:'task',number:12,deletedAt:5,receipt:{}});
 });
+
+test('清单和项目图标在改名、归档和旧客户端更新后保留，支持恢复自动',gate,async t=>{
+  const {service:s}=fixture(t);
+  const {catalogIcons,nameMark}=await import('../frontend/src/workbench/catalog/name-mark.ts');
+  const entries=[
+    [s.createList,s.updateList,s.getList,s.archiveList,s.restoreList,{color:'#223344'}],
+    [s.createProject,s.updateProject,s.getProject,s.archiveProject,s.restoreProject,{owner:'甲'}],
+  ];
+  for(const [create,update,get,archive,restore,metadata] of entries){
+    const row=create({name:'客户交流',icon:'chip',...metadata});
+    assert.equal(row.icon,'chip');
+    assert.equal(update(row.id,{name:'行业会议'}).icon,'chip');
+    archive(row.id);
+    assert.equal(restore(row.id).icon,'chip');
+    for(const icon of Object.keys(catalogIcons)){
+      assert.equal(update(row.id,{icon}).icon,icon);
+      assert.equal(nameMark('行业会议','project',icon).subject,icon);
+    }
+    for(const icon of ['','auto','__proto__','<svg>',[],false]){
+      assert.throws(()=>update(row.id,{icon,name:'不应写入'}),{status:400});
+    }
+    assert.equal(get(row.id).name,'行业会议');
+    assert.equal(get(row.id).icon,'chip');
+    const cleared=update(row.id,{icon:null});
+    assert.ok(!('icon' in cleared));
+    for(const [key,value] of Object.entries(metadata))assert.equal(cleared[key],value);
+  }
+});

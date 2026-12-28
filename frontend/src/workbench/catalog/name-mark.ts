@@ -1,6 +1,13 @@
 import { listColors } from './list-colors.ts'
 
 // Display only. These symbols have no role in assigning tasks or classifying messages.
+export const catalogIcons = {
+  briefcase:'公文包', bid:'投标', flask:'实验', report:'报告', meeting:'会议', book:'书籍',
+  idea:'灵感', calendar:'日历', home:'家庭', person:'个人', code:'代码', network:'网络',
+  plane:'飞机', power:'能源', factory:'工厂', parcel:'包裹', chip:'芯片',
+} as const
+export type CatalogIcon = keyof typeof catalogIcons
+
 const projects = [
   [/物联网|通信|电信|联通|\bIoT\b/iu, 'network'],
   [/航空|机场|\bairlines?\b/iu, 'plane'],
@@ -40,10 +47,10 @@ export function listTint(name: string, color?: string) {
   return listColors[label ? nameSeed(label) % listColors.length : 0]
 }
 
-export function nameMark(value: string, kind: 'list' | 'project') {
+export function nameMark(value: string, kind: 'list' | 'project', icon?: CatalogIcon | null) {
   const name = value.normalize('NFKC').trim()
   const symbol = kind === 'list' ? lists.find(([pattern]) => pattern.test(name)) : undefined
-  const subject = (symbol ?? projects.find(([pattern]) => pattern.test(name)))?.[1] ?? 'initial'
+  const subject = icon && Object.hasOwn(catalogIcons,icon) ? icon : (symbol ?? projects.find(([pattern]) => pattern.test(name)))?.[1] ?? 'initial'
   const first = name.replace(/^[\p{P}\p{Z}]+/u, '') || name
   const initial = graphemes?.segment(first).containing(0)?.segment ?? Array.from(first)[0] ?? '·'
   const seed = nameSeed(name)

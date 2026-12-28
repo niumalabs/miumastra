@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { nameMark } from '../workbench/catalog/name-mark'
+import { nameMark, type CatalogIcon } from '../workbench/catalog/name-mark'
 
-const props=defineProps<{ name:string; finish:string; kind:'list'|'project' }>()
-const mark=computed(()=>nameMark(props.name,props.kind))
+const props=defineProps<{ icon?:CatalogIcon|null; name:string; finish:string; kind:'list'|'project' }>()
+const mark=computed(()=>nameMark(props.name,props.kind,props.icon))
 </script>
 
 <template>

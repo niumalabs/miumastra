@@ -4,6 +4,8 @@ import {mkdirSync,mkdtempSync,rmSync,readFileSync,writeFileSync,readdirSync} fro
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {openDatabase} from '../database/sqlite.mjs';
+import {createCatalogService} from '../database/catalog-service.mjs';
+import {exportWorkspaceBackup,restoreWorkspaceBackup} from '../database/workbench-json-backup.mjs';
 import {createTaskService} from '../database/task-service.mjs';
 import {createCloudWorkspace} from '../database/cloud-workspace.mjs';
 import {createWorkspaceServices} from '../database/workspace-services.mjs';
@@ -226,4 +228,23 @@ test('R18 同源听记和待办使用各自的本地标识，离线修改保留�
     assert.match(d.rows('task_activities').find(x=>x.actor==='sales/'+record.id).detail,/修改-pref/);
     assert.equal(d.db.prepare('PRAGMA foreign_key_check').get(),undefined);
   }
+});
+
+test('手选图标随清单和项目同步与备份，切回自动也同步',t=>{
+  const {a,b,mac,pair,tick}=setup(t);
+  const first=createCatalogService(a.db),second=createCatalogService(b.db);
+  const list=first.createList({name:'客户会议',icon:'plane',color:'#223344'});
+  const project=first.createProject({name:'远航科技',icon:'network'});
+  pair();tick(a,b);
+  const copy=mac('restore');
+  restoreWorkspaceBackup(copy.db,copy.local,exportWorkspaceBackup(b.db,b.local));
+  const restored=createCatalogService(copy.db);
+  assert.deepEqual(restored.getList(list.id),list);
+  assert.deepEqual(restored.getProject(project.id),project);
+  second.updateList(list.id,{icon:null});
+  second.updateProject(project.id,{icon:null});
+  tick(b,a);
+  assert.equal(first.getList(list.id).icon,undefined);
+  assert.equal(first.getList(list.id).color,list.color);
+  assert.equal(first.getProject(project.id).icon,undefined);
 });

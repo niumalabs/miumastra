@@ -350,6 +350,7 @@ onMounted(()=>{
 <template>
   <section class="page legacy-task-page">
     <WorkspaceHeader v-bind="heading" class="task-intro"
+      :icon="catalogKind==='list'?listIndex.get(listId)?.icon:projectIndex.get(projectId)?.icon"
       :project-status="catalogKind==='project'?(projectIndex.get(projectId)?.status||'active'):undefined"
       :class="{'day-cover':props.scope==='today','has-summary':!catalogKind&&props.scope!=='quadrants','list-intro':catalogKind==='list'}">
       <template v-if="props.scope==='quadrants'" #summary>
