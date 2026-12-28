@@ -47,20 +47,24 @@ export function createICloudLibrary({db,local,clock=Date.now,verify=uploaded,dow
   drive=join(homedir(),'Library/Mobile Documents/com~apple~CloudDocs')}){
   const configFile=join(local,'icloud-library-v2.json');
   let timer,lastCheck=0,error='';
-  function config(){
-    if(!stat(configFile))return null;
+  function config({readOnly=false}={}){
     try{
+      if(!stat(configFile))return null;
       const c=JSON.parse(readFile(configFile,4096,true));
       if(typeof c.id!=='string'||!folderId.test(c.id)||typeof c.auto!=='boolean'||!Number.isInteger(c.slot)||c.slot<0||c.slot>6||
         !c.last?.name.startsWith(c.id+'/v2-')||!validName.test(c.last.name.slice(25)))throw Error();
       return c;
-    }catch{fail('本机备份设置或权限异常，已停止写入。');}
+    }catch{
+      // Loss of a local rotation setting must not prevent discovery on a replacement Mac.
+      if(readOnly)return {broken:true};
+      fail('本机备份设置或权限异常，已停止写入。');
+    }
   }
   // Older encrypted backups remain readable only on a Mac with the original private configuration.
   function legacy(){
     const file=join(local,'icloud-library-v1.json');
-    if(!stat(file))return null;
     try{
+      if(!stat(file))return null;
       const {code,auto}=JSON.parse(readFile(file,4096,true));
       if(typeof code!=='string'||!/^NM1-[\w-]{43}$/.test(code))throw Error();
       const key=Buffer.from(code.slice(4),'base64url');
@@ -76,8 +80,8 @@ export function createICloudLibrary({db,local,clock=Date.now,verify=uploaded,dow
   function folder(id,create=false){
     return directory(join(directory(root(create),create),id),create);
   }
-  function versions(){
-    const items=[],old=legacy();
+  function versions(c=config({readOnly:true}),old=legacy()){
+    const items=[];
     const parent=join(directory(drive),'牛马罗盘');
     if(!stat(parent)||!stat(root()))return items;
     for(const id of readdirSync(directory(root()))){
@@ -95,23 +99,27 @@ export function createICloudLibrary({db,local,clock=Date.now,verify=uploaded,dow
         const pending=placeholder||process.platform==='darwin'&&info.size>0&&info.blocks===0;
         const automatic=file.includes('auto-');
         const stamp=automatic?Math.round(info.mtimeMs):Number(file.match(/manual-(\d{13})/)[1]);
-        items.push({name:id+'/'+file,stamp,size:placeholder?0:info.size,automatic,legacy,pending});
+        items.push({name:id+'/'+file,stamp,size:placeholder?0:info.size,automatic,legacy,pending,local:legacy||id===c?.id});
       }
     }
     return items.sort((a,b)=>b.stamp-a.stamp);
   }
   function status(){
-    const c=config(),old=legacy();
+    const c=config({readOnly:true}),old=legacy();
     const result={ready:false,auto:!!c?.auto,canEnable:!!c?.last,error};
-    if(!c&&old?.auto)result.error='旧版自动备份已暂停。请先手动备份，再按需开启。';
-    if(old?.broken)result.error='本机旧版备份设置异常，已跳过旧版。';
+    if(c?.broken){
+      result.readOnly=true;
+      result.error='本机备份设置或权限异常，已暂停写入。仍可校验云盘备份。';
+    }else if(!c&&old?.auto)result.error='旧版自动备份已暂停。请先手动备份，再按需开启。';
+    else if(old?.broken)result.error='本机旧版备份设置异常，已跳过旧版。';
     try{
       if(!stat(drive)?.isDirectory())return result;
-      const items=versions();
+      const items=versions(c,old);
       result.ready=true;
-      result.last=items[0];
-      result.missing=!!c?.last&&!items.some(v=>v.name===c.last.name&&(v.pending||v.size===c.last.size));
-      if(result.last&&!result.last.pending){
+      // A newer file from another device cannot confirm this Mac's upload.
+      result.last=c?.last?items.find(v=>v.name===c.last.name):items[0];
+      result.missing=!!c?.last&&(!result.last||(!result.last.pending&&result.last.size!==c.last.size));
+      if(!result.missing&&result.last&&!result.last.pending){
         const [id,file]=result.last.name.split('/');
         result.uploaded=verify(join(folder(id),file));
       }
@@ -124,8 +132,12 @@ export function createICloudLibrary({db,local,clock=Date.now,verify=uploaded,dow
     const backup=exportWorkspaceBackup(db,local);
     const data=Buffer.from(JSON.stringify(backup)),hash=digest(data);
     if(automatic&&c.hash===hash&&c.last){
-      const info=stat(join(dir,c.last.name.slice(25)));
-      if(info?.isFile()&&info.size===c.last.size&&info.mtimeMs===c.mtime)return;
+      const previous=join(dir,c.last.name.slice(25)),info=stat(previous);
+      // Cloud metadata can change after upload. Compare bytes rather than relying on mtime.
+      if(info?.isFile()&&info.size===c.last.size&&!(process.platform==='darwin'&&!info.blocks)){
+        const stored=readFile(previous,workspaceBackupLimit+1024*1024);
+        if(c.fileHash?digest(stored)===c.fileHash:stored.equals(pack(data)))return;
+      }
     }
     const stamp=clock();
     const file=automatic?'v2-auto-'+c.slot+'.nmbackup':'v2-manual-'+stamp+'-'+randomBytes(6).toString('hex')+'.nmbackup';
@@ -134,7 +146,7 @@ export function createICloudLibrary({db,local,clock=Date.now,verify=uploaded,dow
     atomic(path,bytes);
     if(!readFile(path,workspaceBackupLimit+1024*1024).equals(bytes))fail('写入后校验失败，请重试。');
     if(automatic)c.slot=(c.slot+1)%7;
-    c.hash=hash;c.mtime=stat(path).mtimeMs;
+    c.hash=hash;c.fileHash=digest(bytes);
     c.last={name:c.id+'/'+file,stamp,size:bytes.length};
     persist(c);
     lastCheck=stamp;error='';
@@ -146,11 +158,11 @@ export function createICloudLibrary({db,local,clock=Date.now,verify=uploaded,dow
     if(!file.startsWith('v2-')&&old?.id!==id)fail('请在原 Mac 上重新备份后再换机。');
     const dir=folder(id),path=join(dir,file),s=stat(path);
     if((!s&&stat(join(dir,'.'+file+'.icloud'))?.isFile())||
-        (s?.isFile()&&process.platform==='darwin'&&s.blocks===0)){
+        (s?.isFile()&&s.size>0&&process.platform==='darwin'&&s.blocks===0)){
       download(path);
-      fail('已请求从 iCloud 下载备份。请稍后重试校验，或在访达中选择「立即下载」。');
+      fail('已请求从 iCloud 下载备份。下载完成后请重新校验。',425);
     }
-    if(!s?.isFile()||!s.size)fail('请在访达中下载完整的资料库，再重试。');
+    if(!s?.isFile()||!s.size)fail('备份文件缺失或为空，请重新选择版本。',422);
     const bytes=readFile(path,workspaceBackupLimit+1024*1024);
     try{return JSON.parse(old?unseal(old.key,file,bytes):unpack(bytes));}
     catch{fail('备份完整性校验失败，请选择其他版本。',422);}

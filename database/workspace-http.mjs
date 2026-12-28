@@ -209,6 +209,9 @@ export function createWorkspaceHttpServer(options,compose){
         if(!sessions.active(token))fail(401,'请从罗盘菜单重新打开工作台');
         if(!body||typeof body!=='object')fail(400,'请选择备份文件');
         const {previewId}=body;
+        const check=importChecks.get(token);
+        // A cloud version can change between requests. Require a fresh check after a failed attempt.
+        if(fromLibrary&&(pathname.endsWith('/check')||check?.id===previewId))importChecks.delete(token);
         let backup=body.backup,blocked='';
         if(fromLibrary){
           const sync=services.cloud.status();
@@ -221,7 +224,11 @@ export function createWorkspaceHttpServer(options,compose){
           }
           if(blocked&&pathname.endsWith('/apply'))fail(409,blocked);
           try{backup=services.library.load(body.name);}
-          catch(e){if(e.status)throw e;fail(422,'未能读取备份，请检查 iCloud 下载状态。');}
+          catch(e){
+            if(e.status===425&&pathname.endsWith('/check'))return send(202,{pending:true});
+            if(e.status)throw e;
+            fail(422,'未能读取备份，请检查 iCloud 下载状态。');
+          }
           if(backup?.format!==workspaceBackupFormat)fail(422,'备份版本不兼容。');
         }
         if(!fromLibrary)assertEmptyLegacyImport(db);
@@ -233,16 +240,12 @@ export function createWorkspaceHttpServer(options,compose){
           let result;
           try{result=nativeBackup?previewWorkspaceBackup(backup):migrateLegacy({browser:backup});}
           catch{fail(422,'备份中有无法核对的数据或附件，未写入工作区。请重新导出备份。');}
-          if(blocked){
-            importChecks.delete(token);
-            return send(200,{blocked,counts:result.counts});
-          }
+          if(blocked)return send(200,{blocked,counts:result.counts});
           const id=randomBytes(32).toString('base64url');
           for(const [session,entry] of importChecks)if(entry.expires<=clock()||!sessions.active(session))importChecks.delete(session);
           importChecks.set(token,{id,fingerprint,expires:clock()+5*60000});
           return send(200,{previewId:id,kind:nativeBackup?'workspace':'legacy',...importSummary(result),...(fromLibrary?{counts:result.counts}:{})});
         }
-        const check=importChecks.get(token);
         if(!check||check.expires<=clock()||check.id!==previewId||check.fingerprint!==fingerprint)
           fail(409,'导入预览已失效或文件已变化，请重新选择备份');
         importChecks.delete(token);

@@ -1,5 +1,9 @@
 # 更新记录
 
+## v1.8.12 个人本机版（构建号 18012）
+
+- [R18-24](docs/RELEASE-PLAN.md#icloud-transfer-1812) iCloud 换机可在下载后自动校验。备份版本区分本机和其他 Mac，上传状态只核对本机保存的文件。修正自动备份因文件时间变化而重复保存的问题。切换版本或文件内容变化后需重新校验，恢复仍需本人确认。[换机步骤](docs/QUICKSTART.md#icloud-library)
+
 ## v1.8.11 个人本机版（构建号 18011）
 
 - [R18-23](docs/RELEASE-PLAN.md#icloud-restore-1811) iCloud 资料库自动发现备份，可在已有工作区校验数据和附件，仅允许在空工作区恢复。新版依赖 iCloud 云盘权限，文件不再额外加密，请勿共享。旧版加密备份原样保留，换机前请在原机重新备份。[换机步骤](docs/QUICKSTART.md#icloud-library)

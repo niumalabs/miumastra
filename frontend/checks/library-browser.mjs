@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import {join} from 'node:path'
-import {mkdir,writeFile} from 'node:fs/promises'
+import {join,dirname,basename} from 'node:path'
+import {mkdir,writeFile,rename,unlink} from 'node:fs/promises'
 import {createICloudLibrary} from '../../database/icloud-library.mjs'
 import {openDatabase} from '../../database/sqlite.mjs'
 import {createTaskService} from '../../database/task-service.mjs'
@@ -12,13 +12,18 @@ export async function checkLibrary({root,command,click,waitText,waitFor,textClic
   await mkdir(drive,{recursive:true})
   await mkdir(join(local,'blobs'),{recursive:true})
   if(shots)await mkdir(shots,{recursive:true})
+  let file,placeholder
   const db=openDatabase(':memory:')
   try{
     createTaskService(db).create({title:'换机演示'})
     const source=createICloudLibrary({db,local,drive,verify:()=>true})
     source.command({action:'save'})
     createTaskService(db).create({title:'第二条'})
-    source.command({action:'save'})
+    const {last}=source.command({action:'save'})
+    file=join(drive,'牛马罗盘','资料库',last.name)
+    placeholder=join(dirname(file),'.'+basename(file)+'.icloud')
+    await rename(file,file+'.waiting')
+    await writeFile(placeholder,'synthetic')
   }finally{db.close()}
   async function view(width,stage){
     await command('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false})
@@ -36,7 +41,16 @@ export async function checkLibrary({root,command,click,waitText,waitFor,textClic
   await textClick('前往 iCloud 资料库','.settings-pane button')
   await waitText('.library','最近备份')
   await act('校验与恢复')
+  await waitText('.library','完成后自动校验')
+  assert.ok(await evaluate("!document.querySelector('.library').innerText.includes('确认恢复')"))
+  await act('返回')
+  await waitText('.library','待下载')
+  await act('校验与恢复')
+  await waitText('.library','完成后自动校验')
+  await rename(file+'.waiting',file)
+  await unlink(placeholder)
   await waitText('.library','确认恢复')
+  await waitText('.library','其他 Mac')
   for(const w of [320,390,1366])await view(w,'restore')
   assert.equal(await evaluate("document.querySelector('.library dd').textContent"),'2')
   await click('.library .picker-trigger')
@@ -55,6 +69,7 @@ export async function checkLibrary({root,command,click,waitText,waitFor,textClic
   for(const w of [1366,390,320])await view(w,'saved')
   await act('校验与恢复')
   await waitText('.library','已有数据')
+  await waitText('.library','本机 · 手动')
   assert.ok(await evaluate("!document.querySelector('.library').innerText.includes('确认恢复')"))
   await act('返回')
   await waitText('.library','立即备份')
