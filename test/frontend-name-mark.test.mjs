@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { catalogIcons, findIcons, iconGroups } from '../frontend/src/workbench/catalog/icon-library.ts'
 import { listTint, nameMark } from '../frontend/src/workbench/catalog/name-mark.ts'
 import { listColors } from '../frontend/src/workbench/catalog/list-colors.ts'
 
@@ -33,4 +34,24 @@ test('未命中主题的名称取完整首字，忽略前导标点', () => {
     assert.equal(mark.subject,'initial')
     assert.equal(mark.initial,first)
   }
+})
+
+test('图标分类完整，跨分类搜索支持别名、全角与大小写', () => {
+  const grouped=iconGroups.flatMap(group=>findIcons(group,''))
+  assert.deepEqual(grouped.sort(),Object.keys(catalogIcons).sort())
+  for (const group of iconGroups) assert.equal(findIcons(group,'').length,12)
+  for (const [query,key] of [[' ＰＯＣ ','flask'],['gpu','chip'],['Agent','bot'],['签约','contract'],['报价','price']])
+    assert.ok(findIcons('生活',query).includes(key),query)
+  assert.deepEqual(findIcons('办公','AI'),['chip','bot'])
+  assert.deepEqual(findIcons('办公','无此图标'),[])
+})
+
+test('新主题补充首字模式，兼容已有图案和手选覆盖', () => {
+  for(const [name,icon] of [['云平台','cloud'],['合同','contract'],['数据库','database'],['医疗','hospital'],['智能体','bot']]){
+    assert.equal(nameMark(name,'project').subject,icon)
+    assert.equal(nameMark(name,'list').subject,icon)
+    assert.equal(nameMark(name,'list','plane').subject,'plane')
+  }
+  assert.equal(nameMark('客户合同','list').subject,'briefcase')
+  assert.equal(nameMark('航空云平台','project').subject,'plane')
 })

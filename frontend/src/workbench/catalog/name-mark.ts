@@ -1,13 +1,9 @@
 import { listColors } from './list-colors.ts'
 
-// Display only. These symbols have no role in assigning tasks or classifying messages.
-export const catalogIcons = {
-  briefcase:'公文包', bid:'投标', flask:'实验', report:'报告', meeting:'会议', book:'书籍',
-  idea:'灵感', calendar:'日历', home:'家庭', person:'个人', code:'代码', network:'网络',
-  plane:'飞机', power:'能源', factory:'工厂', parcel:'包裹', chip:'芯片',
-} as const
-export type CatalogIcon = keyof typeof catalogIcons
+import { catalogIcons, type CatalogIcon } from './icon-library.ts'
+export { catalogIcons, type CatalogIcon }
 
+// Display only. These symbols have no role in assigning tasks or classifying messages.
 const projects = [
   [/物联网|通信|电信|联通|\bIoT\b/iu, 'network'],
   [/航空|机场|\bairlines?\b/iu, 'plane'],
@@ -31,6 +27,31 @@ const lists = [
   [/开发|研发|编程|代码|\b(?:dev|code)\b/iu, 'code'],
 ] as const
 
+// Fill gaps only, preserving the original matches for existing names.
+const extraThemes = [
+  [/智能体|机器人|数字员工|大模型|\b(?:agents?|llm)\b/iu, 'bot'],
+  [/云平台|云计算|公有云|私有云|\b(?:iaas|paas)\b/iu, 'cloud'],
+  [/服务器|数据中心|\bidc\b/iu, 'server'],
+  [/数据库|数据仓库|数据存储/u, 'database'],
+  [/安全|合规|防护/u, 'shield'],
+  [/容器|架构|集群|\bk8s\b/iu, 'layers'],
+  [/银行|证券|金融|保险/u, 'bank'],
+  [/医疗|医院|医药/u, 'hospital'],
+  [/教育|学校|大学|校园/u, 'school'],
+  [/铁路|地铁|轨道|高铁/u, 'train'],
+  [/汽车|车联网/u, 'car'],
+  [/园区|楼宇|建筑/u, 'building'],
+  [/海外|国际|外贸/u, 'globe'],
+  [/合同|签约|协议/u, 'contract'],
+  [/报价|预算|采购/u, 'price'],
+  [/路演|演示|\bdemo\b/iu, 'presentation'],
+  [/团队|协作/u, 'team'],
+  [/回访|电话/u, 'phone'],
+  [/里程碑|交付/u, 'flag'],
+  [/邮件|邮箱/u, 'mail'],
+  [/旅行|旅游|户外/u, 'mountain'],
+] as const
+
 const graphemes = typeof Intl.Segmenter === 'function'
   ? new Intl.Segmenter('zh', { granularity: 'grapheme' }) : null
 
@@ -50,7 +71,9 @@ export function listTint(name: string, color?: string) {
 export function nameMark(value: string, kind: 'list' | 'project', icon?: CatalogIcon | null) {
   const name = value.normalize('NFKC').trim()
   const symbol = kind === 'list' ? lists.find(([pattern]) => pattern.test(name)) : undefined
-  const subject = icon && Object.hasOwn(catalogIcons,icon) ? icon : (symbol ?? projects.find(([pattern]) => pattern.test(name)))?.[1] ?? 'initial'
+  const subject = icon && Object.hasOwn(catalogIcons,icon) ? icon
+    : (symbol ?? projects.find(([pattern]) => pattern.test(name))
+      ?? extraThemes.find(([pattern]) => pattern.test(name)))?.[1] ?? 'initial'
   const first = name.replace(/^[\p{P}\p{Z}]+/u, '') || name
   const initial = graphemes?.segment(first).containing(0)?.segment ?? Array.from(first)[0] ?? '·'
   const seed = nameSeed(name)
@@ -63,5 +86,5 @@ export function nameMark(value: string, kind: 'list' | 'project', icon?: Catalog
     tint: `oklch(81% .115 ${hue+offset})`,
     angle: (seed >>> 16) % 360,
     fold: .59 + (seed % 15) / 100,
-  }
+  } as const
 }

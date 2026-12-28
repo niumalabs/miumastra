@@ -233,8 +233,8 @@ test('R18 同源听记和待办使用各自的本地标识，离线修改保留�
 test('手选图标随清单和项目同步与备份，切回自动也同步',t=>{
   const {a,b,mac,pair,tick}=setup(t);
   const first=createCatalogService(a.db),second=createCatalogService(b.db);
-  const list=first.createList({name:'客户会议',icon:'plane',color:'#223344'});
-  const project=first.createProject({name:'远航科技',icon:'network'});
+  const list=first.createList({name:'客户会议',icon:'presentation',color:'#223344'});
+  const project=first.createProject({name:'远航科技',icon:'bot'});
   pair();tick(a,b);
   const copy=mac('restore');
   restoreWorkspaceBackup(copy.db,copy.local,exportWorkspaceBackup(b.db,b.local));

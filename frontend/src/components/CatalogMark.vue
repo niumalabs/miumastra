@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { nameMark, type CatalogIcon } from '../workbench/catalog/name-mark'
+import { catalogIcons, nameMark, type CatalogIcon } from '../workbench/catalog/name-mark'
 
 const props=defineProps<{ icon?:CatalogIcon|null; name:string; finish:string; kind:'list'|'project' }>()
 const mark=computed(()=>nameMark(props.name,props.kind,props.icon))
+const glyph=computed(()=>mark.value.subject==='initial' ? null : catalogIcons[mark.value.subject])
 </script>
 
 <template>
@@ -89,6 +90,10 @@ const mark=computed(()=>nameMark(props.name,props.kind,props.icon))
         <rect x="11" y="9" width="18" height="18" rx="4"/>
         <rect x="15" y="13" width="10" height="10" rx="2" fill="currentColor"/>
         <rect x="17" y="15" width="6" height="6" rx="1"/>
+      </g>
+      <g v-else-if="glyph?.shape" transform="translate(8 6)">
+        <path :d="glyph.shape" fill-rule="evenodd"/>
+        <path v-if="glyph.detail" :d="glyph.detail" stroke="currentColor" stroke-width="2.4" fill="none"/>
       </g>
       <text v-else x="20" y="18.8" text-anchor="middle" dominant-baseline="central" font-size="20" font-weight="750">{{ mark.initial }}</text>
     </g>

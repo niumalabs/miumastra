@@ -96,6 +96,7 @@ test('清单和项目图标在改名、归档和旧客户端更新后保留，�
       assert.equal(update(row.id,{icon}).icon,icon);
       assert.equal(nameMark('行业会议','project',icon).subject,icon);
     }
+    update(row.id,{icon:'chip'});
     for(const icon of ['','auto','__proto__','<svg>',[],false]){
       assert.throws(()=>update(row.id,{icon,name:'不应写入'}),{status:400});
     }

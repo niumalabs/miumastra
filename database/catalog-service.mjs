@@ -24,7 +24,13 @@ function catalogMetadata(row) {
   return parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:{};
 }
 // Only built-in glyphs are persisted. Omitted for automatic icons and older clients.
-const icons=new Set(['briefcase','bid','flask','report','meeting','book','idea','calendar','home','person','code','network','plane','power','factory','parcel','chip']);
+const icons=new Set([
+  'meeting','calendar','report','book','idea','mail','folder','pencil','clock','check','pin','mic',
+  'briefcase','bid','flask','target','presentation','team','trophy','phone','contract','price','flag','trend',
+  'code','network','chip','bot','cloud','server','database','lock','bug','terminal','layers','shield',
+  'plane','power','factory','parcel','bank','hospital','school','train','car','building','globe','antenna',
+  'home','person','star','heart','coffee','camera','music','gift','leaf','cart','mountain','game',
+]);
 function patchIcon(data,icon) {
   if(icon===null) delete data.catalogIcon;
   else if(icon!==undefined) {
