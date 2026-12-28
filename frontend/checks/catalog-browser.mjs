@@ -63,7 +63,13 @@ function layoutIssues(surface,expectedScene){
   if(surface==='catalog'){
     if(rect('.catalog-hero h1').right>=rect('.catalog-hero button').left)issues.push('标题与新建按钮相交')
     if(!one('.catalog-hero img').naturalWidth)issues.push('背景未加载')
-    if(!one('.catalog-hero svg[aria-hidden=true]'))issues.push('页头图标缺失')
+    const emblem=one('.catalog-hero .emblem[aria-hidden=true][focusable=false]')
+    const subject=one('.catalog-hero.projects')?'.project-files':'.top-sheet'
+    if(!emblem?.querySelector(subject))issues.push('页头图标与当前模块不匹配')
+    if(emblem){
+      const mark=emblem.getBoundingClientRect()
+      if(mark.width<35||mark.right>=rect('.catalog-hero h1').left)issues.push('页头图标过小或与标题相交')
+    }
   }else if(surface==='cover'){
     if(!one('.project-cover [data-emblem=project]'))issues.push('项目详情图标缺失')
   }else{
@@ -386,6 +392,7 @@ export async function checkCatalog({evaluate,command,waitFor,click,fill,waitText
   assert.notEqual(planes[0][0],planes[1][0],'同行业同状态的北辰航空和青云航空原来会撞色')
   assert.notEqual(planes[0][1],planes[1][1],'项目图标的底纹也应随名称变化')
   await checkWidths('projects-long',[309,320,768,1366])
+  assert.equal(await evaluate("parseFloat(getComputedStyle(document.querySelector('.project-files')).transitionDuration)"),0)
   await textClick('Atlas'.repeat(12),'.project-name')
   await waitText('.project-cover h1','Atlas')
   assert.equal((await projectMark('.project-cover'))[2],'A')

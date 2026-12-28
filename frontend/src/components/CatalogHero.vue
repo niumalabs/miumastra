@@ -15,12 +15,17 @@ const id = useId()
     <img class="scene" :src="kind==='lists'?lists:summit" alt="" draggable="false">
     <PageHeading :title="kind==='lists'?'清单管理':'项目总览'" :summary="'共 '+count+(kind==='lists'?' 个清单':' 个项目')">
       <template #mark>
-        <svg class="emblem" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <svg class="emblem" viewBox="0 0 64 64" fill="none" aria-hidden="true" focusable="false">
           <defs>
-            <linearGradient :id="id" x1=".15" x2=".8" y2="1">
+            <linearGradient v-if="kind==='lists'" :id="id" x1=".15" x2=".8" y2="1">
               <stop stop-color="#fff"/>
-              <stop offset=".48" :stop-color="kind==='lists'?'#d4bdff':'#adeeff'"/>
-              <stop offset="1" :stop-color="kind==='lists'?'#9374ff':'#6597ff'"/>
+              <stop offset=".48" stop-color="#d4bdff"/>
+              <stop offset="1" stop-color="#9374ff"/>
+            </linearGradient>
+            <linearGradient v-else :id="id" x1=".25" x2=".54" y2="1">
+              <stop stop-color="#64ccff"/>
+              <stop offset=".49" stop-color="#3a77eb"/>
+              <stop offset="1" stop-color="#4c50ca"/>
             </linearGradient>
           </defs>
           <g v-if="kind==='lists'" stroke-linejoin="round">
@@ -31,17 +36,20 @@ const id = useId()
               <path d="m21 22 8 4.6 14-8" stroke="#5b42bb" stroke-width="4" stroke-linecap="round"/>
             </g>
           </g>
-          <g v-else>
-            <circle cx="32" cy="32" r="26.5" fill="#152549" stroke-width="3" :stroke="'url(#'+id+')'"/>
-            <circle cx="32" cy="32" r="21.5" stroke="#a6dfff" stroke-width="3.5" stroke-dasharray="1.2 4.43" opacity=".75"/>
-            <path d="M32 2v10m0 40v10M2 32h10m40 0h10" stroke="#c7eeff" stroke-width="2.5" stroke-linecap="round"/>
-            <g class="needle">
-              <path d="m49 15-10 24-24 10 10-24Z" :fill="'url(#'+id+')'"/>
-              <path d="M49 15 32 32l7 7Z" fill="#77accf"/>
-              <path d="M15 49 25 25 39 39Z" fill="#7996fa"/>
-              <path d="M15 49 25 25 32 32Z" fill="#b7c2ff"/>
-              <circle cx="32" cy="32" r="3.6" fill="#192544" stroke="#efffff" stroke-width="1.8"/>
+          <g v-else stroke-linejoin="round">
+            <path d="M4 16a7 7 0 0 1 7-7h11q3 0 5.5 2.5L31 15h21a7 7 0 0 1 7 7v24H4Z" fill="#5178e5" stroke="#98caff" stroke-width="1.5"/>
+            <g class="project-files">
+              <rect x="11" y="16" width="41" height="26" rx="4" fill="#ace9ff" transform="rotate(-8 32 30)"/>
+              <rect x="10" y="19" width="44" height="25" rx="4" fill="#f4fcff"/>
             </g>
+            <path d="M5 49h54v2q-.8 7-7 7H12q-6.2 0-7-7Z" fill="#3557bd"/>
+            <path d="M7 24h50a5 5 0 0 1 5 5l-3 21q-.8 6-7 6H12q-6.2 0-7-6L2 29a5 5 0 0 1 5-5Z"
+              :fill="'url(#'+id+')'" stroke="#ecfbff" stroke-opacity=".7" stroke-width="1.2"/>
+            <g stroke="white" stroke-linecap="round">
+              <path d="M24 32v8h11v8" opacity=".5" stroke-width="2"/>
+              <path d="M15 32h13m-4 8h16m-5 8h5" stroke-width="4.6"/>
+            </g>
+            <path d="M49 43.6 53.4 48 49 52.4 44.6 48Z" fill="#ffcb74" stroke="#fff0c2" stroke-width=".7"/>
           </g>
         </svg>
       </template>
@@ -102,9 +110,8 @@ const id = useId()
   filter: drop-shadow(0 2px 9px color-mix(in srgb,var(--glow) 24%,transparent));
 }
 @media (prefers-reduced-motion:no-preference) and (hover:hover) {
-  .top-sheet, .needle { transform-origin: center; transition: transform .38s ease-out; }
-  .catalog-hero:hover .top-sheet { transform: translateY(-3px); }
-  .catalog-hero:hover .needle { transform: rotate(18deg); }
+  .top-sheet, .project-files { transition: transform .38s ease-out; }
+  .catalog-hero:hover :is(.top-sheet, .project-files) { transform: translateY(-3px); }
 }
 @container (max-width: 740px) {
   .scene { width: 100%; object-position: 43% center; mask-image: linear-gradient(to right,transparent 16%,#000 50%,#000 75%,#0006); }
