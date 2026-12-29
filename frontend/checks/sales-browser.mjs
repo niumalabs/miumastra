@@ -216,6 +216,8 @@ export async function checkSales({evaluate,command,waitFor,fill,textClick,click,
     await click('.classic-profile')
     await waitText('dialog[open] h1','个人设置')
     await click('#classic-setting-agents')
+    await waitText('.praxis-state','未授权')
+    await textClick('设置授权','.praxis-edit')
     await exists('.praxis-form')
     const checked=key=>evaluate('document.querySelector("#praxis-'+key+'").checked')
     assert(await checked('custom'))

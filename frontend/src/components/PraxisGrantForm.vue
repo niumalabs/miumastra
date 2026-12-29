@@ -4,6 +4,7 @@ import {useWorkspace} from '../stores/workspace'
 import {fullPermissions,isFullAccess,permissionsOf,type Capability,type PraxisStatus} from './praxis-permissions'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import UiButton from './UiButton.vue'
+import AgentMode from './AgentMode.vue'
 import UiSelect from './UiSelect.vue'
 import {useConfirm} from './use-confirm'
 
@@ -97,15 +98,8 @@ async function submit(){
 <template>
   <form class="praxis-form" novalidate @submit.prevent="submit">
     <div class="grant-fields" :class="{global:globalMode}">
-      <div class="ui-field">
-        <span id="praxis-mode-label">授权方式</span>
-        <div class="grant-mode" role="radiogroup" aria-labelledby="praxis-mode-label">
-          <label v-for="mode in [false,true]" :key="String(mode)">
-            <input type="radio" name="praxis-mode" :id="mode?'praxis-global':'praxis-custom'" :value="mode" v-model="globalMode" :disabled="busy">
-            <span><WorkspaceIcon :name="mode?'layers':'filter'"/>{{mode?'全局托管':'自定义'}}</span>
-          </label>
-        </div>
-      </div>
+      <AgentMode v-model="globalMode" label="授权方式" name="praxis-mode" :disabled="busy"
+        :options="[{id:'praxis-custom',icon:'filter',text:'自定义'},{id:'praxis-global',icon:'layers',text:'全局托管'}]"/>
       <UiSelect v-if="!globalMode" v-model="customProject" control-id="praxis-sales-scope" label="项目范围" :options="projectOptions" placeholder="原项目不可用" :disabled="busy"/>
       <UiSelect v-model="term" control-id="praxis-term" label="有效期" :options="terms" :disabled="busy" align-end/>
       <div v-if="term==='custom'" class="custom-time">
@@ -138,7 +132,7 @@ async function submit(){
       <p v-else-if="globalMode" aria-live="polite">删除任务、验收成果和对外发送仍由你操作。<template v-if="term==='keep'"> {{endLabel}} 到期。</template></p>
       <p v-else aria-live="polite"><strong>{{scope}}</strong> · 已选 {{selected.length}} 项<template v-if="term==='keep'"> · {{endLabel}} 到期</template></p>
       <div>
-        <UiButton v-if="access.revision" :disabled="busy" @click="emit('cancel')">取消</UiButton>
+        <UiButton :disabled="busy" @click="emit('cancel')">取消</UiButton>
         <UiButton variant="primary" type="submit" :disabled="busy||!!invalid||unchanged">{{action}}</UiButton>
       </div>
     </div>
@@ -150,15 +144,7 @@ async function submit(){
 .grant-fields,.capabilities{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
 .grant-fields{align-items:end;grid-template-columns:minmax(230px,1.1fr) minmax(0,1fr) minmax(0,.9fr)}
 .grant-fields.global{grid-template-columns:repeat(2,minmax(0,1fr))}
-.grant-mode{box-sizing:border-box;height:40px;display:flex;gap:3px;background:var(--bg);border:1px solid var(--control-border);border-radius:9px;padding:3px}
-.grant-mode label{position:relative;flex:1;cursor:pointer}
-.grant-mode input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:inherit}
-.grant-mode label span{height:100%;display:flex;align-items:center;justify-content:center;gap:6px;border-radius:6px;color:var(--muted);font-weight:600}
-.grant-mode svg,.global-summary svg{width:16px;height:16px;flex:none}
-.grant-mode input:enabled:hover+span{background:var(--control-hover);color:var(--text)}
-.grant-mode input:checked+span,.grant-mode input:checked:enabled:hover+span{color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 30%,transparent)}
-.grant-mode input:focus-visible+span{outline:2px solid var(--focus);outline-offset:1px}
-.grant-mode input:disabled+span{opacity:.65}
+.global-summary svg{width:16px;height:16px;flex:none}
 .global-summary{padding:16px 18px;border:1px solid color-mix(in srgb,var(--accent) 26%,var(--line));border-radius:12px;background:linear-gradient(115deg,color-mix(in srgb,var(--accent) 10%,var(--panel)),var(--control-bg))}
 .global-summary strong{font-size:15px;color:var(--text)}
 .global-summary p{margin:3px 0 0;color:var(--muted);font-size:12px}
@@ -184,7 +170,6 @@ async function submit(){
 .grant-actions p{margin:0;flex:1 1 200px;font-size:12px;overflow-wrap:anywhere;color:var(--muted)}
 .grant-actions p[role=alert]{color:var(--amber)}
 .custom-time{grid-column:-2/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(80px,1fr);gap:8px;align-items:center}
-.custom-time :deep(.picker-trigger){height:40px}
 .custom-time input[aria-invalid=true]{border-color:var(--red)}
 @container (max-width:630px){
   .grant-fields{grid-template-columns:repeat(2,minmax(0,1fr))}

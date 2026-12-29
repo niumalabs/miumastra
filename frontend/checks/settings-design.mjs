@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {checkAgentSettings} from './agent-settings.mjs'
 import {mkdir,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 
@@ -37,7 +38,7 @@ export async function checkSettings({command,click,waitText,waitFor,textClick,fi
             (el.scrollWidth>el.clientWidth+1||r.left<box(nav).left-1||r.right>box(nav).right+1))issues.push('分类文字不完整 '+el.textContent)
         }
       }
-      for(const el of document.querySelectorAll('dialog.is-settings,.classic-settings,.settings-top,.settings-pane,.settings-footer,.model-card,.notice-card,.connection-card,.backup-block,.updater,.services,.settings-row')){
+      for(const el of document.querySelectorAll('dialog.is-settings,.classic-settings,.settings-top,.settings-pane,.settings-footer,.model-card,.notice-card,.connection-card,.backup-block,.updater,.services,.settings-row,.routing-options,.routes,.agent-activity,.agent-summary,.agent-settings li,.temp-permissions,.scope-summary,.praxis-head,.praxis-tools')){
         if(el.scrollWidth>el.clientWidth+1)issues.push(el.className+' 溢出 '+(el.scrollWidth-el.clientWidth))
       }
       for(const el of pane.querySelectorAll('button,summary,input:not([type=hidden]),textarea')){
@@ -120,6 +121,7 @@ export async function checkSettings({command,click,waitText,waitFor,textClick,fi
       await bounds('报告模板')
     }
   }
+  await checkAgentSettings({command,click,evaluate,waitFor,waitText,textClick,resize,capture,fill,bounds})
   await select('workspace')
   await click('#classic-preferences-form input[type=checkbox]')
   assert.ok(await evaluate("document.querySelector('.settings-footer')?.offsetHeight>0"))

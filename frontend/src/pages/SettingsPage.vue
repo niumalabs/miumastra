@@ -28,7 +28,7 @@ const tabs=[
   {key:'routes',label:'功能分配',icon:'route',group:'智能助手',hint:'AI 默认模型 日报 周报 归类'},
   {key:'automation',label:'测试与授权',icon:'shield',group:'智能助手',hint:'AI 自动化 后台 连接测试'},
   {key:'backup',label:desktop?'iCloud 与备份':'数据与备份',icon:desktop?'cloud':'archive',group:'数据与安全',hint:'导出 恢复 导入 JSON iCloud 云盘 资料库 校验 换机 备份 同步 配对 主设备 Mac mini 设备与同步 数据与备份'},
-  ...(desktop?[{key:'agents',label:'Agent 接入',icon:'link',group:'数据与安全',hint:'开物 Praxis MCP 只读 读写 授权 有效期 长期 凭证 权限'}] as const:[]),
+  ...(desktop?[{key:'agents',label:'Agent 接入',icon:'link',group:'数据与安全',hint:'岗位 默认渠道 执行渠道 数字员工 委派 协作 临时授权 最近操作 开物 Praxis MCP 只读 读写 授权 有效期 长期 凭证 权限'}] as const:[]),
   {key:'about',label:'关于牛马罗盘',icon:'info',group:'',hint:'版本 软件更新 自动更新 重启'}
 ] as const
 type Tab=typeof tabs[number]['key']

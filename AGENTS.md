@@ -4,13 +4,19 @@
 
 **后续版本以 `docs/RELEASE-PLAN.md` 为主清单**（2026-12-21 确认）：v1.3.x 正式测试及业务闭环 → v1.4.0 前端工程化 → v1.5.0 统一 AI/调度/服务架构 → v1.6.0 MCP/Agent 与渠道扩展。旧工程路线保留历史证据，不再以其中旧版本排序认领新任务。
 
-**当前开发阶段以 [版本计划末尾](docs/RELEASE-PLAN.md) 及最新 [CHANGELOG](CHANGELOG.md) 为准。** 1.9.9 本机候选沿用 1.8.20 的 macOS 菜单栏标准版，真实业务验收与公开发布单独跟踪。桌面入口走 `database/desktop-server.mjs`，联调模拟仅在 `database/preview-server.mjs` 组装。两者共用 `workspace-http.mjs`、`workspace-services.mjs`、`workspace-sessions.mjs` 和 `workspace-snapshot.mjs`。桌面打包模块由 `desktop/macos/copy-runtime-modules.sh` 选择。新增业务按领域拆分，保持模拟依赖与桌面启动隔离。多栏界面优化已随 1.6.1 交付。
+**当前开发阶段以 [版本计划末尾](docs/RELEASE-PLAN.md) 及最新 [CHANGELOG](CHANGELOG.md) 为准。** 1.9.10 本机候选沿用 1.8.20 的 macOS 菜单栏标准版，真实业务验收与公开发布单独跟踪。桌面入口走 `database/desktop-server.mjs`，联调模拟仅在 `database/preview-server.mjs` 组装。两者共用 `workspace-http.mjs`、`workspace-services.mjs`、`workspace-sessions.mjs` 和 `workspace-snapshot.mjs`。桌面打包模块由 `desktop/macos/copy-runtime-modules.sh` 选择。新增业务按领域拆分，保持模拟依赖与桌面启动隔离。多栏界面优化已随 1.6.1 交付。
 
 **v1.4.0 前端维护约定**。先读 [正式前端迁移清册](docs/V1.4.0-FRONTEND-MIGRATION.md)。本地正式命令和 App 已改用 Vue Router，经典入口仅供历史版、验收和隔离回归。新的设计变量改动从 `frontend/src/design-tokens.css` 开始，构建同步旧 CSS，勿手改生成区；新 SQLite JSON 请求复用 `frontend/src/api/transport.ts`，不再新增手写 fetch 包装。任务写入请求统一使用 `frontend/src/api/task-commands.ts`，正式旧壳与 Vue 路由共享命令构造、刷新和弹层定位；不可混淆自动归类（省略字段）与人工留空（null）。任务展示范围统一用 `frontend/src/composables/task-scope.ts`，完成档案用 `workbench/core/completed-model.ts`；共用 `UiSelect/UiPopover`，正式 `CoreSelect` 的 `data-vue-control` 仅兼容 change，不允许旧原生控件增强器二次包装。归档清单历史可查询，但新建任务/模板选择不引入归档清单。
 
 **1.8 售前工作流**　项目页复用 `SalesHub.vue`，业务入口在 `database/sales-service.mjs`。变更简报、协作、文档索引或开物权限时，先核对 [R18 使用说明](docs/V1.8-SALES.md)。变更后执行 `npm --prefix frontend run build` 和 `npm --prefix frontend run test:sales`，正式版浏览器验证只用临时工作区。个人备忘、跨项目材料和已替代的记录不可进入新项目的摘要或报告。文档索引是可重建的本机缓存，开物旧授权不得自动扩大。
 
 **1.9 工作记录与协作**　沿用项目、任务、消息、听记、资料库、汇报与个人设置等原入口，不增加独立售前导航。修改相关代码时核对 [R19 开发与验证](docs/V1.9-INTEGRATED.md)，运行 `npm --prefix frontend run test:fieldwork`。岗位、渠道和授权独立，禁止按固定渠道决定业务流程。
+
+## 界面交付前自查
+
+- 调整功能时一并走查入口、设置、弹窗、保存后的详情与历史，核对相关页面的搜索词、指引和实际操作路径。主动清理失效入口、过期说明和重复操作。
+- 用隔离数据检查桌面和窄屏实际截图。覆盖默认、展开、长名称、空数据、加载失败和重试，核对信息层次、对齐、控件状态、键盘焦点、滚动和内容溢出。授权页面还要区分未授权、已授权、已过期和异常，检查当前授权与待保存的范围是否容易区分。不得为验收改动真实授权。
+- 把本次发现的同类问题补进相应浏览器回归。涉及设置时运行 `npm --prefix frontend run test:settings`，按改动补跑对应业务流程。
 
 ## 发布规则（所有版本适用）
 
