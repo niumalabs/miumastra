@@ -3,6 +3,7 @@ import {generateKeyPairSync,createPublicKey,createHash,sign} from 'node:crypto';
 import {lstatSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join,basename,dirname} from 'node:path';
+import {releaseNotes} from './release-notes.mjs';
 import {localDesktopRelease} from '../../database/desktop-local-release.mjs';
 
 const folder=join(homedir(),'.niuma-release-signing'),key=join(folder,'stable-ed25519.pem');
@@ -23,7 +24,7 @@ else{
   const {updateKey,verifyManifest}=await import('../../database/update-feed.mjs');
   if(publicKey.trim()!==updateKey.trim())throw Error('签名身份与已安装客户端不一致');
   const bytes=readFileSync(archive),version=localDesktopRelease.version;
-  const payload=JSON.stringify({format:1,version,asset:basename(archive),size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')});
+  const payload=JSON.stringify({format:1,version,notes:releaseNotes(version),asset:basename(archive),size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')});
   const envelope={payload,signature:sign(null,Buffer.from(payload),privateKey).toString('base64')};
   verifyManifest(envelope);
   const output=join(dirname(archive),'niuma-stable.json');

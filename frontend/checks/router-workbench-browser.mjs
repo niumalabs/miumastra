@@ -24,6 +24,7 @@ const tryout=process.env.NIUMA_ROUTER_TRYOUT==='1'
 const formal=tryout||acceptance||process.env.NIUMA_ROUTER_FORMAL==='1'
 const workspaceDirectory=join(root,'workspace')
 const db=formal?null:openDatabase(':memory:')
+const updateNotes=['工作台可从菜单栏打开。','开物可按项目查任务。','切换到菜单栏模式前，请先保存工作并退出终端服务。']
 let desktop,server,address,offerUpdate=false,activated=false
 if(formal){
   const originalHome=process.env.HOME
@@ -32,7 +33,7 @@ if(formal){
   const generation=localDesktopRelease.version+'-abcdef123456'
   if(process.env.NIUMA_UPDATE_CHECK==='1')await writeFile(join(root,'active-release'),generation+'\n')
   const updates=process.env.NIUMA_UPDATE_CHECK==='1'?createOnlineUpdate({root,generation,standard:true,restartable:true,
-    feed:async()=>({version:offerUpdate?'9.1.0':localDesktopRelease.version,sha256:'abc123456789'.repeat(5)}),
+    feed:async()=>({notes:offerUpdate?updateNotes:['可在设置中回看更新说明。'],version:offerUpdate?'9.1.0':localDesktopRelease.version,sha256:'abc123456789'.repeat(5)}),
     stage:async()=>'9.1.0-abc123456789',
     async activate(id,digest){
       const port=Number(new URL(desktop.origin).port)
@@ -124,6 +125,8 @@ try{
     await waitText('.updater','检查更新')
     await textClick('检查更新','.updater button')
     await waitText('.updater','已是最新版本')
+    await click('.updater summary')
+    await waitText('.updater details[open]','可在设置中回看更新说明。')
     await click('.updater .toggle')
     await waitText('.updater','已关闭自动更新')
     await click('.updater .toggle')
@@ -133,15 +136,18 @@ try{
     await waitText('.updater','已关闭自动更新')
     await click('.updater .toggle')
     await waitText('.updater','重启并更新')
+    await waitText('.updater .release-notes','本次更新')
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('.updater .release-notes li')].map(el=>el.textContent)"),updateNotes)
     await textClick('重启并更新','.updater button')
     await waitText('.restart-dialog[open]','9.1.0')
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('.restart-dialog .release-notes li')].map(el=>el.textContent)"),updateNotes)
     await textClick('稍后','.restart-dialog button')
     const shots=process.env.NIUMA_UPDATE_SHOTS
     if(shots)await mkdir(shots,{recursive:true})
     for(const width of [1366,768,390,320]){
       await command('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false})
       await evaluate('new Promise(resolve=>setTimeout(()=>resolve(true),220))')
-      assert.ok(await evaluate("['.settings-pane','.updater','.update-row','.about-brand'].every(s=>{const el=document.querySelector(s);return el.scrollWidth<=el.clientWidth+1})"),'更新区横向布局 '+width)
+      assert.ok(await evaluate("['.settings-pane','.updater','.update-row','.updater .release-notes','.about-brand'].every(s=>{const el=document.querySelector(s);return el.scrollWidth<=el.clientWidth+1})"),'更新区横向布局 '+width)
       if(shots){
         const {data}=await command('Page.captureScreenshot',{format:'png'})
         await writeFile(join(shots,'update-'+width+'.png'),Buffer.from(data,'base64'))

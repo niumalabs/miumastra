@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {Readable} from 'node:stream';
 import {pathToFileURL,fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
+import {releaseNotes} from './release-notes.mjs';
 import {localDesktopRelease} from '../../database/desktop-local-release.mjs';
 
 // Optional read-only baseline: exercise the previous release's downloader and server.
@@ -39,7 +40,10 @@ try{
   active=await open(startDesktopCandidate);
   assert.equal((await active.post('tasks/create',{title:'隔离升级数据'})).status,201);
   let next;
-  const updater=createOnlineUpdate({root,generation,feed:()=>latest({fetcher}),
+  const manifest=await latest({fetcher});
+  assert.equal(manifest.version,localDesktopRelease.version);
+  assert.deepEqual(manifest.notes,releaseNotes(manifest.version),'签名更新说明与待发布原稿不一致');
+  const updater=createOnlineUpdate({root,generation,feed:async()=>manifest,
     stage:(root,id,manifest,options)=>stageUpdate(root,id,manifest,{...options,fetcher}),
     activate:async id=>{await active.app.close();next=id;}});
   await updater.check();
@@ -55,5 +59,5 @@ try{
   assert.ok((await (await fetch(active.app.origin)).text()).includes('data-niuma-version="v'+localDesktopRelease.version+'"'));
   const data=await (await fetch(active.app.origin+'/api/workspace',{headers:active.headers})).json();
   assert.equal(data.tasks[0].title,'隔离升级数据');
-  console.log('签名清单、完整程序包、安装自检、延迟切换、隔离工作区重开通过',next);
+  console.log('签名清单、更新说明、完整程序包、安装自检、延迟切换、隔离工作区重开通过',next);
 }finally{await active?.app.close();rmSync(root,{recursive:true,force:true});}

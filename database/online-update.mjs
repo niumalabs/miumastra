@@ -8,7 +8,7 @@ const hour=3600000;
 export function createOnlineUpdate({root,generation,clock=Date.now,feed=latest,stage=stageUpdate,activate,verify=verifyManifest,standard=false,restartable=false}){
   const config=join(root,'online-update.json');
   const archive=join(root,'pending-update.zip');
-  let cached;
+  let cached,notes;
   const version=generation.split('-')[0];
   let enabled=true,checked=0,phase='idle',available='',percent=0,failures=0,next=0,lastAttempt;
   let controller,interval,pending,stopped=false,activating=false;
@@ -19,7 +19,7 @@ export function createOnlineUpdate({root,generation,clock=Date.now,feed=latest,s
     checked=Number.isSafeInteger(value.checked)?value.checked:0;
   }catch(e){if(e.code!=='ENOENT'){enabled=false;phase='settings';}}
   const save=()=>atomic(config,JSON.stringify({enabled,checked,...cached&&{source:generation,envelope:cached}}));
-  const status=()=>({supported:true,version,...standard&&{standard:true},restartable,enabled,phase,available,percent,checked});
+  const status=()=>({supported:true,version,...standard&&{standard:true},restartable,enabled,phase,available,...notes&&{notes},percent,checked});
   function failed(id){
     try{return readFileSync(join(root,'failed-update'),'utf8').trim()===id;}
     catch(e){if(e.code!=='ENOENT')throw e;return false;}
@@ -44,13 +44,14 @@ export function createOnlineUpdate({root,generation,clock=Date.now,feed=latest,s
     if(stopped||controller||activating||pending||lastAttempt!==undefined&&clock()-lastAttempt<10000)return;
     lastAttempt=clock();
     const abort=new AbortController(),signal=abort.signal;
-    controller=abort;phase='checking';percent=0;
+    controller=abort;phase='checking';percent=0;available='';notes=undefined;
     try{
       let envelope;
       const m=await feed({signal,onVerified:value=>{envelope=value;}});
       signal.throwIfAborted();
       checked=clock();save();
       available=newer(m.version,version)?m.version:'';
+      if(available||m.version===version)notes=m.notes;
       next=clock()+4*hour;
       if(!available){phase='current';failures=0;return;}
       if(!enabled){phase='available';return;}
@@ -111,7 +112,7 @@ export function createOnlineUpdate({root,generation,clock=Date.now,feed=latest,s
       if(!enabled)cached=undefined;
       try{save();}catch{cached=previous;enabled=old;phase='settings';return status();}
       if(!enabled){
-        controller?.abort();discard();pending=null;lastAttempt=undefined;phase='idle';
+        controller?.abort();discard();pending=null;lastAttempt=undefined;phase='idle';available='';notes=undefined;
       }else{lastAttempt=undefined;next=0;void check();}
     }else if(body?.action!=='status')throw Object.assign(Error('更新操作无效'),{status:400});
     return status();

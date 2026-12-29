@@ -2,6 +2,7 @@
 import {ref,watch} from 'vue'
 import {useOnlineUpdate} from '../stores/online-update'
 import {useWorkspace} from '../stores/workspace'
+import ReleaseNotes from './ReleaseNotes.vue'
 import UiButton from './UiButton.vue'
 import Icon from './WorkspaceIcon.vue'
 const props=defineProps<{disconnect:()=>void;reconnect:()=>void}>()
@@ -24,6 +25,7 @@ function close(){if(!update.restarting)update.confirming=false}
         </div>
       </div>
     </div>
+    <ReleaseNotes v-if="update.ready&&!update.restarting&&update.state?.notes?.length" :items="update.state.notes"/>
     <p id="restart-detail" :role="update.problem?'alert':'status'">
       <template v-if="update.restarting">正在切换版本，完成后本页会自动刷新。</template>
       <template v-else-if="update.problem">{{update.problem}}</template>
@@ -40,7 +42,8 @@ function close(){if(!update.restarting)update.confirming=false}
   </dialog>
 </template>
 <style scoped>
-.restart-dialog{margin:auto;width:min(390px,calc(100vw - 32px));padding:22px;border:1px solid var(--line-strong);border-radius:16px;background:var(--panel);color:var(--text);box-shadow:0 18px 64px #0006}
+.restart-dialog{margin:auto;width:min(448px,calc(100vw - 32px));padding:22px;border:1px solid var(--line-strong);border-radius:16px;background:var(--panel);color:var(--text);box-shadow:0 18px 64px #0006}
+.restart-dialog .release-notes{margin-top:18px}
 .restart-dialog::backdrop{background:#08081299}
 .heading,.versions,footer{display:flex;align-items:center;gap:12px}
 .heading img{border-radius:23%;box-shadow:0 0 0 1px #ffffff18}

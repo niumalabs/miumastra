@@ -2,7 +2,7 @@ import {computed,ref} from 'vue'
 import {defineStore} from 'pinia'
 import {ApiError,requestWorkspaceJson} from '../api/transport'
 
-type Update={supported:boolean;standard?:boolean;version:string;restartable:boolean;enabled:boolean;phase:string;available:string;percent:number;checked:number}
+type Update={supported:boolean;standard?:boolean;version:string;restartable:boolean;enabled:boolean;phase:string;available:string;notes?:string[];percent:number;checked:number}
 const endpoint='/api/settings/update'
 const pause=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms))
 

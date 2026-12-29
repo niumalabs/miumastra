@@ -13,6 +13,12 @@ export function newer(candidate,current){
   const a=candidate.split('.').map(Number),b=current.split('.').map(Number);
   return (a[0]-b[0]||a[1]-b[1]||a[2]-b[2])>0;
 }
+export function validateNotes(notes){
+  if(!Array.isArray(notes)||notes.length<1||notes.length>5||new Set(notes).size!==notes.length||
+    notes.some(line=>typeof line!=='string'||line!==line.trim()||!line||line.length>100||
+      /[<>\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(line)||!/[\p{L}\p{N}]/u.test(line)))throw Error('manifest');
+  return notes;
+}
 export function verifyManifest({payload,signature},key=updateKey){
   if(typeof payload!=='string'||payload.length>4096||typeof signature!=='string'||
      !/^[A-Za-z0-9+/]{86}==$/.test(signature)||!verify(null,Buffer.from(payload),key,Buffer.from(signature,'base64')))throw Error('signature');
@@ -21,6 +27,8 @@ export function verifyManifest({payload,signature},key=updateKey){
      m.asset!=='Niuma-Compass-Local-'+m.version+'-macOS-AppleSilicon.zip'||
      !Number.isSafeInteger(m.size)||m.size<1||m.size>256*1024*1024||
      typeof m.sha256!=='string'||!/^[a-f0-9]{64}$/.test(m.sha256))throw Error('manifest');
+  // Clients through 1.8.20 already accept extra signed fields. Keep historical manifests readable.
+  if(m.notes!==undefined||newer(m.version,'1.8.20'))validateNotes(m.notes);
   return m;
 }
 async function request(url,fetcher,signal){

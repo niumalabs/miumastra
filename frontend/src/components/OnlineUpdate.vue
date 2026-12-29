@@ -2,6 +2,7 @@
 import {computed,onMounted,onUnmounted} from 'vue'
 import {storeToRefs} from 'pinia'
 import {useOnlineUpdate} from '../stores/online-update'
+import ReleaseNotes from './ReleaseNotes.vue'
 import UiButton from './UiButton.vue'
 import Icon from './WorkspaceIcon.vue'
 
@@ -54,6 +55,8 @@ onUnmounted(()=>clearInterval(timer))
       </UiButton>
       <UiButton v-else-if="!active" :disabled="loading" @click="run(error?'status':'check')">{{error?'重试':'检查更新'}}</UiButton>
       <progress v-if="phase==='downloading'&&state" :value="state.percent" max="100" aria-label="下载进度"/>
+      <ReleaseNotes v-if="state?.notes?.length&&['available','downloading','verifying','ready','current'].includes(phase)"
+        :items="state.notes" :installed="phase==='current'"/>
     </div>
     <div v-if="state" class="auto">
       <div><strong>自动更新</strong><p>{{state.enabled?'每 4 小时检查，关闭全部工作台页面并空闲 1 分钟后安装。':'仅在手动检查时查询新版本。'}}</p></div>

@@ -232,3 +232,39 @@ for(const reopen of [true,false])test('守护进程在指针切换后通知新�
   assert.equal(await supervise(root,2500,50),0);
   assert.equal(readFileSync(join(root,'active-release'),'utf8').trim(),next);
 });
+test('新签名清单必须带简明说明，拒绝篡改、空缺及不可见控制字符',async()=>{
+  const version='1.8.21',candidate={...m,version,asset:'Niuma-Compass-Local-'+version+'-macOS-AppleSilicon.zip'};
+  const notes=['开物可按项目查任务。','从菜单栏打开工作台。'];
+  const signed=envelope({...candidate,notes});
+  assert.deepEqual(verifyManifest(signed,publicKey).notes,notes);
+  assert.throws(()=>verifyManifest({...signed,payload:signed.payload.replace('开物','无效')},publicKey),/signature/);
+  for(const invalid of [undefined,[],null,'文本',[null],[''],['   '],['说明\n换行'],['说明\u202e'],['<script>'],['文'.repeat(101)],['1','1'],['1','2','3','4','5','6']])
+    assert.throws(()=>verifyManifest(envelope({...candidate,notes:invalid}),publicKey),/manifest/);
+  const {releaseNotes}=await import('../desktop/macos/release-notes.mjs');
+  assert.deepEqual(releaseNotes('1.8.20'),readFileSync(new URL('../desktop/macos/release-notes/1.8.20.md',import.meta.url),'utf8').trim().split('\n').map(s=>s.slice(2)));
+  assert.throws(()=>releaseNotes('99.99.99999'),/ENOENT/);
+});
+test('只展示本次验签的目标说明，重新检查和关闭更新不会残留旧说明',async t=>{
+  const root=setup(t),notes=['可从菜单栏打开工作台。'];
+  let value=envelope({...m,notes});
+  const u=createOnlineUpdate({root,generation:old,feed:opts=>latest({...opts,key:publicKey,fetcher:async()=>Response.json(value)}),stage:async()=>next});
+  await u.check();
+  assert.equal(u.status().phase,'ready');
+  assert.deepEqual(u.status().notes,notes);
+  u.command({action:'auto',enabled:false});
+  assert.equal(u.status().notes,undefined);
+  await u.check(true);
+  assert.equal(u.status().phase,'available');
+  assert.deepEqual(u.status().notes,notes);
+  u.command({action:'auto',enabled:false});
+  value.signature='bad';
+  await u.check(true);
+  assert.equal(u.status().phase,'rejected');
+  assert.equal(u.status().notes,undefined);
+  for(const version of ['1.8.15','1.8.16']){
+    const current=createOnlineUpdate({root,generation:version+'-abcdef123456',feed:async()=>({...m,notes})});
+    await current.check();
+    assert.equal(current.status().phase,'current');
+    assert.deepEqual(current.status().notes,version===m.version?notes:undefined);
+  }
+});
