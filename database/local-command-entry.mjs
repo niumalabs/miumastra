@@ -7,6 +7,7 @@ import {homedir,tmpdir} from 'node:os';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {localDesktopRelease} from './desktop-local-release.mjs';
+import {createOnlineUpdate} from './online-update.mjs';
 import {startDesktopCandidate} from './rc-desktop-entry.mjs';
 
 const generation=process.env.NIUMA_LOCAL_GENERATION||localDesktopRelease.version;
@@ -43,12 +44,12 @@ function unlinkSocket(path){
     unlinkSync(path);
   }catch(error){if(error.code!=='ENOENT')throw error;}
 }
-async function startTerminalBackend({ipcDir,workspace,port=localDesktopRelease.port,browserOpen}){
+async function startTerminalBackend({ipcDir,workspace,port=localDesktopRelease.port,browserOpen,updates}){
   ownDir(ipcDir);
   const path=join(ipcDir,'open.sock');
   if(await command(path,'VERSION')!==null)throw Error('罗盘已在另一个终端启动');
   unlinkSocket(path);
-  const app=await startDesktopCandidate({workspace,key:key(),localRelease:true,port,routed:true});
+  const app=await startDesktopCandidate({workspace,key:key(),localRelease:true,port,routed:true,updates});
   let closing;
   function open(){
     browserOpen(app.origin+'/#niuma-open='+app.issueDesktopLaunch());
@@ -113,13 +114,17 @@ async function selfTest(){
 }
 
 async function main(){
-  if(process.argv.includes('--self-test'))return selfTest();
+  if(process.argv.includes('--self-test')){
+    if(!generation.startsWith(localDesktopRelease.version+'-')&&process.env.NIUMA_UPDATE_TEST==='1')throw Error('版本不匹配');
+    return selfTest();
+  }
   process.umask(0o077);
   const support=join(homedir(),'Library','Application Support','牛马罗盘本地版');
   ownDir(support);
   const ipcDir=join(tmpdir(),'niuma-local-'+process.getuid()),path=join(ipcDir,'open.sock');
   ownDir(ipcDir);
   const prior=await command(path,'VERSION');
+  if(prior&&process.argv.includes('--background'))throw Error('罗盘已在运行');
   if(prior===generation){await command(path,'OPEN');return;}
   if(prior){
     if(!/^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-f0-9]{12})?$/u.test(prior)||await command(path,'STOP')!=='STOPPING')
@@ -127,7 +132,15 @@ async function main(){
     for(let i=0;i<30;i++){if(await command(path,'VERSION')===null)break;await sleep(100);}
   }
   let active;
-  const options={ipcDir,workspace:join(support,'workspace'),browserOpen:url=>{
+  const background=process.argv.includes('--background');
+  const updates=process.send&&process.platform==='darwin'&&process.arch==='arm64'?createOnlineUpdate({
+    root:join(support,'launcher'),generation,
+    async activate(upgrade){
+      await active.close();
+      process.send({upgrade});
+    }
+  }):undefined;
+  const options={ipcDir,updates,workspace:join(support,'workspace'),browserOpen:url=>{
     const child=spawn('/usr/bin/open',[url],{stdio:'ignore'});
     child.once('error',()=>console.error('没有自动打开浏览器，请重新点启动文件。'));
   }};
@@ -142,6 +155,7 @@ async function main(){
   for(const signal of ['SIGINT','SIGTERM','SIGHUP'])process.once(signal,()=>void active.close());
   console.log('牛马罗盘 v'+localDesktopRelease.version+' 已启动：'+active.app.origin+'/');
   console.log('这个终端窗口负责运行服务。可关闭浏览器；退出服务请在此按 Control-C。');
-  active.open();
+  process.send?.({ready:generation});
+  if(!background)active.open();
 }
 main().catch(error=>{console.error(error.message);process.exitCode=1;});

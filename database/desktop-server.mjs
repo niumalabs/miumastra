@@ -18,11 +18,11 @@ import {createWorkspaceHttpServer} from './workspace-http.mjs';
 
 // Desktop builds never load the CLI, simulated receivers or model fixtures.
 export function createDesktopServer(options={}){
-  const {db,key,clock=Date.now,frontendDirectory,workbenchDirectory,workspaceDirectory,
+  const {db,key,updates,clock=Date.now,frontendDirectory,workbenchDirectory,workspaceDirectory,
     localRelease=false,acceptance=false,tryout=false,...unknown}=options;
   if(Object.keys(unknown).length)throw Error('本地版不得启用联调或模拟调度');
   if(!workspaceDirectory||!(frontendDirectory||workbenchDirectory))throw Error('桌面版需要工作区和前端目录');
-  return createWorkspaceHttpServer({db,key,clock,frontendDirectory,workbenchDirectory,
+  return createWorkspaceHttpServer({db,key,updates,clock,frontendDirectory,workbenchDirectory,
     workspaceDirectory,localRelease,acceptance,tryout},desktopServices);
 }
 
@@ -85,7 +85,7 @@ function desktopServices(options,shared){
     server.once('close',runner.stop);
     server.stopReportAutomation=runner.stop;
   }
-  return {attach,cloud,library,runner,automation,agents,hearingReceiver,hearingImport:hearingReceiver.receiver,allowHearingTaskRead:true,
+  return {attach,cloud,library,runner,updateIdle:()=>!runner.busy()&&!modelSettings.busy(),automation,agents,hearingReceiver,hearingImport:hearingReceiver.receiver,allowHearingTaskRead:true,
     hearingTarget,hearingSummary,personalWechat,personalDingtalk,reportSettings,
     reportAutomation,suppressBrief,liveNotifications,invalidateReportAuthorization,reportBody,manualReport};
 }

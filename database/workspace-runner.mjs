@@ -31,5 +31,5 @@ export function createWorkspaceRunner(lanes,{interval=5000,clock=Date.now,onErro
   function health(){
     return [...states].filter(([,s])=>s.state==='failed').map(([name,s])=>({name,lastAt:s.lastAt}));
   }
-  return {start,stop,tick,health};
+  return {start,stop,tick,health,busy:()=>pending.size>0};
 }

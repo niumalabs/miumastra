@@ -5,10 +5,11 @@ import {checkTaskContext,checkListNavigation,seedListNavigation} from './scoped-
 import {checkRouteExperience,checkBoardBounds,checkIntakeSelection,checkDeletedToolbar} from './route-experience.mjs'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {mkdtemp,readFile,rm,mkdir} from 'node:fs/promises'
+import {mkdtemp,readFile,rm,mkdir,writeFile} from 'node:fs/promises'
 import {homedir,tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
+import {createOnlineUpdate} from '../../database/online-update.mjs'
 import {openDatabase} from '../../database/sqlite.mjs'
 import {createPreviewServer} from '../../database/preview-server.mjs'
 const {startDesktopCandidate}=await import(process.env.NIUMA_CHECK_WORKBENCH
@@ -27,7 +28,9 @@ if(formal){
   const originalHome=process.env.HOME
   process.env.HOME=root
   assert.equal(homedir(),root)
-  desktop=await startDesktopCandidate({workspace:workspaceDirectory,key,localRelease:true,routed:true,acceptance,tryout,port:0})
+  const updates=process.env.NIUMA_UPDATE_CHECK==='1'?createOnlineUpdate({root,generation:'1.8.15-abcdef123456',
+    feed:async()=>({version:'1.8.15'}),stage:()=>assert.fail(),activate:()=>assert.fail()}):undefined
+  desktop=await startDesktopCandidate({workspace:workspaceDirectory,key,localRelease:true,routed:true,acceptance,tryout,port:0,updates})
   if(originalHome===undefined)delete process.env.HOME
   else process.env.HOME=originalHome
   address=desktop.origin
@@ -96,7 +99,30 @@ try{
   }
   await waitFor(()=>evaluate("document.querySelector('.classic-nav-link')!==null"),'workspace')
   await waitText('.home h2','今日重点')
-  if(process.env.NIUMA_LIBRARY_CHECK==='1'){
+  if(process.env.NIUMA_UPDATE_CHECK==='1'){
+    await click('.classic-profile')
+    await waitText('dialog[open] h1','个人设置')
+    await click('#classic-setting-about')
+    await waitText('.updater','检查更新')
+    await textClick('检查更新','.updater button')
+    await waitText('.updater','已是最新版本')
+    await click('.updater .toggle')
+    await waitText('.updater','已关闭自动更新')
+    await click('.updater .toggle')
+    await waitText('.updater','已是最新版本')
+    const shots=process.env.NIUMA_UPDATE_SHOTS
+    if(shots)await mkdir(shots,{recursive:true})
+    for(const width of [1366,390,320]){
+      await command('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false})
+      await evaluate('new Promise(resolve=>setTimeout(()=>resolve(true),220))')
+      assert.ok(await evaluate("['.settings-pane','.updater'].every(s=>{const el=document.querySelector(s);return el.scrollWidth<=el.clientWidth+1})"),'更新区横向布局 '+width)
+      if(shots){
+        const {data}=await command('Page.captureScreenshot',{format:'png'})
+        await writeFile(join(shots,'update-'+width+'.png'),Buffer.from(data,'base64'))
+      }
+    }
+    console.log('关于页更新状态、手动检查、自动更新开关及三档布局通过')
+  }else if(process.env.NIUMA_LIBRARY_CHECK==='1'){
     const {checkLibrary}=await import('./library-browser.mjs')
     await checkLibrary({root,command,click,waitText,waitFor,textClick,fill,evaluate,formal})
   }else if(process.env.NIUMA_HOME_CHECK==='1'){

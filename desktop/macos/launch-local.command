@@ -14,5 +14,9 @@ runtime="$root/releases/$generation"
 if [[ ! -x "$runtime/node" || ! -f "$runtime/workbench/database/local-command-entry.mjs" ]]; then
   printf '%s\n' '牛马罗盘程序文件不完整，请更新后重试。'; exit 1
 fi
+entry="$runtime/workbench/database/local-command-entry.mjs"
+if [[ -f "$runtime/workbench/database/update-supervisor.mjs" ]]; then
+  entry="$runtime/workbench/database/update-supervisor.mjs"
+fi
 exec /usr/bin/env -i HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin NIUMA_LOCAL_GENERATION="$generation" \
-  "$runtime/node" "$runtime/workbench/database/local-command-entry.mjs"
+  "$runtime/node" "$entry"

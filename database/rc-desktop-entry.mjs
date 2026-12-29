@@ -12,7 +12,7 @@ import {createInterface} from 'node:readline';
 import {randomBytes} from 'node:crypto';
 import assert from 'node:assert/strict';
 
-export async function startDesktopCandidate({workspace,key,localRelease=false,routed=false,acceptance=false,tryout=false,port=acceptance?acceptanceRelease.port:localRelease?localDesktopRelease.port:64146,clock}={}){
+export async function startDesktopCandidate({workspace,key,updates,localRelease=false,routed=false,acceptance=false,tryout=false,port=acceptance?acceptanceRelease.port:localRelease?localDesktopRelease.port:64146,clock}={}){
   if(typeof workspace!=='string'||!isAbsolute(workspace)||typeof key!=='string'||key.length<12||key.length>256)
     throw Error('测试工作区或口令无效');
   if(!Number.isInteger(port)||port<0||port>65535||[4177,64034,64035].includes(port))throw Error('不能使用旧版工作台端口');
@@ -26,7 +26,7 @@ export async function startDesktopCandidate({workspace,key,localRelease=false,ro
   const db=openPreviewWorkspace(workspace,{writable:true});
   let server;
   try{
-    server=createDesktopServer({db,key,localRelease,acceptance,tryout,clock,...(routed?{frontendDirectory:fileURLToPath(new URL('../frontend/build/',import.meta.url))}:{workbenchDirectory:fileURLToPath(new URL('../dist/',import.meta.url))}),workspaceDirectory:workspace});
+    server=createDesktopServer({db,key,updates,localRelease,acceptance,tryout,clock,...(routed?{frontendDirectory:fileURLToPath(new URL('../frontend/build/',import.meta.url))}:{workbenchDirectory:fileURLToPath(new URL('../dist/',import.meta.url))}),workspaceDirectory:workspace});
     await new Promise((resolve,reject)=>{
       server.once('error',reject);
       server.listen(port,'127.0.0.1',()=>{server.off('error',reject);resolve();});

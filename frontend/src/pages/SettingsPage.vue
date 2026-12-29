@@ -3,6 +3,7 @@ import { computed,nextTick,onMounted,onUnmounted,ref,watch } from 'vue'
 import {useRoute} from 'vue-router'
 import { usePreferences } from '../stores/preferences'
 import { useWorkspace } from '../stores/workspace'
+import OnlineUpdate from '../components/OnlineUpdate.vue'
 import SettingsOverview from '../components/SettingsOverview.vue'
 import UiButton from '../components/UiButton.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
@@ -28,7 +29,7 @@ const tabs=[
   {key:'automation',label:'测试与授权',icon:'checkcircle',group:'智能助手',hint:'AI 自动化 后台 连接测试'},
   {key:'backup',label:desktop?'iCloud 与备份':'数据与备份',icon:desktop?'cloud':'archive',group:'数据与安全',hint:'导出 恢复 导入 JSON iCloud 云盘 资料库 校验 换机 备份 同步 配对 主设备 Mac mini 设备与同步 数据与备份'},
   ...(desktop?[{key:'agents',label:'Agent 接入',icon:'settings',group:'数据与安全',hint:'开物 Praxis MCP 只读 读写 授权 有效期 长期 凭证 权限'}] as const:[]),
-  {key:'about',label:'关于牛马罗盘',icon:'info',group:'',hint:'版本 帮助 更新'}
+  {key:'about',label:'关于牛马罗盘',icon:'info',group:'',hint:'版本 帮助 软件更新 自动更新 GitHub'}
 ] as const
 type Tab=typeof tabs[number]['key']
 const route=useRoute()
@@ -127,10 +128,11 @@ function moveTab(event:KeyboardEvent){
         <section v-else-if="current==='about'" class="about">
           <h2>牛马罗盘 {{version}}</h2>
           <p>{{desktop?'本机正式版':'独立测试环境'}} · 个人工作台</p>
+          <OnlineUpdate v-if="desktop"/>
           <h3>使用提示</h3>
           <p>在设置搜索框输入「微信」「日报」或「API」，按回车打开第一项。</p>
           <p>任务提醒和自动报告分别授权。修改计划后，请核对下方的微信发送状态。</p>
-          <p>更换设备前，请在「iCloud 与备份」备份到 iCloud 并确认已上传，或导出工作区备份。模型密钥和渠道绑定需要单独配置。</p>
+          <p>更换设备前，请在「iCloud 与备份」备份到 iCloud 并确认已上传，或导出工作区备份。已配对的 Mac 可加密同步模型密钥，渠道绑定仍需单独配置。</p>
         </section>
         <AgentSettings v-else-if="current==='agents'"/>
         <template v-else-if="desktop">

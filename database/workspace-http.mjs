@@ -125,7 +125,13 @@ export function createWorkspaceHttpServer(options,compose){
     counts:Object.fromEntries(['tasks','projects','lists','reports','reviews','attachments','ideas','task_templates'].map(key=>[key,counts[key]??0])),
     warnings:[...new Set(warnings.map(w=>w.code))]
   });
+  const updates=localRelease&&!acceptance&&!tryout&&options.updates;
+  let requests=0,lastActivity=clock();
   const server=createServer(async(req,res)=>{
+    if(updates){
+      requests++;
+      res.once('close',()=>{requests--;lastActivity=clock();});
+    }
     const send=(status,body)=>{res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(body));};
     const port=server.address()?.port, host='127.0.0.1:'+port, origin='http://'+host;
     try {
@@ -165,6 +171,13 @@ export function createWorkspaceHttpServer(options,compose){
       const now=clock();
       const token=await sessions.authenticate({req,res,pathname,searchParams,now,send});
       if(!token)return;
+      if(localRelease&&pathname==='/api/settings/update'){
+        if(searchParams.size)fail(400,'更新不接受查询参数');
+        if(!updates)return send(200,{supported:false});
+        const body=req.method==='POST'?await readBody(req,512):{action:'status'};
+        if(!sessions.active(token))fail(401,'请重新打开工作台');
+        return send(200,updates.command(body));
+      }
       if(services.cloud&&pathname==='/api/settings/cloud'){
         if(searchParams.size)fail(400,'配对信息不能放在网址中');
         const body=req.method==='POST'?await readBody(req,8192):{action:'status'};
@@ -366,5 +379,10 @@ export function createWorkspaceHttpServer(options,compose){
   server.once('close',events.close);
   if(attachmentService)server.once('close',attachmentService.close);
   services.attach?.(server);
+  if(updates){
+    // Active requests include all open workspace event streams. Never interrupt a live tab.
+    server.once('listening',()=>updates.start(()=>requests===0&&clock()-lastActivity>=60000&&services.updateIdle()));
+    server.once('close',updates.stop);
+  }
   return server;
 }
