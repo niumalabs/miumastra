@@ -46,7 +46,7 @@ function close(){if(!update.restarting)update.confirming=false}
 .restart-dialog .release-notes{margin-top:18px}
 .restart-dialog::backdrop{background:#08081299}
 .heading,.versions,footer{display:flex;align-items:center;gap:12px}
-.heading img{border-radius:23%;box-shadow:0 0 0 1px #ffffff18}
+.heading img{flex:none}
 h2{margin:0;font-size:17px}
 .versions{gap:6px;margin-top:4px;font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted)}
 .versions strong{color:var(--green);font-weight:600}

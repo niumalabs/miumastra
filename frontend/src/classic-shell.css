@@ -13,6 +13,7 @@
 .classic-brand strong{white-space:nowrap;font-size:17px;letter-spacing:.08em}
 .classic-brand .brand-mark{width:34px;height:34px;border-radius:9px;background:#ad9eff;color:#1b132f;border:0}
 .classic-brand .brand-mark svg{width:20px;height:20px}
+.brand-lockup img.brand-mark,.classic-brand img.brand-mark{border:0;background:none;border-radius:0}
 .classic-search{display:flex;align-items:center;gap:9px;width:100%;flex:none;height:var(--control-height);padding:0 9px;font-size:12px;text-align:left;color:var(--muted);border:1px solid var(--line);background:#19191f;border-radius:8px}
 .classic-search kbd{padding:2px 5px;border:1px solid var(--line);background:var(--surface-raised);border-radius:4px;margin-left:auto;color:var(--muted);font-size:11px}
 .classic-nav{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;margin:9px -5px 0;padding:0 5px}
@@ -139,10 +140,9 @@ dialog:is(.classic-dialog,.project-editor,.meeting-download-dialog) {
   scroll-padding-block: 72px;
 }
 dialog:is(.classic-dialog,.project-editor,.meeting-download-dialog)::backdrop { background: #06060cb8; }
-dialog.classic-dialog.is-settings { width: min(1100px,calc(100vw - 24px)); }
-@media(min-width:800px) and (min-height:480px){
-  dialog.classic-dialog.is-settings > .classic-settings{height:min(680px,calc(100dvh - 84px))}
-  .classic-settings .settings-layout{flex:1}
+dialog.classic-dialog.is-settings {
+  width:min(1080px,calc(100vw - 24px));padding:0;overflow:hidden;
+  border-radius:18px;border-color:#454351;box-shadow:0 25px 95px #02020b99;
 }
 dialog.classic-dialog:is(.legacy-task-dialog,.board-dialog):has(> .editor-panel) {
   width: min(700px,calc(100vw - 24px));
@@ -174,12 +174,6 @@ dialog .form-footer > .ui-button--danger:not(:only-child) { margin-right: auto; 
     border-bottom: 1px solid var(--line);
   }
   dialog.classic-dialog > .editor-panel > .section-heading { top: 0; }
-  dialog.classic-dialog.is-settings { overflow: hidden; }
-  dialog.classic-dialog > .classic-settings {
-    display: flex; flex-direction: column;
-    max-height: calc(100dvh - 26px - 2 * var(--dialog-pad));
-  }
-  dialog.classic-dialog > .classic-settings > header { margin-bottom: 14px; }
   dialog.classic-dialog > .editor-panel > .form-footer,
   dialog.classic-dialog #custom-filter-form > .form-footer,
   dialog.project-editor .project-editor-actions {

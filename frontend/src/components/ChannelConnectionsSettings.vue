@@ -6,6 +6,7 @@ import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {channelApi,createWechatBindingFlow,dingtalkDraft,sameDingtalkBinding,dingStates,wechatStates,wechatOutbound,wechatReceipts,type BindingView,type ChannelConnections,type DingtalkDraft} from '../api/channel-commands'
 import {useWorkspace} from '../stores/workspace'
 import {formatDateTime} from '../composables/dates'
+import WorkspaceIcon from './WorkspaceIcon.vue'
 import UiButton from './UiButton.vue'
 const emit=defineEmits<{dirty:[boolean]}>()
 const store=useWorkspace()
@@ -103,13 +104,13 @@ onMounted(()=>load())
 </script>
 <template>
   <div class="connection-settings">
-    <div class="section-heading"><h2>消息接入</h2><UiButton :disabled="disabled" @click="load()">刷新状态</UiButton></div>
+    <div class="section-heading"><h2 class="settings-title"><WorkspaceIcon name="chat"/>消息接入</h2><UiButton :disabled="disabled" @click="load()"><WorkspaceIcon name="restart"/>刷新状态</UiButton></div>
     <p v-if="loading&&!state" role="status">正在读取接入状态…</p>
     <template v-if="state">
       <p v-if="state.mode==='preview'" class="muted">当前为独立验收工作区，不启用真实渠道，不读取正式绑定。</p>
       <p v-if="receiver" class="muted">微信与钉钉 · {{receiver}}。每台 Mac 需单独配置渠道，点「刷新状态」重新核对。</p>
       <section class="connection-card">
-        <div class="section-heading"><h3>个人微信</h3><small>{{ wx?wechatStates[wx.state]??'状态待核对':state.unavailable.includes('wechat')?'状态读取失败':'未启用真实接入' }}</small></div>
+        <div class="section-heading"><h3><WorkspaceIcon name="chat"/>个人微信</h3><small :class="{connected:wx?.state==='connected'}">{{ wx?wechatStates[wx.state]??'状态待核对':state.unavailable.includes('wechat')?'状态读取失败':'未启用真实接入' }}</small></div>
         <p v-if="wx?.issue" role="alert">{{issueText[wx.issue]}}</p>
         <template v-if="wx">
           <p class="muted">发送状态：{{ wechatOutbound[wx.outbound]??'待核对' }}<template v-if="wx.lastReceived"> · 最近收件 {{ formatDateTime(wx.lastReceived) }}</template></p>
@@ -131,11 +132,11 @@ onMounted(()=>load())
         </template>
       </section>
       <section class="connection-card">
-        <div class="section-heading"><h3>企业钉钉</h3><small>{{ dingState?dingStates[dingState.dingtalk]??'状态待核对':state.unavailable.includes('dingtalk')?'状态读取失败':'未启用真实接入' }}</small></div>
+        <div class="section-heading"><h3><WorkspaceIcon name="send"/>企业钉钉</h3><small :class="{connected:dingState?.dingtalk==='connected'}">{{ dingState?dingStates[dingState.dingtalk]??'状态待核对':state.unavailable.includes('dingtalk')?'状态读取失败':'未启用真实接入' }}</small></div>
         <p v-if="dingState?.issue" role="alert">{{issueText[dingState.issue]}}</p>
         <p v-if="dingState?.capabilities?.send==='none'" class="muted">仅接收本人单聊，不自动回复或转发。</p>
         <form v-if="ding&&dingState" class="ding-form" @submit.prevent="saveDing">
-          <p class="muted">企业内部机器人使用 Stream 接收模式；应用可用范围仅限本人。</p>
+          <p class="muted">使用企业内部机器人的 Stream 模式，应用可用范围仅限本人。</p>
           <label class="ui-field"><span>Client ID</span><input v-model="ding.clientId" required maxlength="200" :disabled="store.busy"></label>
           <label class="ui-field"><span>Client Secret</span><input v-model="ding.clientSecret" type="password" autocomplete="new-password" maxlength="1024" :required="!dingState.hasSecret||!sameDingtalkBinding(dingState,ding)" :placeholder="dingState.hasSecret&&sameDingtalkBinding(dingState,ding)?'留空保留原密钥':'填写密钥'" :disabled="store.busy"></label>
           <label class="ui-field"><span>企业 Corp ID</span><input v-model="ding.corpId" required maxlength="200" :disabled="store.busy"></label>
@@ -145,7 +146,7 @@ onMounted(()=>load())
         <div v-else-if="dingState" class="connection-actions"><UiButton :disabled="disabled" @click="editDing">{{ dingState.dingtalk==='paused'?'配置并继续接收':'配置机器人' }}</UiButton><UiButton v-if="!['paused','unconfigured'].includes(dingState.dingtalk)" :disabled="disabled" @click="pauseDing">暂停接收</UiButton></div>
       </section>
       <section class="connection-card">
-        <div class="section-heading"><h3>AI 听记</h3><small>{{ state.hearing?state.hearing.enabled?'接收已授权':'未授权':state.unavailable.includes('hearing')?'状态读取失败':'未启用真实接入' }}</small></div>
+        <div class="section-heading"><h3><WorkspaceIcon name="mic"/>AI 听记</h3><small :class="{connected:state.hearing?.enabled}">{{ state.hearing?state.hearing.enabled?'接收已授权':'未授权':state.unavailable.includes('hearing')?'状态读取失败':'未启用真实接入' }}</small></div>
         <template v-if="state.hearing">
           <p class="muted">需由外部 Agent 提交听记。罗盘不会主动拉取，运行频率由外部任务决定。</p>
           <p v-if="state.hearing.receipts" class="muted">
@@ -170,7 +171,19 @@ onMounted(()=>load())
 </template>
 <style scoped>
 .connection-settings,.connection-card,.ding-form,.receiver-token,.binding-panel{display:grid;gap:12px;min-width:0}
-.connection-card{border:1px solid var(--line);border-radius:8px;padding:12px}
+.connection-card{--channel:var(--green);gap:9px}
+.connection-card:nth-of-type(2){--channel:#8cbdff}
+.connection-card:nth-of-type(3){--channel:#e4a2ed}
+.connection-card h3{display:flex;align-items:center;gap:9px}
+.connection-card h3 svg{color:var(--channel);width:28px;height:28px;padding:5px;background:color-mix(in srgb,var(--channel) 11%,transparent);border-radius:8px}
+.connection-card small.connected{color:var(--green)}
+.connection-card small::before{content:"";display:inline-block;vertical-align:2px;width:6px;height:6px;background:currentColor;border-radius:50%;margin-right:6px}
+.connection-card :is(p,small){overflow-wrap:anywhere}
+@container settings (min-width:590px){
+  .connection-card:has(> .connection-actions){grid-template-columns:minmax(0,1fr) auto;column-gap:16px}
+  .connection-card>.section-heading{grid-column:1/-1}
+  .connection-card>.connection-actions{grid-column:2;grid-row:2/span 2;align-self:center}
+}
 .connection-card small{color:var(--muted);text-align:right}
 .connection-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .binding-panel img{width:min(100%,200px);height:auto;justify-self:center;background:white;border-radius:8px}

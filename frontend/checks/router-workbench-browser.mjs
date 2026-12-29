@@ -19,6 +19,7 @@ const {startDesktopCandidate}=await import(process.env.NIUMA_CHECK_WORKBENCH
 
 const root=await mkdtemp(join(tmpdir(),'niuma-router-check-'))
 const key='synthetic-router-browser-credential'
+const settingsCheck=process.env.NIUMA_SETTINGS_CHECK==='1'
 const acceptance=process.env.NIUMA_ROUTER_ACCEPTANCE==='1'
 const tryout=process.env.NIUMA_ROUTER_TRYOUT==='1'
 const formal=tryout||acceptance||process.env.NIUMA_ROUTER_FORMAL==='1'
@@ -31,8 +32,9 @@ if(formal){
   process.env.HOME=root
   assert.equal(homedir(),root)
   const generation=localDesktopRelease.version+'-abcdef123456'
-  if(process.env.NIUMA_UPDATE_CHECK==='1')await writeFile(join(root,'active-release'),generation+'\n')
-  const updates=process.env.NIUMA_UPDATE_CHECK==='1'?createOnlineUpdate({root,generation,standard:true,restartable:true,
+  if(settingsCheck)await mkdir(join(root,'Library/Mobile Documents/com~apple~CloudDocs'),{recursive:true})
+  if(settingsCheck||process.env.NIUMA_UPDATE_CHECK==='1')await writeFile(join(root,'active-release'),generation+'\n')
+  const updates=(settingsCheck||process.env.NIUMA_UPDATE_CHECK==='1')?createOnlineUpdate({root,generation,standard:true,restartable:true,
     feed:async()=>({notes:offerUpdate?updateNotes:['可在设置中回看更新说明。'],version:offerUpdate?'9.1.0':localDesktopRelease.version,sha256:'abc123456789'.repeat(5)}),
     stage:async()=>'9.1.0-abc123456789',
     async activate(id,digest){
@@ -115,7 +117,10 @@ try{
   }
   await waitFor(()=>evaluate("document.querySelector('.classic-nav-link')!==null"),'workspace')
   await waitText('.home h2','今日重点')
-  if(process.env.NIUMA_UPDATE_CHECK==='1'){
+  if(settingsCheck){
+    const {checkSettings}=await import('./settings-design.mjs')
+    await checkSettings({command,click,waitText,waitFor,textClick,fill,evaluate,formal})
+  }else if(process.env.NIUMA_UPDATE_CHECK==='1'){
     await click('.classic-profile')
     await waitText('dialog[open] h1','个人设置')
     await click('#classic-setting-about')
@@ -278,7 +283,7 @@ try{
     await waitText('.backup-preview','synthetic.json')
     await textClick('取消','.backup-preview button')
     await waitFor(()=>evaluate("!document.querySelector('.backup-preview')"),'backup cancelled')
-    await textClick('关闭','.settings-footer button')
+    await click('dialog.is-settings button[aria-label="关闭"]')
     await waitFor(()=>evaluate("!document.querySelector('dialog[open]')"),'settings closed')
   }
   // The desktop shell keeps one settings shortcut and a status-only footer.
@@ -702,7 +707,7 @@ try{
     await waitFor(()=>evaluate("!document.querySelector('.model-settings').textContent.includes('停止自动处理')"),'revoke permission')
   }else assert.equal(model.automation,undefined)
   assert.doesNotMatch(JSON.stringify(model),/synthetic-credential/)
-  await textClick('关闭','.settings-footer button')
+  await click('dialog.is-settings button[aria-label="关闭"]')
   await waitFor(()=>evaluate("!document.querySelector('dialog[open]')"),'close model settings')
   for(let start=0;start<200;start+=20){
     assert.ok(await evaluate(`(async()=>{

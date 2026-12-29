@@ -106,7 +106,7 @@ onUnmounted(()=>{alive=false;stopWaiting()})
 <template>
   <section class="library" aria-label="历史备份">
     <header>
-      <Icon name="review"/><h2>历史备份</h2>
+      <h2><Icon name="review"/>历史备份</h2>
       <span v-if="versions.length" class="drive-state" :class="{ok:preview,warning:error}" role="status">{{preview?'校验通过':error?'待重试':downloading?'下载中…':'校验中…'}}</span>
       <span v-else class="drive-state" :class="{ok:state?.ready&&state.uploaded&&!state.missing,warning:state&&(!state.ready||state.missing)}" aria-live="polite">{{status}}</span>
       <button v-if="!versions.length" class="refresh" :disabled="busy" title="刷新状态" aria-label="刷新状态" @click="run('status')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 6M20 5v5h-5"/></svg></button>
@@ -114,9 +114,9 @@ onUnmounted(()=>{alive=false;stopWaiting()})
     <template v-if="!versions.length">
       <div class="overview">
         <div>
-          <b v-if="state?.last" class="stamp">{{state.last.legacy?'旧版备份':state.last.local?'本机备份':'最近备份'}} <span>{{time(state.last.stamp)}} · {{volume(state.last)}}</span></b>
+          <b v-if="state?.last" class="stamp">{{state.last.legacy?'旧版备份':state.last.local?'本机备份':'最近备份'}} <span>{{time(state.last.stamp)}}</span><small>{{volume(state.last)}}</small></b>
           <b v-else-if="state?.missing">上次备份未找到，请检查云盘或重新备份</b>
-          <b v-else-if="!state">正在检查 iCloud 云盘…</b>
+          <b v-else-if="!state">{{error?'请刷新状态后重试':'正在检查 iCloud 云盘…'}}</b>
           <b v-else>{{state.ready?'备份当前工作区，换机时可直接恢复':'请确认已开启 iCloud 云盘'}}</b>
           <p class="location"><Icon class="folder" name="folder"/>iCloud 云盘 <Icon name="right"/> 牛马罗盘 <Icon name="right"/> 资料库</p>
         </div>
@@ -126,11 +126,11 @@ onUnmounted(()=>{alive=false;stopWaiting()})
         </div>
       </div>
       <div class="auto">
-        <div><b>自动备份</b><p>{{state?.canEnable?'服务运行时每小时检查变更，保留最近 7 份自动备份。':'首次手动备份后可开启，每小时检查变更。'}}</p></div>
+        <div><b>自动备份</b><p>{{state?.canEnable?'服务运行时每小时检查一次变更，保留最近 7 份自动备份。':'首次手动备份后可开启，每小时检查变更。'}}</p></div>
         <button class="switch" role="switch" aria-label="自动备份" :aria-checked="!!state?.auto" :disabled="busy||!state?.canEnable||(!state?.auto&&!state?.ready)" @click="run(state?.auto?'disable':'enable')"></button>
       </div>
       <p v-if="state?.last?.legacy">旧版仅可在原 Mac 校验。换机前请点击「立即备份」。</p>
-      <p class="hint">备份由 iCloud 云盘权限保护，持有文件即可读取，请勿共享。</p>
+      <p class="hint"><Icon name="info"/>备份仅由 iCloud 云盘权限保护。持有文件即可读取，请勿共享。</p>
     </template>
     <template v-else>
       <div class="version">
@@ -139,8 +139,8 @@ onUnmounted(()=>{alive=false;stopWaiting()})
       </div>
       <p v-if="downloading" role="status">正在从 iCloud 下载，完成后自动校验。可以切换版本或返回。</p>
       <template v-if="preview">
-        <dl><div v-for="(label,key) in labels" :key="key"><dt>{{label}}</dt><dd>{{preview.counts[key]}}</dd></div></dl>
-        <p>{{preview.blocked||'请核对数量，5 分钟内确认恢复到本机空工作区。历史通知不会补发。'}}</p>
+        <dl><div v-for="(label,key) in labels" :key="key"><dt>{{label}}</dt><dd>{{preview.counts[key]??0}}</dd></div></dl>
+        <p :role="preview.blocked?'alert':undefined">{{preview.blocked||'请核对数量，5 分钟内确认恢复到本机空工作区。历史通知不会补发。'}}</p>
       </template>
       <div class="actions">
         <UiButton v-if="preview?.previewId" variant="primary" :disabled="busy" @click="run('apply')">{{action==='apply'?'恢复中…':'确认恢复'}}</UiButton>
@@ -154,53 +154,33 @@ onUnmounted(()=>{alive=false;stopWaiting()})
 </template>
 
 <style scoped>
-.library{container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;margin-bottom:12px;padding:16px 18px;border-radius:13px;border:1px solid var(--line);background:var(--surface);font-size:13px;overflow-wrap:anywhere}
-header,.overview,.version,.stamp,.actions,.auto,.location,.drive-state{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
-.library header>svg{width:23px;height:23px;color:var(--accent)}
-.library h2,.library p,dl,dd{margin:0}
-.library h2{font-size:17px}
-.drive-state,.switch{margin-left:auto}
-.library .drive-state{color:#aacaff;font-size:12px;gap:6px}
-.drive-state:before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
-.library .drive-state.ok{color:var(--green)}
-.library .drive-state.warning,.library [role=alert]{color:var(--amber)}
-.overview,.version{justify-content:space-between;gap:13px}
-.library p{line-height:1.6;color:var(--muted);font-size:12px}
+.overview,.version,.stamp,.actions,.auto,.location,.hint{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.overview,.version,.auto{justify-content:space-between;gap:12px}
+.stamp{font-size:13px;gap:4px 10px;line-height:1.6}
+.stamp span{font-weight:500;font-variant-numeric:tabular-nums}
+.stamp small,.total{font-weight:450;color:var(--muted);font-size:12px}
 .library .location,.auto p{margin-top:4px;gap:4px}
-.library svg{width:16px;height:16px}.location svg:not(:first-child){width:12px}
-.library p[role=status]{color:#afcffd}
-.library .refresh{display:grid;place-items:center;width:28px;min-height:28px;color:var(--muted);border:0;border-radius:7px;background:none;cursor:pointer}
-.library .refresh:hover{color:var(--focus);background:#ffffff0c}
-.library button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.auto{border-top:1px solid var(--line);padding-top:12px;flex-wrap:nowrap}
-.library .switch{flex:none;position:relative;width:38px;height:22px;min-height:0;border-radius:14px;border:1px solid var(--line-strong);background:var(--line-strong);padding:0;cursor:pointer}
-.switch:before{position:absolute;content:'';top:2px;left:2px;width:16px;height:16px;background:#fff;border-radius:50%}
-.library .switch[aria-checked=true]{background:var(--accent)}.switch[aria-checked=true]:before{left:18px}
-.library button:disabled{opacity:.55;cursor:default}
-dl{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
-dl div{display:flex;justify-content:space-between;background:#ffffff09;padding:8px;border-radius:6px}dd{color:var(--focus);font-weight:650}
+.library svg{width:16px;height:16px}
+.location svg:not(:first-child){width:12px}
+.library .hint{flex-wrap:nowrap;align-items:flex-start;gap:6px}
+.hint svg{margin-top:2px;flex:none}
+.refresh{display:grid;place-items:center;width:28px;height:28px;min-height:28px;flex:none;color:var(--muted);border:0;border-radius:7px;background:none;cursor:pointer}
+.refresh:hover:enabled{color:var(--focus);background:#ffffff0c}
+.refresh:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.auto{border-top:1px solid var(--setting-divider);padding-top:12px;flex-wrap:nowrap}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:6px;margin:0}
+dl div{display:flex;justify-content:space-between;background:#ffffff09;padding:8px 10px;border-radius:7px;gap:4px}
+dt{color:#cecbdd;font-size:12px}
+dd{color:var(--focus);font-weight:650;margin:0}
 .version{align-items:flex-end}
-.version>*{min-width:0;max-width:100%}
-.total{color:var(--muted);font-size:12px;line-height:36px}
-.stamp{gap:4px 12px}.stamp span{font-weight:500;color:var(--text)}
+.version>.ui-field{flex:1 1 190px;min-width:0}
+.total{line-height:36px}
 .version :deep(.picker-trigger){height:auto;min-height:36px}
-.version :deep(.picker-value){white-space:normal;line-height:1.5;text-align:left}
+.version :deep(.picker-value){white-space:normal;line-height:1.5;text-align:left;overflow-wrap:anywhere}
+@container(max-width:410px){.actions{width:100%}.actions>.ui-button{flex:1 1 auto}}
 @container(max-width:350px){
  .library .location{gap:2px}.location .folder,.total{display:none}
  .version :deep(.picker-trigger){padding:6px 9px;font-size:12px}
- .library .refresh{margin-left:auto}
 }
-@container(max-width:500px){dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@container(max-width:410px){
- .actions{width:100%}.actions .ui-button{flex:1 1 auto}
- .drive-state{margin-left:0}
-}
-@media(max-width:600px){.library{padding:12px}.library h2{font-size:15px}}
-@container(max-width:275px){
- .library header>svg{display:none}
- .library header{flex-wrap:nowrap;gap:6px}
- .library h2{flex:none}
- .library .drive-state{margin-left:auto;font-size:11px}
- .library .refresh{margin-left:0;flex:none}
-}
+@container(max-width:278px){dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>

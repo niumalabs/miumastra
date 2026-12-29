@@ -57,23 +57,27 @@ async function restore(){
 }
 </script>
 <template>
-  <section class="backup-settings">
-    <h2 v-if="!compact">数据与备份</h2>
+  <section class="backup-settings" :class="{compact}">
+    <h2 v-if="!compact" class="settings-title"><WorkspaceIcon name="archive"/>数据与备份</h2>
     <p v-if="!limit" class="muted">当前为独立测试环境，未启用正式备份恢复。</p>
     <template v-else>
-      <section class="backup-block"><h3>导出备份</h3>
-      <p class="muted">导出任务、项目、清单、报告、复盘和附件等工作区数据。模型密钥与渠道绑定不包含在备份中。请妥善保存备份文件。</p>
-      <div class="form-footer"><UiButton :disabled="busy||store.busy||!!check" @click="exportBackup">导出工作区备份</UiButton></div>
+      <section class="backup-block">
+        <div><h3>导出备份</h3>
+          <p class="muted">将任务、项目、清单、报告、复盘和附件等保存为 JSON。文件不含模型密钥与渠道绑定，请妥善保管。</p>
+        </div>
+        <UiButton :disabled="busy||store.busy||!!check" @click="exportBackup"><WorkspaceIcon name="download"/>导出工作区备份</UiButton>
       </section>
-      <section class="backup-block"><h3>恢复备份</h3>
-      <p class="muted">仅支持向空工作区恢复新版或旧版 JSON 备份，不覆盖现有数据。历史通知不会补发。</p>
-      <input ref="file" hidden type="file" accept=".json,application/json" :disabled="busy||store.busy||!!check" @change="inspect">
-      <div v-if="!check" class="backup-picker">
-        <UiButton aria-describedby="backup-format" :disabled="busy||store.busy" @click="file?.click()">
-          <WorkspaceIcon name="folder"/>选择备份文件
-        </UiButton>
-        <span id="backup-format" class="muted">JSON · 最大 {{ maxMB }} MB</span>
-      </div>
+      <section class="backup-block">
+        <div><h3>恢复备份</h3>
+          <p class="muted">新版和旧版 JSON 都可恢复到空工作区。不会覆盖现有数据，也不会补发历史通知。</p>
+        </div>
+        <input ref="file" hidden type="file" accept=".json,application/json" :disabled="busy||store.busy||!!check" @change="inspect">
+        <div v-if="!check" class="backup-picker">
+          <UiButton aria-describedby="backup-format" :disabled="busy||store.busy" @click="file?.click()">
+            <WorkspaceIcon name="folder"/>选择备份文件
+          </UiButton>
+          <span id="backup-format" class="muted">JSON · 最大 {{maxMB}} MB</span>
+        </div>
       </section>
       <div v-if="check" class="backup-preview">
         <h3>{{ check.kind==='workspace'?'新版工作区备份':'旧版 JSON 备份' }}</h3><p class="muted">{{ filename }}</p>
@@ -88,12 +92,23 @@ async function restore(){
   </section>
 </template>
 <style scoped>
-.backup-settings{display:grid;gap:12px;min-width:0}.backup-preview{border:1px solid var(--line);border-radius:10px;padding:12px;overflow-wrap:anywhere}.backup-preview dl{display:grid;grid-template-columns:1fr auto;gap:8px;margin:10px 0}.backup-preview dd{margin:0;text-align:right}.backup-settings input[hidden]{display:none}
-.backup-block{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
-.backup-block .form-footer{justify-content:start;margin:0}
-.backup-picker{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;font-size:12px}
-.backup-block .backup-picker .ui-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--surface));border-color:color-mix(in srgb,var(--accent) 32%,var(--line))}
-.backup-picker .ui-button:hover:enabled{background:color-mix(in srgb,var(--accent) 18%,var(--surface))}
-.backup-picker svg{width:16px;height:16px}
-@container settings (min-width:540px){.backup-preview dl{grid-template-columns:1fr auto 1fr auto;column-gap:24px}}
+.backup-settings{display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.backup-settings.compact{gap:0;padding:0 18px}
+.backup-settings.compact .backup-block{background:none;padding:16px 0;border:0;border-radius:0;border-top:1px solid var(--setting-divider)}
+.backup-block{display:grid;gap:12px 22px;grid-template-columns:minmax(0,1fr);align-items:center;justify-items:start}
+.backup-block .muted{margin-top:4px}
+.backup-settings input[hidden]{display:none}
+.backup-picker{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;font-size:12px}
+.backup-block .backup-picker .ui-button{min-height:36px}
+.backup-picker .muted{margin:0}
+.backup-preview{border:1px solid var(--line);border-radius:10px;padding:12px;overflow-wrap:anywhere;background:#16161e}
+.backup-preview dl{display:grid;grid-template-columns:1fr auto;gap:8px;margin:10px 0}
+.backup-preview dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.compact>:is(.backup-preview,p){margin-bottom:14px}
+@container settings (min-width:540px){
+  .backup-preview dl{grid-template-columns:1fr auto 1fr auto;column-gap:24px}
+  .backup-block{grid-template-columns:minmax(0,1fr) 154px;justify-items:stretch}
+  .backup-picker{display:grid;justify-items:stretch;text-align:center}
+}
+@container settings (max-width:420px){.backup-settings.compact{padding-inline:12px}}
 </style>

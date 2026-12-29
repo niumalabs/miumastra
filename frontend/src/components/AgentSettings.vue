@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {onMounted,onUnmounted,ref} from 'vue'
 import {requestWorkspaceJson} from '../api/transport'
+import WorkspaceIcon from './WorkspaceIcon.vue'
 import UiButton from './UiButton.vue'
 import PraxisAccess from './PraxisAccess.vue'
 import type {PraxisStatus} from './praxis-permissions'
@@ -52,7 +53,7 @@ onUnmounted(()=>{controller.abort();window.clearInterval(timer);token.value=''})
 </script>
 <template>
   <section class="agent-settings">
-    <div class="section-heading"><h2>Agent 接入</h2><UiButton :disabled="busy" @click="refresh()">刷新授权</UiButton></div>
+    <div class="section-heading"><h2 class="settings-title"><WorkspaceIcon name="link"/>Agent 接入</h2><UiButton :disabled="busy" @click="refresh()"><WorkspaceIcon name="restart"/>刷新授权</UiButton></div>
     <p v-if="!loaded&&busy" role="status" class="muted">正在读取授权…</p>
     <PraxisAccess v-if="praxis" :access="praxis" :busy="busy" :replace-temporary="grants.some(g=>g.agent==='praxis-mac')" @change="refresh"/>
     <p v-if="error" role="alert">{{error}}</p>
@@ -100,7 +101,15 @@ onUnmounted(()=>{controller.abort();window.clearInterval(timer);token.value=''})
 .agent-settings .form-footer { margin-top:2px; }
 .agent-settings h3 { border-top:1px solid var(--line); padding-top:12px; }
 .agent-settings input[readonly] { font-family:ui-monospace,monospace; }
-.agent-settings :deep(input[type=checkbox]){accent-color:var(--accent);width:16px;height:16px;flex:none}
+.agent-settings :deep(input[type=checkbox]){
+  appearance:none;display:grid;place-items:center;width:16px;height:16px;min-height:0;padding:0;margin:0;
+  border:1.5px solid #78748e;background:#161620;border-radius:5px;flex:none;cursor:pointer
+}
+.agent-settings :deep(input[type=checkbox]:checked){background:var(--accent);border-color:var(--accent)}
+.agent-settings :deep(input[type=checkbox]:checked::after){content:"";border:solid #22193e;border-width:0 2px 2px 0;width:4px;height:8px;transform:translateY(-1px) rotate(45deg)}
+.agent-settings :deep(input[type=checkbox]:enabled:hover){border-color:var(--focus)}
+.agent-settings :deep(input[type=checkbox]:focus-visible){outline:2px solid var(--focus);outline-offset:3px}
+.agent-settings :deep(input[type=checkbox]:disabled){cursor:default;opacity:.55}
 .temporary-toggle{display:flex;align-items:center;gap:8px;flex-wrap:wrap;cursor:pointer;background:transparent;border:0;color:var(--text);font:inherit;font-weight:600;padding:6px 0;text-align:left}
 .temporary-toggle span{font-size:12px;color:var(--muted);font-weight:400}
 .temporary-toggle svg,.temporary-toggle:hover{color:var(--accent)}

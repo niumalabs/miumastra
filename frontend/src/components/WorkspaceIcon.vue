@@ -2,6 +2,14 @@
 defineProps<{name:string}>()
 // Static trusted SVG paths from the stable workbench, never from task content.
 const paths:Record<string,string> = {
+  model:'<path d="m12 2 9 5v10l-9 5-9-5V7zm0 10 9-5m-9 5L3 7m9 5v10M7.5 4.5l9 5"/>',
+  route:'<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M6 8.5v7M18 8.5C18 15 6 10 6 15.5"/>',
+  shield:'<path d="M12 2.5 20 6v5c0 5-3.6 8.4-8 10.5C7.6 19.4 4 16 4 11V6Z"/><path d="m8.5 11.5 2.5 2.4 4.7-5"/>',
+  link:'<path d="m9.6 14.4 4.8-4.8m-7.3.7-2.6 2.6a4.7 4.7 0 0 0 6.6 6.6l2.6-2.6m3.2-3.2 2.6-2.6a4.7 4.7 0 0 0-6.6-6.6l-2.6 2.6"/>',
+  key:'<circle cx="16.25" cy="7.75" r="5.25"/><path d="m12.5 11.5-10 10m3-3 3 3m-6-6 3 3m3.4-3.4 2.6 2.6"/>',
+  lock:'<rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 4v3"/>',
+  pulse:'<path d="M2 12h5l3-9 4 18 3-9h5"/>',
+  send:'<path d="m21 3-7 18-4-8-8-4ZM10 13 21 3"/>',
   laptop:'<path d="M4 16V5h16v11M2 17h20l-2 2H4Z"/>',
   desktop:'<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v3M8 20h8"/>',
   cloud:'<path d="M6 18a4.5 4.5 0 0 1-.4-9 6.4 6.4 0 0 1 12.6 1A4 4 0 0 1 18 18Z"/>',

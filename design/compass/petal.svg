@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <g transform="rotate(0 32 32)"><path fill="#55C7CD" d="M32 1C30 1 29 3 27 6L18 20C23 20 28 22 32 28 36 22 41 20 46 20L37 6C35 3 34 1 32 1Z"/><path fill="#8CF1DF" d="M32 1C30 1 29 3 27 6L18 20C23 20 28 22 32 28Z"/></g>
+  <g transform="rotate(90 32 32)"><path fill="#7867EF" d="M32 1C30 1 29 3 27 6L18 20C23 20 28 22 32 28 36 22 41 20 46 20L37 6C35 3 34 1 32 1Z"/><path fill="#AC99FE" d="M32 1C30 1 29 3 27 6L18 20C23 20 28 22 32 28Z"/></g>
+  <g transform="rotate(180 32 32)"><path fill="#594BD1" d="M32 1C30 1 29 3 27 6L18 20C23 20 28 22 32 28 36 22 41 20 46 20L37 6C35 3 34 1 32 1Z"/><path fill="#8771F1" d="M32 1C30 1 29 3 27 6L18 20C23 20 28 22 32 28Z"/></g>
+  <g transform="rotate(270 32 32)"><path fill="#6764EA" d="M32 1C30 1 29 3 27 6L18 20C23 20 28 22 32 28 36 22 41 20 46 20L37 6C35 3 34 1 32 1Z"/><path fill="#9B8EFF" d="M32 1C30 1 29 3 27 6L18 20C23 20 28 22 32 28Z"/></g>
+</svg>

@@ -1,9 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <!-- The mark and palette match desktop/macos/AppIcon.swift. -->
-  <defs><linearGradient id="graphite" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#434856"/><stop offset="1" stop-color="#21232D"/></linearGradient></defs>
-  <rect width="100" height="100" rx="23" fill="url(#graphite)"/>
-  <g transform="translate(11 11.3) scale(.775) translate(0 100) scale(1 -1)">
-    <path d="M48 75H30C24 75 20 71 20 65V32C20 26 24 22 30 22H59C65 22 69 26 69 32" fill="none" stroke="#F3F4FA" stroke-width="10" stroke-linecap="round"/>
-    <path d="M81 83C83 84 86 83 85 80L74 44C73 41 70 41 69 44L61 56L47 59C44 60 43 62 46 64Z" fill="#C2B0FF"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <path fill="#8468EB" d="M6 17Q20 11 35 17L29 32H11Z"/>
+  <path fill="#AA96FF" d="M6 17Q14 13 20 14V32H11Z"/>
+  <path fill="#B7A4FF" d="M2 4Q8 14 18 12Q21 11 24 12Q36 15 41 4Q43 18 31 20Q21 17 12 20Q1 18 2 4Z"/>
+  <rect x="10" y="28" width="19" height="12" rx="6" fill="#BDAFFF"/>
+  <path stroke="#443483" stroke-width="3.25" stroke-linecap="round" d="M16 34h.1M23 34h.1"/>
+  <path fill="#3F3486" d="M11 21 17 23 16 26 13 25ZM29 21 23 23 24 26 27 25Z"/>
+  <path fill="#42CABE" d="M3 40 24 47 39 26 32 30Q36 16 48 15L54 7 55 19 63 33Q64 36 61 39L58 41 49 34 32 56Q26 64 20 58Z"/>
+  <path fill="#9AF5E1" d="M3 40 24 47 18 56ZM32 30Q36 16 48 15L54 7 47 19Q38 19 32 30Z"/>
+  <path fill="#248FA3" d="M24 47 39 26 33 29 46 22 40 26 47 24 30 53Z"/>
+  <path fill="#146875" d="M49 23 55 24 53 27Z"/>
 </svg>

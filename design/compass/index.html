@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>牛马罗盘 · 图标预览</title>
+<link rel="icon" href="relay.svg">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--base:#101016;--ink:#f3f2fa;--paper:#1a1a22;--line:#32323f;--muted:#b6b4c8;--active:#b4a5ff;--selected:#302947;--fade:#3a315c;--edge:#50456a;--shadow:#03040c55}
+:root.light{color-scheme:light;--base:#f4f5fb;--ink:#22243c;--paper:#fff;--line:#dcdfea;--muted:#636782;--active:#604bd5;--selected:#ece9fe;--fade:#eeecff;--edge:#c8c4e7;--shadow:#1c1f5715}
+body{margin:0;font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:var(--base);color:var(--ink)}
+main{width:min(1100px,100%);margin:auto;padding:32px 28px}
+header,.word,.sizes,footer,.toolbar,.links,.arrows,.demo,.caption{display:flex;align-items:center}
+header,.toolbar,.demo,.caption{justify-content:space-between;gap:15px}
+header{margin:0 0 24px}
+.word{gap:12px;letter-spacing:.02em}
+.word h1,h2,h3,p{margin:0}
+.word h1{font-size:21px}
+.word span{color:var(--muted);border-left:1px solid var(--line);padding-left:15px;margin-left:3px;font-size:15px}
+.muted,.demo>span{color:var(--muted);font-size:13px}
+button,a{appearance:none;font:inherit;color:inherit;cursor:pointer;text-decoration:none;border:none;background:none;outline-offset:4px;border-radius:9px}
+button:hover,a:hover{color:var(--active)}
+button:focus-visible,a:focus-visible{outline:2px solid var(--active)}
+button:disabled{opacity:.45}
+.choices{display:flex;gap:3px;align-items:center;padding:3px;background:var(--base);border-radius:11px;border:1px solid var(--line)}
+.choices button{font-size:13px;color:var(--muted);padding:5px 13px}
+.choices button:hover{color:var(--ink)}
+.choices [aria-pressed=true]{color:var(--ink);background:var(--selected)}
+.viewer{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:20px;overflow:hidden;background:var(--paper)}
+.lead{isolation:isolate;position:relative;display:grid;align-content:center;justify-items:center;gap:14px;min-height:326px;padding:24px 20px;background:radial-gradient(ellipse 68% 93% at 50% 30%,var(--fade),transparent);border-right:1px solid var(--line)}
+.plate{display:grid;place-items:center;position:relative;width:200px;height:196px}
+.plate:before,.plate:after{content:"";z-index:-1;position:absolute;width:192px;aspect-ratio:1;border:1px solid var(--edge);border-radius:50%}
+.plate:after{width:168px;border-style:dashed;opacity:.7}
+.plate img{width:133px;filter:drop-shadow(0 6px 14px var(--shadow))}
+.caption{gap:22px}
+.caption h2{font-size:22px;letter-spacing:.04em;min-width:126px;text-align:center}
+.caption b,.num{color:var(--active);font-size:14px;letter-spacing:.06em;margin-right:9px;font-weight:550;font-variant-numeric:tabular-nums}
+.caption button{display:grid;place-items:center;border:1px solid var(--edge);width:32px;height:32px;border-radius:50%;font-size:21px;line-height:1}
+.caption svg{width:16px;height:16px}
+.lead p{text-align:center;max-width:390px;min-height:41px}
+.examples{padding:10px 30px;display:grid;grid-template-rows:1fr 1.28fr 1fr}
+.demo+.demo{border-top:1px solid var(--line)}
+.demo strong{font-size:20px;letter-spacing:.045em}
+.sizes{gap:25px;height:38px}
+.dock{display:flex;align-items:center;gap:22px}
+.mac{display:grid;place-items:center;width:82px;height:82px;border-radius:20px;box-shadow:0 4px 13px var(--shadow);background:linear-gradient(155deg,#fff,#eeeef8)}
+.mac img{width:64px}
+.mac.native{background:none;border-radius:0;box-shadow:none}
+.mac.native img{width:98px;margin:-8px}
+.menus{height:34px;display:flex;align-items:center;border-radius:8px;overflow:hidden}
+.menus span{width:51px;display:grid;place-items:center;height:100%;background:#f9f8ff}
+.menus span:last-child{background:#343443}
+.menus span:last-child img{filter:invert(1)}
+.toolbar{margin:25px 1px 16px}
+.toolbar h3{font-size:16px;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.grid:has(button:nth-child(12)){grid-template-columns:repeat(6,minmax(0,1fr))}
+.grid button{display:flex;align-items:center;gap:12px;text-align:left;padding:14px 17px;border-radius:13px;background:var(--paper);border:1px solid var(--line);min-height:78px}
+.grid button:hover{border-color:var(--edge)}
+.grid button[aria-pressed=true]{background:var(--selected);border-color:var(--active)}
+.grid button img{width:44px;height:44px;flex:none}
+.grid .num{display:block;font-size:12px;margin-bottom:1px}
+.grid button span{font-weight:550;white-space:nowrap}
+footer{margin-top:25px;justify-content:space-between;gap:12px;flex-wrap:wrap}
+footer a{font-size:13px;color:var(--active)}
+.links{gap:16px}
+@media(min-width:891px) and (max-width:1020px){.grid:has(button:nth-child(12)){grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:890px){.grid,.grid:has(button:nth-child(12)){grid-template-columns:repeat(3,minmax(0,1fr))}.examples{padding-inline:20px}.dock{gap:12px}.menus span{width:40px}.sizes{gap:15px}.demo>span{font-size:12px}}
+@media(max-width:700px){
+ main{padding:18px 14px}.word h1{font-size:17px}.word{gap:8px}header{margin:0 0 16px}.word span{display:none}
+ .viewer{grid-template-columns:100%;border-radius:14px}.lead{border:0;border-bottom:1px solid var(--line);min-height:240px;padding:12px 16px;gap:9px}
+ .plate{width:128px;height:126px}.plate:before{width:120px}.plate:after{width:106px}.plate img{width:85px}
+ .caption h2{font-size:18px}.lead p{min-height:36px;font-size:12px}
+ .examples{grid-template-rows:55px 84px 55px;padding:0 16px}.demo strong{font-size:16px}.demo .word img{width:28px}
+ .mac{width:56px;height:56px;border-radius:14px}.mac img{width:44px}.mac.native img{width:66px;margin:-5px}
+ .toolbar{margin:16px 0 10px}.grid{gap:8px}.grid button{padding:10px 4px;gap:4px;flex-direction:column;justify-content:center;font-size:12px}
+ .grid .num{display:inline;margin-right:5px;font-size:11px}.grid button img{width:35px;height:35px}.choices button{padding:5px 10px}
+ .toolbar h3{font-size:14px}.toolbar{flex-wrap:wrap}.demo{gap:6px}.sizes{gap:11px}.dock{gap:8px}.menus span{width:34px}
+}
+@media(prefers-reduced-motion:no-preference){button,a{transition:color .14s,border-color .14s,background-color .14s}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="word"><img data-logo width="34" alt=""><h1>牛马罗盘</h1><span>图标预览</span></div>
+  <div class="choices" role="group" aria-label="背景色"><button aria-pressed="true" id="dark">深色</button><button aria-pressed="false" id="light">浅色</button></div>
+</header>
+<section class="viewer">
+  <div class="lead">
+    <div class="plate"><img data-logo alt=""></div>
+    <div class="caption">
+      <button id="prev" aria-label="上一款"><svg viewBox="0 0 16 16"><path d="m10 3-5 5 5 5" stroke="currentColor" fill="none" stroke-width="1.75"/></svg></button>
+      <h2 aria-live="polite"><b id="number"></b><span id="name"></span></h2>
+      <button id="next" aria-label="下一款"><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5" stroke="currentColor" fill="none" stroke-width="1.75"/></svg></button>
+    </div>
+    <p class="muted" id="story"></p>
+  </div>
+  <div class="examples">
+    <div class="demo"><span>工作台侧栏</span><div class="word"><img data-logo width="38" alt=""><strong>牛马罗盘</strong></div></div>
+    <div class="demo"><span>应用与菜单栏</span><div class="dock"><div class="mac"><img id="app" alt=""></div>
+      <div class="menus"><span><img data-menu width="18" alt=""></span><span><img data-menu width="18" alt=""></span></div>
+    </div></div>
+    <div class="demo"><span>16 / 24 / 32 / 48 px</span><div class="sizes"><img data-logo width="16" alt=""><img data-logo width="24" alt=""><img data-logo width="32" alt=""><img data-logo width="48" alt=""></div></div>
+  </div>
+</section>
+<div class="toolbar"><h3>选择方案</h3><div class="choices" role="group" aria-label="设计系列"><button id="task" aria-pressed="true">牛马与任务</button><button id="compass" aria-pressed="false">罗盘探索</button></div></div>
+<div class="grid"></div>
+<footer>
+ <span class="muted">可用左右方向键切换。选择只影响这个预览。</span>
+ <div class="links"><a id="vector" download>下载 SVG</a><a id="mono" download>下载菜单栏图标</a></div>
+</footer>
+</main>
+<script>
+const assets={}
+const marks=[
+  [11,"stride","逐程","左侧牛角和右侧马鬃接成完成勾，底部的圆弧呼应进度。"],
+  [12,"done","勾选","牛角和马鬃折成一个勾，从任务框向右上伸出。"],
+  [13,"hoof","蹄印","上方是牛角，马蹄与铆钉围住一枚完成勾。"],
+  [14,"rally","领队","正面的牛头配上马鬃形的勾，鼻子保留了牛的特点。"],
+  [15,"ledger","清单","牛角作夹子，马鬃作勾，组成一张任务清单。"],
+  [16,"gallop","疾驰","侧面的马头与上扬的勾相接，强调执行和推进。"],
+  [17,"helm","领航","双牛角落在马蹄形表盘上，右上方的指针也是任务完成勾。"],
+  [18,"sign","签收","双角、方形任务框和白色折角勾结合，适合在小尺寸下辨认。"],
+  [19,"horizon","星程","左侧牛角与右侧马鬃形成完成勾，中心星芒和刻度保留罗盘的特征。"],
+  [20,"tandem","同行","左边是牛，右边是马。两张脸共用下方的完成勾。"],
+  [21,"relay","接力","紫色牛头旁，勾的长边延伸成向前奔跑的马。"],
+  [22,"partners","搭档","牛和马并肩站在任务框里，用白勾标记完成。"],
+  [1,"orbit","双向针","薄荷绿和紫色的双向指针，外圈以两段弧线表示。"],
+  [4,"rose","四方星","四个方向汇合成星形，北向保留薄荷绿。"],
+  [5,"swift","双翼","两枚反向的纸翼组成方向标。"],
+  [6,"meridian","极光针","用指针、星芒和四个刻度点出方向。"],
+  [7,"wind","风向标","四枚双色箭头共用中心的菱形。"],
+  [8,"petal","星芒","由四块曲面围出中心的星形。"],
+  [9,"polaris","北极星","圆形刻度与四向星组成表盘。"],
+  [10,"zenith","星轨","双向指针和四方星叠合，保留开放式圆环。"],
+  [2,"taurus","星角牛","牛头与星芒结合的初稿。"],
+  [3,"fold","折纸 N","折叠的字母 N 配上星形方向标。"]
+]
+const $=s=>document.querySelector(s)
+const number=n=>String(n).padStart(2,'0')
+const path=(id,mono=false)=>assets[id]?.[mono?'menu':'source']||id+(mono?'-menu':'')+'.svg'
+let selected,group
+function render(n){
+ const mark=marks.find(m=>m[0]===n)||marks.find(m=>m[0]===21)
+ const [index,id,label,story]=mark
+ const nextGroup=index>10
+ if(group!==nextGroup){
+   group=nextGroup
+   $('#task').setAttribute('aria-pressed',String(group))
+   $('#compass').setAttribute('aria-pressed',String(!group))
+   $('.grid').replaceChildren()
+   for(const [num,key,title] of marks.filter(m=>(m[0]>10)===group).sort((a,b)=>a[0]-b[0])){
+     const button=document.createElement('button')
+     button.dataset.index=String(num)
+     button.innerHTML='<img alt="" src="'+path(key)+'"><span><b class="num">'+number(num)+'</b>'+title+'</span>'
+     button.addEventListener('click',()=>render(num))
+     $('.grid').append(button)
+   }
+ }
+ selected=index
+ for(const button of document.querySelectorAll('[data-index]'))button.setAttribute('aria-pressed',String(Number(button.dataset.index)===index))
+ $('#name').textContent=label
+ $('#number').textContent=number(index)
+ $('#story').textContent=story
+ for(const img of document.querySelectorAll('[data-logo]'))img.src=path(id)
+ for(const img of document.querySelectorAll('[data-menu]'))img.src=assets[id]?.bar||path(id,true)
+ $('link[rel=icon]').href=path(id)
+ $('#app').src=assets[id]?.app||path(id)
+ $('.mac').classList.toggle('native',!!assets[id]?.app)
+ $('#vector').href=path(id)
+ $('#mono').href=path(id,true)
+ $('#vector').download='牛马罗盘-'+number(index)+'-'+label+'.svg'
+ $('#mono').download='牛马罗盘-'+number(index)+'-'+label+'-菜单栏.svg'
+}
+function step(delta){
+ const list=Array.from(document.querySelectorAll('[data-index]'))
+ const i=list.findIndex(el=>Number(el.dataset.index)===selected)
+ const next=list[(i+delta+list.length)%list.length]
+ render(Number(next.dataset.index))
+ if(document.activeElement.matches('[data-index]'))next.focus()
+}
+$('#prev').onclick=()=>step(-1)
+$('#next').onclick=()=>step(1)
+$('#task').onclick=()=>render(21)
+$('#compass').onclick=()=>render(1)
+for(const name of ['dark','light'])$('#'+name).onclick=()=>{
+ document.documentElement.classList.toggle('light',name==='light')
+ for(const el of ['dark','light'])$('#'+el).setAttribute('aria-pressed',String(name===el))
+}
+addEventListener('keydown',event=>{
+ if(event.metaKey||event.ctrlKey||event.altKey||event.shiftKey)return
+ if(event.key==='ArrowLeft'||event.key==='ArrowRight'){
+   event.preventDefault()
+   step(event.key==='ArrowLeft'?-1:1)
+ }
+})
+render(Number(location.hash.slice(1)))
+</script>
+</body>
+</html>

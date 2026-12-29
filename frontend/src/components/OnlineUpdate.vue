@@ -86,12 +86,6 @@ p{margin:3px 0 0;color:var(--muted);font-size:12px}
 progress{appearance:none;width:100%;height:5px;border:0;border-radius:5px;overflow:hidden;accent-color:var(--accent)}
 progress::-webkit-progress-bar{background:var(--line-strong)}
 progress::-webkit-progress-value{background:var(--accent)}
-.toggle{width:38px;height:22px;min-height:0;border:1px solid var(--line-strong);background:var(--line-strong);border-radius:12px;padding:2px;cursor:pointer;flex:none}
-.toggle:before{content:'';display:block;width:16px;height:16px;border-radius:50%;background:#fff}
-.toggle[aria-checked=true]{background:var(--accent)}
-.toggle[aria-checked=true]:before{transform:translateX(16px)}
-.toggle:hover:not(:disabled),.toggle:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
-@media(prefers-reduced-motion:no-preference){.toggle:before{transition:transform var(--motion-fast) ease}}
 @container settings (max-width:390px){
   .update-row{padding:14px;gap:12px}
   .update-row .ui-button{width:100%;justify-content:center}

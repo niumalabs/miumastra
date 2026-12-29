@@ -5,7 +5,7 @@ import {modelSettingsApi,type ModelSettings} from '../api/model-commands'
 import {notificationPlanApi,type NotificationPlanSettings} from '../api/notification-commands'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 
-defineProps<{name:string}>()
+defineProps<{name:string;desktop?:boolean}>()
 defineEmits<{select:[key:'connections'|'ai'|'notify'|'reports'|'workspace'|'backup']}>()
 const channels=ref<ChannelConnections>()
 const models=ref<ModelSettings>()
@@ -25,7 +25,7 @@ const services=computed(()=>{
   const unavailable=loading.value?'读取中…':'读取失败'
   return [
     {key:'connections',title:'个人微信',icon:'chat',tone:'var(--green)',value:c?.wechat?wechatStates[c.wechat.state]??'待核对':!c||c.unavailable?.includes('wechat')?unavailable:'未启用'},
-    {key:'ai',title:'AI 模型',icon:'bolt',tone:'var(--accent)',value:!m||m.readError?unavailable:m.configured?'已配置':'未配置'},
+    {key:'ai',title:'AI 模型',icon:'model',tone:'var(--accent)',value:!m||m.readError?unavailable:m.configured?'已配置':'未配置'},
     {key:'reports',title:'自动报告',icon:'report',tone:'var(--aqua)',value:!p?unavailable:!p.reports.daily&&!p.reports.weekly?'计划已关闭':p.reportDeliveryMode!=='local'?'仅保存计划':a?.enabled?a.connected?'已授权 · 连接就绪':'已授权 · 等待连接':'未授权发送'}
   ] as const
 })
@@ -56,8 +56,11 @@ const rows=computed(()=>{
         <path fill="#e1d6ff" opacity=".8" d="m195 64 31-18 26 17-22-8-6 8-3-8zM381 58l32-24 25 14-22-5-4 8-6-6Z"/>
         <path fill="#404377" d="M0 109 160 72 260 104 315 77 369 91 460 52v78H0Z"/>
         <path fill="#252942" d="M0 88 129 117 236 92 343 118 460 74v56H0Z"/>
-        <path d="M65 98Q180 -7 190 47T282 33" fill="none" stroke="#ece1ff" stroke-dasharray="4 5" opacity=".7"/>
-        <path fill="#faf3ff" d="m269 30 27-6-14 22-2-11z"/><path fill="#b4afff" d="m280 35 16-11-18 9-2 9z"/>
+        <path d="M44 89Q112 22 174 49T271 31" fill="none" stroke="#ece1ff" stroke-dasharray="4 5" opacity=".66"/>
+        <circle cx="125" cy="46" r="4" fill="#d2c5ff"/>
+        <circle cx="200" cy="57" r="4" fill="#d2c5ff"/>
+        <circle cx="273" cy="30" r="13" fill="#a5f4de"/>
+        <path d="m267 30 4 4 8-8" fill="none" stroke="#3a456c" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
         <g fill="#fff" opacity=".78"><circle v-for="i in 22" :key="i" :cx="i*193%460" :cy="i*73%54" :r="i%3===0?1.2:.6"/></g>
       </svg>
       <div><h2>设置概览</h2><button @click="$emit('select','workspace')">{{ name }} <WorkspaceIcon name="right"/></button></div>
@@ -77,7 +80,7 @@ const rows=computed(()=>{
       </button>
     </div>
     <p v-else role="status">{{loading?'正在读取计划…':'无法读取计划，请刷新重试。'}}</p>
-    <button class="backup" @click="$emit('select','backup')"><WorkspaceIcon name="archive"/>导出或恢复工作区备份<WorkspaceIcon name="right"/></button>
+    <button class="backup" @click="$emit('select','backup')"><WorkspaceIcon :name="desktop?'cloud':'archive'"/>{{desktop?'iCloud 同步与工作区备份':'导出或恢复工作区备份'}}<WorkspaceIcon name="right"/></button>
   </div>
 </template>
 <style scoped>
@@ -92,7 +95,7 @@ button svg{width:16px;height:16px;flex:none}
 .cover div h2{font-size:23px;margin:0 0 8px;color:#fff}
 .cover button{color:#ded6fe;overflow-wrap:anywhere;gap:4px}
 .services{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.services button,.schedules{border-radius:11px;background:var(--surface);border:1px solid var(--line)}
+.services button,.schedules{border-radius:12px;background:var(--setting-surface);border:1px solid var(--setting-divider)}
 .services button{display:grid;grid-template-columns:auto 1fr auto;gap:5px 10px;padding:16px 12px;background:linear-gradient(125deg,color-mix(in srgb,var(--tone) 9%,var(--surface)),var(--surface))}
 .services svg:first-child{grid-row:1/3;color:var(--tone);background:color-mix(in srgb,var(--tone) 12%,transparent);padding:8px;width:36px;height:36px;border-radius:11px}
 .services svg:last-child{grid-column:3;grid-row:1/3;color:var(--muted)}
@@ -106,6 +109,8 @@ button svg{width:16px;height:16px;flex:none}
 .schedules button:nth-child(n+3) svg:first-child{color:var(--aqua)}
 .schedules span.on{color:var(--text);font-variant-numeric:tabular-nums}
 .schedules svg:last-child{color:var(--muted)}
+.backup{width:fit-content;border-radius:6px}.backup svg:first-child{color:#8cbdff}
+button:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:7px}
 .services button:hover{border-color:var(--tone)}
 .schedules button:hover{background:color-mix(in srgb,var(--accent) 7%,transparent)}
 @container settings (max-width:625px){

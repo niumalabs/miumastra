@@ -62,12 +62,12 @@ onMounted(load)
   <div class="notice-settings">
     <p v-if="loading" role="status">正在读取计划…</p>
     <template v-if="draft">
-      <h2>{{ reports?'自动报告':'任务提醒' }}</h2>
+      <h2 class="settings-title"><WorkspaceIcon :name="reports?'report':'bell'"/>{{ reports?'自动报告':'任务提醒' }}</h2>
       <form id="notice-plan" class="notice-form" @submit.prevent="save">
         <div class="plan-note"><WorkspaceIcon name="clock"/>北京时间 · {{ local?'保存计划后，请核对下方的发送授权。':draft.mode==='simulation'?'仅模拟运行，不会实际发送。':'仅保存计划，不会自动发送。' }}</div>
         <section v-if="!reports" class="notice-card">
           <header>
-            <h3><WorkspaceIcon name="bell"/>任务通知计划</h3>
+            <h3><WorkspaceIcon name="clock"/>提醒时间</h3>
             <label class="notice-toggle">提醒总开关<input v-model="draft.settings.enabled" type="checkbox" :disabled="store.busy"></label>
           </header>
           <p v-if="!draft.settings.enabled" class="muted">已暂停截止提醒和每日简报，时间设置会保留。</p>
@@ -87,7 +87,7 @@ onMounted(load)
           </div>
         </section>
         <section v-else class="notice-card reports">
-          <header><h3><WorkspaceIcon name="report"/>报告发布计划</h3><small>模板可单独修改</small></header>
+          <header><h3><WorkspaceIcon name="calendar"/>生成计划</h3><small>模板可单独修改</small></header>
           <div v-for="key in (['daily','weekly'] as const)" :key="key" class="plan-row">
             <label class="notice-toggle">自动{{ key==='daily'?'日报':'周报' }}<input v-model="draft.reports[key]" type="checkbox" :disabled="store.busy"></label>
             <div v-if="key==='daily'" class="times">每天<UiTime label="日报时间" v-model="draft.reports.dailyClock" :clearable="false" :disabled="store.busy"/></div>
@@ -113,7 +113,7 @@ onMounted(load)
         <div v-if="push.bound||push.enabled" class="form-footer"><UiButton v-if="push.enabled" :disabled="dirty||store.busy||loading" @click="changeAuthorization('push',false)">关闭推送</UiButton><UiButton v-if="!push.enabled||push.state==='unavailable'" :disabled="dirty||store.busy||loading||!push.bound" @click="changeAuthorization('push',true)">授权推送</UiButton></div>
       </section>
       <section v-if="reports&&local&&authorization" class="notice-card delivery">
-        <div class="section-heading"><h3><WorkspaceIcon name="report"/>自动报告发送</h3><small>{{ authorization.enabled?(authorization.connected?'已授权，连接就绪':'已授权，等待连接'):authorization.ready?'待本人授权':authReason }}</small></div>
+        <div class="section-heading"><h3><WorkspaceIcon name="send"/>自动报告发送</h3><small>{{ authorization.enabled?(authorization.connected?'已授权，连接就绪':'已授权，等待连接'):authorization.ready?'待本人授权':authReason }}</small></div>
         <p class="muted">按已保存的计划将工作素材交给写作模型处理，再将报告发送至本人微信。</p>
         <div v-for="report in authorization.reports??[]" :key="report.kind" class="authorization-report"><strong>{{ report.kind==='daily'?'日报':'周报' }} · {{ report.kind==='weekly'?weekdays.find(v=>Number(v.value)===report.weekday)?.label+' ':'' }}{{ report.time }}（北京时间）</strong><small>写作模型：{{ report.destination }} · {{ report.host }}</small><small>收件方：当前绑定的本人微信</small></div>
         <p v-if="draft.briefSuppressed" class="muted">已授权的同一时段日报将代替每日任务简报。</p>
@@ -130,7 +130,7 @@ onMounted(load)
 </template>
 <style scoped>
 .notice-settings,.notice-form,.notice-card{display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
-.notice-card{--tone:var(--amber);border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--surface)}
+.notice-card{--tone:var(--amber);border:1px solid var(--line);border-radius:13px;padding:16px 18px;background:var(--setting-surface)}
 .reports{--tone:var(--aqua)}
 .notice-form .notice-card{gap:0;padding:0 16px}
 .notice-card header,.notice-toggle,.plan-note,h3,.times,.lead{display:flex;align-items:center;gap:8px}
@@ -141,10 +141,6 @@ onMounted(load)
 .plan-row{display:grid;align-items:center;grid-template-columns:1fr auto;gap:9px;padding:13px 0;border-top:1px solid var(--line)}
 .notice-toggle{cursor:pointer;justify-content:space-between}
 .plan-row .notice-toggle{flex-direction:row-reverse;justify-content:flex-end;gap:12px}
-.notice-toggle input{appearance:none;width:34px;height:20px;border:0;border-radius:12px;padding:3px;margin:0;background:var(--scroll-thumb);cursor:pointer}
-.notice-toggle input:checked{background:#8976dd}
-.notice-toggle input::before{content:'';display:block;background:white;width:14px;height:14px;border-radius:50%}
-.notice-toggle input:checked::before{transform:translateX(14px)}
 .times{gap:12px;flex-wrap:wrap;justify-content:end}
 .times :deep(.ui-field){width:112px}
 .times :deep(.ui-field>span:first-child){position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
@@ -165,7 +161,7 @@ textarea{width:100%;margin-top:10px;line-height:1.7;resize:vertical}
   .notice-form .notice-card{padding-inline:12px}
   .notice-card header{margin-inline:-12px;padding-inline:12px}
 }
-.delivery{background:var(--surface);gap:8px}
+.delivery{gap:8px}
 .delivery h3 svg{color:var(--green)}
 .delivery:last-of-type h3 svg{color:var(--aqua)}
 .delivery small{color:var(--muted)}
