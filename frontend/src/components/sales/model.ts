@@ -32,6 +32,15 @@ export const fields:Record<SalesKind,Field[]>={
     area('reusable','可复用的脱敏内容',3000,false,'去除客户、人员、报价、密钥和涉密信息后再填写'),
     line('recipient','接手人',120),area('handover','交接范围与遗留事项',3000)]
 }
+export function recordFields(kind:SalesKind,data:Data):Field[]{
+  if(kind!=='assignment')return fields[kind]
+  return fields.assignment.flatMap(f=>{
+    if(f.key==='owner'&&data.target==='agent'){
+      return [{key:'role',label:'员工岗位'},data.channel?{key:'channel',label:'执行渠道'}:{key:'owner',label:'渠道标识'}]
+    }
+    return [f.key==='instruction'&&data.target==='person'?{...f,label:'补充说明'}:f]
+  })
+}
 export function defaults(kind:SalesKind):Data{
   return Object.fromEntries(fields[kind].map(f=>[f.key,f.options?.[0]?.value??(f.key==='when'?today():'')]))
 }

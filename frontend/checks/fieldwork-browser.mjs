@@ -105,14 +105,69 @@ export async function checkFieldwork({evaluate,command,waitFor,fill,textClick,cl
   await inspect('task')
   await textClick('交给协作者','.task-history button')
   await waitText('.sales-dialog','同事')
-  await textClick('同事','.sales-dialog .picker-trigger')
-  await textClick('数字员工','[role=option]')
+  const colleague='.sales-dialog input[maxlength="120"]',notes='.sales-dialog textarea[maxlength="2500"]'
+  const output='.sales-dialog textarea[maxlength="2000"]'
+  const value=selector=>evaluate('document.querySelector('+JSON.stringify(selector)+').value')
+  const pick=target=>click('.assignee-switch input[value='+target+']')
+  const switchTop=()=>evaluate("document.querySelector('.assignee-switch').offsetTop")
+  assert.equal(await value(notes),'')
+  await fill(colleague,'测试同事')
+  await fill(output,'列出需要客户确认的两项信息')
+  await inspect('person')
+  const top=await switchTop()
+  // Delay the first options response, then switch back before it completes.
+  await evaluate(`(()=>{
+    const original=window.fetch
+    window.fetch=(url,init)=>{
+      if(new URL(url,location.origin).pathname!=='/api/fieldwork/options')return original(url,init)
+      window.fetch=original
+      return new Promise(resolve=>{ window.resumeRoutes=()=>resolve(original(url,init)) })
+    }
+    return true
+  })()`)
+  await pick('agent')
+  await waitText('.sales-dialog','正在读取岗位')
+  assert.ok(await evaluate("document.querySelector('.sales-dialog [type=submit]').disabled"))
+  await pick('person')
+  await evaluate('window.resumeRoutes();true')
+  await pause()
+  assert.equal(await value(notes),'')
+  assert.equal(await value(colleague),'测试同事')
+  await fill(notes,'请与实施团队核对')
+  await evaluate(`(()=>{
+    const original=window.fetch
+    window.fetch=(url,init)=>{
+      if(new URL(url,location.origin).pathname!=='/api/fieldwork/options')return original(url,init)
+      window.fetch=original
+      return Promise.resolve(Response.json({error:'岗位读取失败'},{status:503}))
+    }
+    document.querySelector('.assignee-switch input:checked').focus()
+    return true
+  })()`)
+  await command('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight',windowsVirtualKeyCode:39})
+  await command('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowRight',windowsVirtualKeyCode:39})
+  await waitText('.sales-dialog [role=alert]','岗位读取失败')
+  assert.ok(await evaluate("document.querySelector('.sales-dialog [type=submit]').disabled"))
+  await textClick('重试','.sales-dialog button')
   await waitText('.sales-dialog','员工岗位')
   await waitText('.sales-dialog','团队网关')
+  assert.equal(await switchTop(),top)
+  assert.ok(!await evaluate("document.querySelector('.sales-dialog').innerText.includes('售前工作')"))
+  assert.match(await value(notes),/提炼需求/)
   await textClick('团队网关','.sales-dialog .picker-trigger')
   await textClick('手动交接','[role=option]')
   await waitText('.sales-dialog','手动交接')
   await inspect('job')
+  await fill(notes,'仅使用授权摘录')
+  await pick('person')
+  assert.equal(await value(colleague),'测试同事')
+  assert.equal(await value(notes),'请与实施团队核对')
+  assert.equal(await value(output),'列出需要客户确认的两项信息')
+  assert.ok(!await evaluate("document.querySelector('.sales-dialog').innerText.includes('员工岗位')"))
+  await pick('agent')
+  await waitText('.sales-dialog','手动交接')
+  assert.equal(await value(notes),'仅使用授权摘录')
+  assert.equal(await value(output),'列出需要客户确认的两项信息')
   await textClick('取消','.sales-dialog button')
   await exists('.ui-confirm')
   await textClick('确认','.ui-confirm button')

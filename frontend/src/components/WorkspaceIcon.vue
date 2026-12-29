@@ -2,6 +2,8 @@
 defineProps<{name:string}>()
 // Static trusted SVG paths from the stable workbench, never from task content.
 const paths:Record<string,string> = {
+  person:'<circle cx="12" cy="7.5" r="4"/><path d="M4.5 20.5v-1a6 6 0 0 1 6-6h3a6 6 0 0 1 6 6v1"/>',
+  robot:'<rect x="4" y="7" width="16" height="13" rx="4"/><path d="M12 7V3H9M2 12v3m20-3v3M9 12v2m6-2v2"/>',
   model:'<path d="m12 2 9 5v10l-9 5-9-5V7zm0 10 9-5m-9 5L3 7m9 5v10M7.5 4.5l9 5"/>',
   route:'<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M6 8.5v7M18 8.5C18 15 6 10 6 15.5"/>',
   shield:'<path d="M12 2.5 20 6v5c0 5-3.6 8.4-8 10.5C7.6 19.4 4 16 4 11V6Z"/><path d="m8.5 11.5 2.5 2.4 4.7-5"/>',

@@ -71,7 +71,7 @@ onUnmounted(()=>{controller.abort();window.clearInterval(timer);token.value=''})
       <label class="ui-field"><span>Agent 标识</span><input required v-model.trim="agent" :disabled="busy" maxlength="40" pattern="[a-z][a-z0-9_\-]{1,39}" placeholder="例如 project-helper" autocomplete="off"></label>
       <p class="muted">以小写字母开头，限 2 至 40 个小写字母、数字、下划线或短横线。每个客户端使用独立标识，续授权时沿用原标识。</p>
       <label class="settings-row"><span>仅接收本渠道的委派并交回成果</span><input type="checkbox" v-model="delegationOnly" :disabled="busy"></label>
-      <p v-if="delegationOnly" class="muted">在「售前工作 → 数字员工」添加同标识的 MCP 渠道。此凭证无法查询其他任务或验收成果。</p>
+      <p v-if="delegationOnly" class="muted">在上方「岗位与执行渠道」中添加同标识的 MCP 渠道。此凭证无法查询其他任务或验收成果。</p>
       <template v-else><strong>访问权限</strong><p class="muted">默认可读取全部任务、项目和清单。按需开启以下权限。</p>
       <label class="settings-row"><span>允许新建、记录进展、完成及关闭任务</span><input type="checkbox" v-model="write" :disabled="busy"></label>
       <label class="settings-row"><span>允许调整任务清单和项目</span><input type="checkbox" v-model="assign" :disabled="busy"></label>

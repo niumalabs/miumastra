@@ -30,8 +30,8 @@ const label=computed(()=>({align:'核对新依据，说明为何维持当前承�
   handover:'接手人的确认依据',review:'复核意见和证据',archive:'归档说明',restore:'恢复说明'} as Record<string,string>)[action.value]||'说明或回执原文')
 const slip=computed(()=>[
   '【协作 '+r.code+'】'+r.title,
-  '接手人 '+(d.target==='agent'?[d.role,d.channel||d.owner].filter(Boolean).join(' · '):d.owner),
-  '交付期限 '+d.due,'交付要求 '+d.output,d.instruction&&'工作边界 '+d.instruction,r.review&&'补充要求 '+r.review,
+  d.target==='agent'?'数字员工 '+[d.role,d.channel||d.owner].filter(Boolean).join(' · '):'接手人 '+d.owner,
+  '交付期限 '+d.due,'交付要求 '+d.output,d.instruction&&(d.target==='agent'?'说明与边界 ':'补充说明 ')+d.instruction,r.review&&'补充要求 '+r.review,
   ...r.refs.filter((x,i)=>!x.stale&&include.value.includes(i)).map((x,i)=>'摘录 '+(i+1)+'\n'+x.quote),
   '请在回复中保留 '+r.code+'，说明已接、改期、婉拒或提交成果。'
 ].filter(Boolean).join('\n\n'))

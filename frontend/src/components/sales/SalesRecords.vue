@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,ref,watch,nextTick} from 'vue'
 import {salesApi,type SalesItem,type SalesKind,type HistoryLine} from '../../api/sales'
-import {labels,fields,display,actions,canEdit,available,copy,errorText,timeLabel} from './model'
+import {labels,fields,recordFields,display,actions,canEdit,available,copy,errorText,timeLabel} from './model'
 import UiSelect from '../UiSelect.vue'
 import UiButton from '../UiButton.vue'
 import EmptyState from '../EmptyState.vue'
@@ -129,7 +129,7 @@ const empty:Record<SalesKind,string>={
         </p>
         <p v-if="current.issues?.length" class="warn">{{current.issues.join(' · ')}}</p>
         <dl>
-          <template v-for="f in fields[kind]" :key="f.key">
+          <template v-for="f in recordFields(kind,current.data)" :key="f.key">
             <template v-if="current.data[f.key]"><dt>{{f.label}}</dt><dd>{{display(f,current.data[f.key])}}</dd></template>
           </template>
           <template v-if="current.delivery"><dt>交付记录</dt><dd>{{current.delivery}}</dd></template>
@@ -162,7 +162,7 @@ const empty:Record<SalesKind,string>={
           <p v-if="entry.receipt">{{entry.receipt.stale?'回执来源已失效':entry.receipt.quote}}</p>
           <template v-if="entry.snapshot">
             <strong>{{entry.snapshot.title}}</strong>
-            <template v-for="f in fields[kind]" :key="f.key"><p v-if="entry.snapshot.data[f.key]">{{f.label}} · {{display(f,entry.snapshot.data[f.key])}}</p></template>
+            <template v-for="f in recordFields(kind,entry.snapshot.data)" :key="f.key"><p v-if="entry.snapshot.data[f.key]">{{f.label}} · {{display(f,entry.snapshot.data[f.key])}}</p></template>
           </template>
         </details>
       </section>

@@ -7,10 +7,11 @@ import UiDate from '../UiDate.vue'
 import UiField from '../UiField.vue'
 import {useConfirm} from '../use-confirm'
 import {defaults,fields,labels,errorText} from './model'
-import {choices,type Choices} from '../../api/fieldwork'
+import {useAssignment} from './use-assignment'
+import WorkspaceIcon from '../WorkspaceIcon.vue'
 import SalesDialog from './SalesDialog.vue'
 import SourcePicker from './SourcePicker.vue'
-const props=defineProps<{kind:SalesKind;initialAgent?:boolean;item?:SalesItem;from?:SalesItem;items?:SalesItem[];projectId?:string;taskId?:string;
+const props=defineProps<{kind:SalesKind;item?:SalesItem;from?:SalesItem;items?:SalesItem[];projectId?:string;taskId?:string;
   source?:{kind:SourceKind;id:string;position?:number};initialTitle?:string;initialOutput?:string;initialRefs?:Reference[]}>()
 const emit=defineEmits<{cancel:[];saved:[item:SalesItem]}>()
 const store=useWorkspace(),confirm=useConfirm()
@@ -19,7 +20,6 @@ const project=ref(props.item?.projectId||props.projectId||''),task=ref(props.ite
 const refs=ref<Reference[]>((props.item?.refs??props.initialRefs??[]).map(r=>({...r})))
 const data=ref({...defaults(props.kind),...props.item?.data})
 if(props.initialOutput&&props.kind==='assignment'&&!props.item)data.value.output=props.initialOutput
-if(props.initialAgent&&!props.item)data.value.target='agent'
 if(props.kind==='log')data.value.visibility||='project'
 if(props.from?.kind==='log'&&props.kind==='promise'){
   data.value.basisId=props.from.id
@@ -40,6 +40,8 @@ if(props.kind==='bid'&&!props.item&&refs.value[0]){
   data.value.origin=[ref.title,ref.location].filter(Boolean).join(' · ').slice(0,400)
   data.value.clause=ref.quote.trim()
 }
+const {agent,routing,role,channel,loading,loadError,ready,handoff,switchTarget,loadRouting,selectRole,routeTo}
+  =useAssignment(data.value,props.kind==='assignment')
 const initial=JSON.stringify([name.value,project.value,task.value,data.value,refs.value])
 const dirty=computed(()=>JSON.stringify([name.value,project.value,task.value,data.value,refs.value])!==initial)
 const busy=ref(false),matching=ref(false),finding=ref(false),error=ref(''),hint=ref(''),sourceError=ref('')
@@ -51,7 +53,7 @@ const links=computed(()=>[{value:'',label:'不关联'},...(props.items??[]).filt
   (props.kind==='assignment'?r.kind==='promise':r.kind==='log'&&r.data.visibility!=='personal'&&(!r.replacedBy||r.replacedBy===props.item?.id)))
   .map(r=>({value:r.id,label:r.title+(r.data.due?' · '+r.data.due:'')}))])
 const kind=props.kind
-const agent=computed(()=>kind==='assignment'&&data.value.target==='agent')
+const targets=fields.assignment.find(f=>f.key==='target')!.options
 const linkKey=kind==='assignment'?'promiseId':kind==='promise'?'basisId':'supersedes'
 const personal=computed(()=>kind==='log'&&data.value.visibility==='personal')
 function pickLink(id:string){
@@ -59,42 +61,9 @@ function pickLink(id:string){
   if(kind==='promise')data.value.basisVersion=props.items?.find(r=>r.id===id)?.version||''
 }
 const more=ref(!!props.item||kind!=='log'||!!data.value.detail)
-const fieldsShown=computed(()=>fields[kind].filter(f=>(!agent.value||f.key!=='owner')&&
+const fieldsShown=computed(()=>fields[kind].filter(f=>(kind!=='assignment'||!['target','owner','due'].includes(f.key))&&
   (more.value||['when','topic'].includes(f.key)||data.value.topic==='delay'&&f.key==='reason'||data.value.topic==='plan'&&f.key==='due')))
 const required=(key:string)=>key==='reason'&&kind==='log'&&data.value.topic==='delay'
-const routing=ref<Choices>(),role=ref(''),channel=ref('')
-function routeTo(id:string){
-  channel.value=id
-  const c=routing.value?.channels.find(x=>x.id===id)
-  if(c)Object.assign(data.value,{mode:c.mode,channel:c.name,owner:c.agent||c.id})
-}
-function selectRole(id:string){
-  const r=routing.value?.roles.find(x=>x.id===id)
-  if(!r)return
-  const old=routing.value?.roles.find(x=>x.id===role.value)
-  if(!data.value.instruction||old?.instruction===data.value.instruction)data.value.instruction=r.instruction
-  role.value=id;data.value.role=r.name
-  if(!props.item)routeTo(r.defaultChannel)
-}
-watch(agent,async enabled=>{
-  if(!enabled){
-    if(kind==='assignment'&&channel.value){
-      Object.assign(data.value,{owner:'',role:'',channel:'',mode:''})
-      channel.value='';role.value=''
-    }
-    return
-  }
-  try{
-    const config=await choices()
-    if(!agent.value)return
-    routing.value=config
-    const d=data.value
-    channel.value=config.channels.find(c=>d.owner&&c.mode===(d.mode||'mcp')&&(c.agent||c.id)===d.owner)?.id||''
-    role.value=config.roles.find(r=>r.name===d.role)?.id||''
-    if(!d.owner)routeTo('manual')
-    if(!d.role)selectRole('follow')
-  }catch(e){error.value=errorText(e)}
-},{immediate:true})
 watch(()=>data.value.topic,(topic)=>{if(['delay','plan'].includes(topic))more.value=true})
 let userPicked=false,taskPicked=false,sequence=0,timeout:number|undefined
 function pickProject(value:string){
@@ -144,7 +113,7 @@ watch(project,async p=>{
 onBeforeUnmount(()=>{ctl.abort();sequence++;window.clearTimeout(timeout)})
 let sent='',requestId=''
 async function save(){
-  if(busy.value||finding.value)return
+  if(busy.value||finding.value||!ready.value)return
   error.value=''
   if(matching.value){
     window.clearTimeout(timeout)
@@ -158,7 +127,6 @@ async function save(){
   if(missing){error.value='请填写'+missing.label+'。';return}
   if(refs.value.some(r=>r.stale)){error.value='请移除失效的引用，重新选择资料。';return}
   if(props.source&&!refs.value.length){error.value='来源尚未确认，请核对关联资料。';return}
-  if(agent.value&&(!channel.value||!role.value)){error.value='请选择岗位与可用渠道。';return}
   if(agent.value&&!await confirm('将此项工作委派给「'+data.value.role+'」，渠道为「'+data.value.channel+'」。含 '+refs.value.length+' 段选定原文。确认委派？'))return
   const payload={kind,projectId:project.value,title:name.value.trim(),taskId:task.value,taskRevision:tasks.value.find(t=>t.id===task.value)?.revision,
     data:data.value,refs:refs.value.map(cleanRef),...revision(props.item)}
@@ -177,8 +145,8 @@ async function save(){
 
 <template>
   <SalesDialog :title="(item?'编辑':'新增')+labels[kind]" :subtitle="projectId?projectName:undefined" :busy="busy" :dirty="dirty"
-    :disabled="finding||!!sourceError" :primary="'保存'+(kind==='log'?'记录':'')" :error="error||sourceError" @cancel="emit('cancel')" @save="save">
-    <div class="sales-fields">
+    :disabled="finding||!!sourceError||!ready" :primary="'保存'+(kind==='log'?'记录':'')" :error="error||sourceError" @cancel="emit('cancel')" @save="save">
+    <div class="sales-fields" :class="{assignment:kind==='assignment'}">
       <UiField v-if="kind!=='profile'" :label="kind==='log'?'一句话记录':kind==='promise'?'承诺事项':kind==='assignment'?'委派事项':'标题'" class="span">
         <input v-model="name" data-focus required maxlength="240" :placeholder="kind==='log'?'今天推进了什么？可带项目名或 #任务编号':'简明描述事项'">
       </UiField>
@@ -187,16 +155,34 @@ async function save(){
         :class="{span:projectId}" @update:model-value="pickTask"/>
       <p class="span tip" v-if="initialTitle&&initialTitle.length>3240">长消息已截取前 3240 字，完整内容请查看原消息。</p>
       <p class="span muted" v-if="hint&&!projectId">{{hint}}</p>
-      <template v-if="agent&&routing">
-        <UiSelect label="员工岗位" :model-value="role" :options="routing.roles.map(r=>({value:r.id,label:r.name}))" @update:model-value="selectRole"/>
-        <UiSelect label="执行渠道" :model-value="channel" :options="routing.channels.map(r=>({value:r.id,label:r.name}))" @update:model-value="routeTo"/>
-        <p class="span tip">{{data.mode==='mcp'?'仅已授权的对应 MCP 客户端可以读取。':data.mode==='model'?'保存后在数字员工页确认调用模型。':'自行复制协作单，收到答复后登记成果。'}} 可在「售前工作 → 数字员工」添加岗位与渠道。</p>
+      <template v-if="kind==='assignment'">
+        <fieldset class="assignee-switch ui-field" :disabled="busy">
+          <legend>协作对象</legend>
+          <div>
+            <label v-for="option in targets" :key="option.value">
+              <input type="radio" name="target" :value="option.value" :checked="data.target===option.value"
+                @change="switchTarget(option.value);error=''">
+              <span><WorkspaceIcon :name="option.value==='agent'?'robot':'person'"/>{{option.label}}</span>
+            </label>
+          </div>
+        </fieldset>
+        <UiDate v-model="data.due" label="交付期限 *" :clearable="false"/>
+        <UiField v-if="!agent" class="span" label="接手人">
+          <input v-model="data.owner" required maxlength="120" placeholder="填写同事姓名">
+        </UiField>
+        <template v-else-if="routing">
+          <UiSelect label="员工岗位" :model-value="role" :options="routing.roles.map(r=>({value:r.id,label:r.name}))" @update:model-value="selectRole"/>
+          <UiSelect label="执行渠道" :model-value="channel" :options="routing.channels.map(r=>({value:r.id,label:r.name}))" @update:model-value="routeTo"/>
+        </template>
+        <p v-else-if="loading" class="span muted route-status" role="status">正在读取岗位和渠道…</p>
+        <p v-else class="span route-status" role="alert">{{loadError}} <button type="button" class="expand" @click="loadRouting">重试</button></p>
       </template>
       <template v-for="f in fieldsShown" :key="f.key">
         <UiDate v-if="f.date" v-model="data[f.key]" :label="f.label+(f.required?' *':'')" :clearable="!f.required" :max="f.key==='when'?today():undefined"/>
         <UiSelect v-else-if="f.options" v-model="data[f.key]" :options="f.options" :label="f.label"/>
-        <UiField v-else :label="f.label" :class="{span:f.wide}">
-          <textarea v-if="f.wide" v-model="data[f.key]" :required="f.required||required(f.key)" rows="3" :maxlength="f.max" :placeholder="f.placeholder"/>
+        <UiField v-else :label="kind==='assignment'&&!agent&&f.key==='instruction'?'补充说明':f.label" :class="{span:f.wide}">
+          <textarea v-if="f.wide" v-model="data[f.key]" :required="f.required||required(f.key)" :rows="kind==='assignment'?2:3" :maxlength="f.max"
+            :placeholder="kind==='assignment'&&!agent&&f.key==='instruction'?'需要转达的背景或注意事项（选填）':f.placeholder"/>
           <input v-else v-model="data[f.key]" :required="f.required" :maxlength="f.max" :placeholder="f.placeholder">
         </UiField>
       </template>
@@ -213,12 +199,25 @@ async function save(){
       <p v-if="finding" class="span muted">正在核对来源…</p>
       <SourcePicker v-if="project" v-model="refs" class="span" :project-id="project" :share="kind==='assignment'"/>
     </div>
-    <template #footer><span>{{kind==='log'&&task?'同步到所选任务进展，保留原任务状态。':kind==='poc'?'实测与验收分开记录。':kind==='assignment'?'保存后可预览协作单，不会自动发送。':'保留修改历史。'}}</span></template>
+    <template #footer><span>{{kind==='log'&&task?'同步到所选任务进展，保留原任务状态。':kind==='poc'?'实测与验收分开记录。':kind==='assignment'?handoff:'保留修改历史。'}}</span></template>
   </SalesDialog>
 </template>
 <style scoped>
 .sales-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
 .sales-fields>*{min-width:0}
+.assignment{gap:12px 14px}
+.assignee-switch{margin:0;padding:0;border:0;display:block}
+.assignee-switch legend{padding:0;margin-bottom:6px}
+.assignee-switch>div{display:flex;height:40px;padding:3px;gap:3px;border:1px solid var(--control-border);border-radius:8px;background:var(--control-bg)}
+.assignee-switch label{flex:1;position:relative;cursor:pointer}
+.assignee-switch input[type=radio]{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.assignee-switch span{display:flex;height:100%;align-items:center;justify-content:center;gap:6px;border-radius:5px;color:var(--muted)}
+.assignee-switch svg{width:16px;height:16px}
+.assignee-switch label:hover span{color:var(--text);background:var(--control-hover)}
+.assignee-switch :checked+span{color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--panel));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 32%,transparent)}
+.assignee-switch input:focus-visible+span{outline:2px solid var(--accent);outline-offset:1px}
+.route-status{min-height:64px;display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+.route-status[role=alert]{color:var(--red)}
 .span{grid-column:1/-1}
 .sales-fields p{margin:0;font-size:12px;line-height:1.65}
 .sales-fields textarea{resize:vertical;min-height:74px}

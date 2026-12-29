@@ -47,5 +47,5 @@ footer :deep(.ui-button){margin-left:auto;flex:none}
 .sales-scroll :deep(input[type="checkbox"]){width:16px;height:16px;flex:none;vertical-align:middle;margin:0 4px 0 0;accent-color:var(--accent);cursor:pointer}
 .sales-scroll :deep(label:has(input[type="checkbox"])){cursor:pointer;line-height:1.6}
 footer span[role=alert]{color:var(--red)}
-@media(max-width:520px){header,footer,.sales-scroll{padding:12px 14px}footer{gap:8px;flex-wrap:wrap}}
+@media(max-width:520px){header,footer,.sales-scroll{padding:12px 14px}footer{gap:8px;flex-wrap:wrap}footer>span{flex:1 1 0;min-width:0}}
 </style>
