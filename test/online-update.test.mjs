@@ -113,8 +113,8 @@ for(const mode of ['ready','crash','early-exit','timeout'])test('守护启动和
 });
 test('在线更新需要本机会话，拒绝外部操作，打开的工作台会阻止切换',async t=>{
   const root=setup(t);
-  let now=1e6,idle;
-  const updates={start:fn=>{idle=fn;},stop(){},command:()=>({supported:true})};
+  let now=1e6,idle,stops=0;
+  const updates={start:fn=>{idle=fn;},stop(){stops++;},command:()=>({supported:true})};
   const app=await startDesktopCandidate({workspace:join(root,'ws'),key:'isolated-test-1815',port:0,localRelease:true,updates,clock:()=>now});
   t.after(()=>app.close());
   const headers={origin:app.origin,'content-type':'application/json'};
@@ -130,4 +130,5 @@ test('在线更新需要本机会话，拒绝外部操作，打开的工作台�
   await stream.body.cancel();
   await new Promise(r=>setTimeout(r,50));
   assert.equal(idle(),false);now+=61000;assert.equal(idle(),true);
+  await app.close();assert.equal(stops,1);
 });

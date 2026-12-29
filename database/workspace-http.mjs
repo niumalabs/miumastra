@@ -376,13 +376,12 @@ export function createWorkspaceHttpServer(options,compose){
   if(localRelease)server.issueDesktopLaunch=sessions.issueDesktopLaunch;
   server.closeEventStreams=events.close;
   services.agents?.attach(server);
-  server.once('close',events.close);
+  server.once('close',()=>{events.close();if(updates)updates.stop();});
   if(attachmentService)server.once('close',attachmentService.close);
   services.attach?.(server);
   if(updates){
     // Active requests include all open workspace event streams. Never interrupt a live tab.
     server.once('listening',()=>updates.start(()=>requests===0&&clock()-lastActivity>=60000&&services.updateIdle()));
-    server.once('close',updates.stop);
   }
   return server;
 }
