@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <Security/Security.h>
+#import <ServiceManagement/ServiceManagement.h>
 #import <sys/stat.h>
 
 #if defined(NIUMA_LOCAL_RELEASE)
@@ -16,6 +17,9 @@ static NSTask *createTask(NSArray<NSString *> *args) {
     NSTask *task = [NSTask new];
     task.executableURL = [[NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Contents/Helpers"] URLByAppendingPathComponent:@"node"];
     NSURL *entry = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"workbench/database/rc-desktop-entry.mjs"];
+#if defined(NIUMA_LOCAL_RELEASE)
+    if(args.count==0)entry=[NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"workbench/database/standard-entry.mjs"];
+#endif
     task.arguments = [@[entry.path] arrayByAddingObjectsFromArray:args];
     task.environment = @{@"HOME":NSHomeDirectory(),@"PATH":@"/usr/bin:/bin",@"TMPDIR":NSTemporaryDirectory()};
 #if defined(NIUMA_LOCAL_RELEASE)
@@ -25,6 +29,7 @@ static NSTask *createTask(NSArray<NSString *> *args) {
 #endif
     return task;
 }
+#if !defined(NIUMA_LOCAL_RELEASE)
 static NSString *makeKey(void) {
     uint8_t bytes[18];
     if(SecRandomCopyBytes(kSecRandomDefault,sizeof(bytes),bytes)!=errSecSuccess)return nil;
@@ -33,6 +38,7 @@ static NSString *makeKey(void) {
     return key;
 }
 
+#endif
 #if defined(NIUMA_LOCAL_RELEASE)
 static NSImage *menuCompass(void) {
     NSURL *url=[NSBundle.mainBundle URLForResource:@"MenuCompass" withExtension:@"png"];
@@ -44,7 +50,7 @@ static NSImage *menuCompass(void) {
 }
 #endif
 
-@interface RCLauncher : NSObject <NSApplicationDelegate>
+@interface RCLauncher : NSObject <NSApplicationDelegate, NSMenuDelegate>
 @property(nonatomic,strong) NSURL *support;
 @property(nonatomic,strong) NSString *key;
 @property(nonatomic,strong) NSTask *server;
@@ -69,13 +75,45 @@ static NSImage *menuCompass(void) {
         NSMenuItem *item=[[NSMenuItem alloc] initWithTitle:row[0] action:NSSelectorFromString(row[1]) keyEquivalent:row[2]];
         item.target=self;[menu addItem:item];
     }
+#if defined(NIUMA_LOCAL_RELEASE)
+    NSMenuItem *login=[[NSMenuItem alloc] initWithTitle:@"登录时自动启动" action:@selector(toggleLogin:) keyEquivalent:@""];
+    login.target=self;
+    [menu insertItem:login atIndex:1];
+    [menu insertItem:NSMenuItem.separatorItem atIndex:2];
+    menu.delegate=self;
+#endif
     return menu;
 }
+#if defined(NIUMA_LOCAL_RELEASE)
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+    NSMenuItem *item=[menu itemAtIndex:1];
+    SMAppServiceStatus status=SMAppService.mainAppService.status;
+    item.state=status==SMAppServiceStatusEnabled?NSControlStateValueOn:NSControlStateValueOff;
+    item.title=status==SMAppServiceStatusRequiresApproval?@"登录启动 · 前往系统设置允许":@"登录时自动启动";
+}
+- (void)toggleLogin:(id)sender {
+    SMAppService *service=SMAppService.mainAppService;
+    if(service.status==SMAppServiceStatusRequiresApproval){
+        [SMAppService openSystemSettingsLoginItems];return;
+    }
+    NSError *error=nil;
+    BOOL ok=service.status==SMAppServiceStatusEnabled?[service unregisterAndReturnError:&error]:[service registerAndReturnError:&error];
+    if(!ok)[self alert:@"未能更改登录启动" detail:error.localizedDescription?:@"请在系统设置中检查登录项。"];
+    else if(service.status==SMAppServiceStatusRequiresApproval)[SMAppService openSystemSettingsLoginItems];
+}
+- (void)wake:(NSNotification *)note {
+    if(self.quitting)return;
+    if(self.ready&&self.server.running)
+        [self.lifetime writeData:[@"WAKE\n" dataUsingEncoding:NSUTF8StringEncoding] error:NULL];
+    else if(!self.server)[self start];
+}
+#endif
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     NSMenu *main=[NSMenu new];NSMenuItem *item=[[NSMenuItem alloc] initWithTitle:AppLabel action:nil keyEquivalent:@""];
     item.submenu=[self actions];[main addItem:item];NSApp.mainMenu=main;
 #if defined(NIUMA_LOCAL_RELEASE)
     self.status=[NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(wake:) name:NSWorkspaceDidWakeNotification object:nil];
     self.status.button.image=menuCompass();
     self.status.button.imagePosition=NSImageOnly;
     self.status.button.toolTip=@"牛马罗盘";
@@ -99,11 +137,15 @@ static NSImage *menuCompass(void) {
 }
 - (void)start {
     if(self.server||self.quitting)return;
+#if !defined(NIUMA_LOCAL_RELEASE)
     self.key=makeKey();if(!self.key){[self alert:@"无法生成登录口令" detail:@"请重新打开罗盘。"];return;}
+#endif
     NSTask *task=createTask(@[]);
+#if !defined(NIUMA_LOCAL_RELEASE)
     NSMutableDictionary *env=[task.environment mutableCopy];
     env[@"NIUMA_RC_DESKTOP_WORKSPACE"]=[self.support URLByAppendingPathComponent:@"workspace" isDirectory:YES].path;
     env[@"NIUMA_RC_DESKTOP_KEY"]=self.key;task.environment=env;
+#endif
     NSPipe *input=[NSPipe pipe],*output=[NSPipe pipe],*errors=[NSPipe pipe];
     task.standardInput=input;task.standardOutput=output;task.standardError=errors;
     self.server=task;self.lifetime=input.fileHandleForWriting;self.ready=NO;

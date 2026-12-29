@@ -100,7 +100,7 @@ install -m 644 "$project/vendor/LICENSE-CMaps.txt" "$bundle/Resources/CMaps-LICE
 install -m 644 "$project/vendor/LICENSE-fflate.txt" "$bundle/Resources/fflate-LICENSE.txt"
 install -m 644 "$desktop/$guide" "$stage/distribution/使用说明.txt"
 /usr/bin/clang "${flags[@]}" -mmacosx-version-min=13.5 -fobjc-arc -Wall -fmodules-cache-path="$stage/clang-cache" \
-  -framework AppKit -framework Security "$desktop/RCLauncher.m" -o "$bundle/MacOS/NiumaCompass"
+  -framework AppKit -framework Security -framework ServiceManagement "$desktop/RCLauncher.m" -o "$bundle/MacOS/NiumaCompass"
 icon_args=("$stage/AppIcon.iconset" "$stage/Fallback.icns")
 if [[ "${NIUMA_LOCAL_RELEASE:-0}" == "1" ]]; then icon_args+=("$bundle/Resources/MenuCompass.png");fi
 /usr/bin/swift -module-cache-path "$stage/swift-cache" -Xcc "-fmodules-cache-path=$stage/swift-cache" "$desktop/AppIcon.swift" "${icon_args[@]}"

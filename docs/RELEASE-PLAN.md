@@ -465,3 +465,22 @@ R17-00 至 R17-09 · Codex / feature/1.7 · 基于 1d893dc，代码 ce91e32，�
 | 编号 | 负责人 / 分支 | 状态 | 范围与验收 |
 | --- | --- | --- | --- |
 | R18-28 | Codex · `feature/1.8` | 签名包验收通过，跨机待验 | 程序提交 `f1747d5`。使用 1.8.15 的检查器和服务演练升级，保持两台 Mac 的自动更新入口。[发布记录](ENGINEERING-ROADMAP.md#r18-ota-1816) |
+
+
+<a id="ota-restart"></a>
+### 更新就绪与重启（未发布）
+
+| 编号 | 负责人 / 分支 | 状态 | 范围与验收 |
+| --- | --- | --- | --- |
+| R18-29 | Codex · `feature/1.8` | 隔离验证通过，待发布 | 更新就绪全局提示，重新启动时优先离线验证安装，保留空闲安装和失败回退。[开发记录](ENGINEERING-ROADMAP.md#r18-ota-restart) |
+| R18-30 | Codex · `feature/1.8` | 隔离验证通过，待发布 | 开物按能力授权，统一项目范围，跨项目读写隔离和响应式验证。[开发记录](ENGINEERING-ROADMAP.md#r18-praxis-scope) |
+| R18-31 | Codex · `feature/1.8` | 隔离验证通过，待发布 | 开物全局托管预设、切换授权范围、有效期与撤权验证。[开发记录](ENGINEERING-ROADMAP.md#r18-praxis-global) |
+| R18-32 | Codex · `feature/1.8` | 本机已安装，待切换 | 1.8.17 Apple Silicon 本机启动器更新，保留工作区、运行中的服务及旧版本。[验证记录](ENGINEERING-ROADMAP.md#r18-local-1817) |
+| R18-33 | Codex · `feature/1.8` | 本机已安装，待切换 | 1.8.18 MCP 项目查询、纪要与协作记录、开物直连技能及售前数字员工 2.0。[验证记录](ENGINEERING-ROADMAP.md#r18-praxis-2) |
+
+### 标准版 1.8.19 / 1.8.20
+
+| 编号 | 负责人 / 分支 | 状态 | 范围与验收 |
+| --- | --- | --- | --- |
+| R18-34 | Codex · feature/1.8 | 隔离验证通过 | 标准菜单栏 App、登录启动、唤醒、独立 MCP 和签名在线升级 |
+| R18-35 | Codex · feature/1.8 | 开发中 | 更新回退与兼容、双机和恢复回归、布局与开物验收、标准版切换 |

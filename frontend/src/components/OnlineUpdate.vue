@@ -15,7 +15,7 @@ const messages:Record<string,string>={
   available:'有新版本',verifying:'正在验证更新…',ready:'已就绪',switching:'正在重启…',
   rollback:'新版启动失败，已恢复旧版',schema:'新版需要迁移数据，已暂停更新',
   rejected:'更新未通过安全校验',invalid:'新版自检失败，已保留当前版本',offline:'暂时无法连接更新服务',
-  unpublished:'暂无可用的正式版本',changed:'版本已切换，请重新打开启动器',settings:'未能保存偏好，请检查目录权限'
+  unpublished:'暂无可用的正式版本',changed:'版本已切换，请重新打开罗盘',settings:'未能保存偏好，请检查目录权限'
 }
 const tone=computed(()=>{
   if(['current','ready'].includes(phase.value))return 'ok'

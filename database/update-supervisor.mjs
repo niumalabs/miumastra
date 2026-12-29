@@ -1,4 +1,4 @@
-// The stable terminal parent keeps the old pointer until the new backend is listening.
+// The stable desktop parent keeps the old pointer until the new backend is listening.
 import {readFileSync} from 'node:fs';
 import {spawn} from 'node:child_process';
 import {join} from 'node:path';
@@ -8,19 +8,25 @@ import {atomic} from './cloud-files.mjs';
 import {currentRelease,generationPattern} from './update-install.mjs';
 import {newer} from './update-feed.mjs';
 
-export async function supervise(root,timeout=45000,stability=5000){
+export async function supervise(root,timeout=45000,stability=5000,native){
   let generation=await currentRelease(root),previous,background=false,stopping=false,child;
   let launch;
+  if(native?.pending&&generationPattern.test(native.pending)&&newer(native.pending.split('-')[0],generation.split('-')[0])){
+    previous=generation;
+    generation=native.pending;
+    background=true;
+  }
   const stop=()=>{stopping=true;child?.kill('SIGTERM');};
   const signals=['SIGINT','SIGHUP','SIGTERM'];
   signals.forEach(s=>process.on(s,stop));
+  native?.signal?.addEventListener('abort',stop,{once:true});
   try{
-    while(!stopping){
+    while(!stopping&&!native?.signal?.aborted){
       const dir=join(root,'releases',generation);
       const result=await new Promise(resolve=>{
         let requested,ready=false,expired=false,timer,settling;
-        child=spawn(join(dir,'node'),[join(dir,'workbench/database/local-command-entry.mjs'),...background?['--background']:[]],{
-          stdio:['inherit','inherit','inherit','ipc'],env:{HOME:process.env.HOME,TMPDIR:process.env.TMPDIR,
+        child=spawn(join(dir,'node'),[join(dir,'workbench/database',native?'standard-backend.mjs':'local-command-entry.mjs'),...background?['--background']:[]],{
+          stdio:[native?'ignore':'inherit','inherit','inherit','ipc'],env:{HOME:process.env.HOME,TMPDIR:process.env.TMPDIR,
             PATH:'/usr/bin:/bin',NIUMA_LOCAL_GENERATION:generation,NIUMA_RESTART:'1'}
         });
         const committed=()=>{
@@ -28,6 +34,7 @@ export async function supervise(root,timeout=45000,stability=5000){
           clearTimeout(timer);
           if(launch&&child.connected)child.send({...launch,committed:generation});
           launch=undefined;
+          native?.ready(child);
         };
         if(previous)timer=setTimeout(()=>{expired=true;child.kill('SIGKILL');},timeout);
         child.on('message',message=>{
@@ -53,6 +60,7 @@ export async function supervise(root,timeout=45000,stability=5000){
         child.on('error',()=>{if(!child.pid){clearTimeout(timer);resolve({code:1});}});
         child.once('exit',code=>{clearTimeout(timer);clearTimeout(settling);resolve({code,ready,requested});});
       });
+      native?.detached();
       child=undefined;
       if(stopping)return 0;
       if(previous&&!result.ready){
@@ -67,7 +75,7 @@ export async function supervise(root,timeout=45000,stability=5000){
       previous=generation;generation=result.requested;background=true;
     }
     return 0;
-  }finally{signals.forEach(s=>process.off(s,stop));}
+  }finally{native?.signal?.removeEventListener('abort',stop);signals.forEach(s=>process.off(s,stop));}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   supervise(join(homedir(),'Library/Application Support/牛马罗盘本地版/launcher'))

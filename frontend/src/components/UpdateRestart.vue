@@ -25,12 +25,12 @@ function close(){if(!update.restarting)update.confirming=false}
       </div>
     </div>
     <p id="restart-detail" :role="update.problem?'alert':'status'">
-      <template v-if="update.restarting">请保持终端运行，更新后本页会自动刷新。</template>
+      <template v-if="update.restarting">正在切换版本，完成后本页会自动刷新。</template>
       <template v-else-if="update.problem">{{update.problem}}</template>
       <template v-else-if="!update.ready">请重新检查更新。</template>
       <template v-else-if="workspace.busy||workspace.editing">请先保存工作，等待当前操作完成。</template>
       <template v-else-if="update.state?.restartable">请先保存工作，重启后本页自动刷新。</template>
-      <template v-else>保存工作并退出启动器，下次从桌面启动罗盘时会自动安装。</template>
+      <template v-else>保存工作并退出罗盘，下次打开时会自动安装。</template>
     </p>
     <footer v-if="!update.restarting">
       <UiButton autofocus @click="close">{{update.ready&&update.state?.restartable?'稍后':'知道了'}}</UiButton>

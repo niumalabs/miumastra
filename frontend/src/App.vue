@@ -167,7 +167,7 @@ function resumeWorkspace(){
    if(!store.checking&&!store.busy&&!store.editing)void store.refresh(true,true)
    return
  }
- if(localLaunch&&subscription?.source.readyState===2)subscribe()
+ if(localLaunch&&(!subscription||subscription.source.readyState===2))subscribe()
  refresh()
 }
 onMounted(()=>{
@@ -210,7 +210,7 @@ async function connect(){if(await store.login(key.value))key.value=''}
         </RouterLink>
       </div>
       <h1>{{ store.checking ? '正在连接工作台' : '连接本机工作台' }}</h1>
-      <p v-if="!store.checking&&localLaunch" class="muted">请通过桌面「启动牛马罗盘」重新打开工作台。</p>
+      <p v-if="!store.checking&&localLaunch" class="muted">请重新打开牛马罗盘，或从菜单栏选择「打开工作台」。</p>
       <form v-if="!store.checking&&!localLaunch" class="auth-form" @submit.prevent="connect">
         <label class="ui-field"><span>预览口令</span><input v-model="key" type="password" autocomplete="current-password" required autofocus></label>
         <UiButton type="submit" variant="primary" :disabled="store.busy">{{ store.busy ? '连接中…' : '连接' }}</UiButton>

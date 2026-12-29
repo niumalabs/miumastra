@@ -54,7 +54,7 @@ function deadline(minutes,prior,now){
 
 export function createPraxisAccess(home,credential,clock=Date.now){
   const path=pairingPath(home);
-  const command=join(home,'launcher','开物连接.zsh');
+  const command=join(home,process.env.NIUMA_STANDARD_APP==='1'?'standard':'launcher','开物连接.zsh');
   const transport=praxisTransport(home);
   let pending=false,offline=false,dispatch;
   function attach(server,handler){

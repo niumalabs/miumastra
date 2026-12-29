@@ -381,6 +381,11 @@ export function createWorkspaceHttpServer(options,compose){
   if(localRelease)server.issueDesktopLaunch=sessions.issueDesktopLaunch;
   if(updates)server.resumeDesktopSession=sessions.resumeDesktopSession;
   server.closeEventStreams=events.close;
+  server.wakeWorkspace=()=>{
+    // Expire stale streams so browsers reconnect with their own existing sessions.
+    events.close();
+    services.cloud?.cycle();
+  };
   services.agents?.attach(server);
   server.once('close',()=>{events.close();if(updates)updates.stop();});
   if(attachmentService)server.once('close',attachmentService.close);
