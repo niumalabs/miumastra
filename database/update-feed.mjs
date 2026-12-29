@@ -37,7 +37,7 @@ async function request(url,fetcher,signal){
   }
   throw Error('redirect');
 }
-export async function latest({fetcher=fetch,key=updateKey,signal}={}){
+export async function latest({fetcher=fetch,key=updateKey,signal,onVerified}={}){
   const res=await request(base+'latest/download/niuma-stable.json',fetcher,AbortSignal.any([AbortSignal.timeout(20000),...signal?[signal]:[]]));
   let size=0;
   const chunks=[];
@@ -45,7 +45,10 @@ export async function latest({fetcher=fetch,key=updateKey,signal}={}){
     if((size+=chunk.length)>8192)throw Error('size');
     chunks.push(chunk);
   }
-  return verifyManifest(JSON.parse(Buffer.concat(chunks).toString('utf8')),key);
+  const envelope=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const manifest=verifyManifest(envelope,key);
+  onVerified?.(envelope);
+  return manifest;
 }
 export async function download(m,path,{fetcher=fetch,signal,progress=()=>{}}={}){
   const res=await request(base+'download/'+m.version+'/'+m.asset,fetcher,AbortSignal.any([AbortSignal.timeout(600000),...signal?[signal]:[]]));

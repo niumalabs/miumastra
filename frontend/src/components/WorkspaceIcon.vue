@@ -29,6 +29,7 @@ const paths:Record<string,string> = {
   sort:'<path d="M5 4h14M5 9h11M5 14h8M5 19h5"/>',
   filter:'<path d="M4 6h16M7 12h10m-7 6h4"/><circle cx="8" cy="6" r="1.5" fill="currentColor"/>',
   down:'<path d="m6 9 6 6 6-6"/>',
+  restart:'<path d="M4 10a8 8 0 1 1 1.7 7M4 4v6h6"/>',
   download:'<path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/>',
   external:'<path d="M13 5h6v6m0-6-8 8m7 1v5H5V6h5"/>',
   more:'<circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="19" cy="12" r="1" fill="currentColor"/>',

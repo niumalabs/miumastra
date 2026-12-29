@@ -135,11 +135,21 @@ async function main(){
   const background=process.argv.includes('--background');
   const updates=process.send&&process.platform==='darwin'&&process.arch==='arm64'?createOnlineUpdate({
     root:join(support,'launcher'),generation,
-    async activate(upgrade){
+    restartable:process.env.NIUMA_RESTART==='1',
+    async activate(upgrade,resumeDigest){
       await active.close();
-      process.send({upgrade});
+      process.send({upgrade,resumeDigest});
     }
   }):undefined;
+  if(!prior&&!background&&updates&&process.env.NIUMA_RESTART==='1'){
+    const upgrade=await updates.resume();
+    if(upgrade){
+      console.log('已复检更新，正在启动 v'+upgrade.split('-')[0]);
+      process.send({ready:generation});
+      process.send({upgrade,reopen:true});
+      return;
+    }
+  }
   const options={ipcDir,updates,workspace:join(support,'workspace'),browserOpen:url=>{
     const child=spawn('/usr/bin/open',[url],{stdio:'ignore'});
     child.once('error',()=>console.error('没有自动打开浏览器，请重新点启动文件。'));
@@ -155,6 +165,14 @@ async function main(){
   for(const signal of ['SIGINT','SIGTERM','SIGHUP'])process.once(signal,()=>void active.close());
   console.log('牛马罗盘 v'+localDesktopRelease.version+' 已启动：'+active.app.origin+'/');
   console.log('这个终端窗口负责运行服务。可关闭浏览器；退出服务请在此按 Control-C。');
+  if(background&&process.send&&process.env.NIUMA_RESTART==='1'){
+    process.once('message',message=>{
+      if(message?.committed!==generation||!message.reopen&&!message.resumeDigest)return;
+      if(message.reopen)active.open();
+      else active.app.resumeDesktopSession?.(message.resumeDigest);
+    });
+    process.channel.unref();
+  }
   process.send?.({ready:generation});
   if(!background)active.open();
 }

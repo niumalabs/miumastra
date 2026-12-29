@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed,nextTick,onMounted,onUnmounted,ref,shallowRef,watch } from 'vue'
 import { RouterLink,useRoute,useRouter,type RouteLocationNormalizedLoaded } from 'vue-router'
+import UpdateRestart from './components/UpdateRestart.vue'
+import {useOnlineUpdate} from './stores/online-update'
 import UiButton from './components/UiButton.vue'
 import WorkspaceIcon from './components/WorkspaceIcon.vue'
 import WorkspaceEmblem from './components/WorkspaceEmblem.vue'
@@ -30,6 +32,10 @@ watch(()=>store.noticeVersion,(_,__,onCleanup)=>{
   onCleanup(()=>window.clearTimeout(timeout))
 })
 const localLaunch=typeof document!=='undefined'&&document.body.dataset.niumaLocalLaunch==='true'
+const update=useOnlineUpdate()
+function checkUpdateStatus(){
+ if(localLaunch&&store.authenticated&&!document.hidden&&update.state?.supported!==false)void update.run()
+}
 if(localLaunch)useCloudPreferences(()=>store.authenticated)
 const version=typeof document!=='undefined'?document.body.dataset.niumaVersion??'v1.3.0-rc.6':'v1.3.0-rc.6'
 const key=ref(''), connected=ref(false), navigationOpen=ref(false),navRef=ref<HTMLElement>()
@@ -93,7 +99,8 @@ function refresh() {store.minute=beijing();queue?.notify()}
 function disconnect() {subscription?.close();subscription=null;queue?.stop();queue=null;connected.value=false}
 function subscribe() {
   disconnect()
-  if(!store.authenticated)return
+  if(!store.authenticated||update.restarting)return
+  checkUpdateStatus()
   queue=createWorkspaceRefreshQueue({
     canRefresh:()=>store.authenticated&&!store.editing&&!store.busy&&!document.hidden&&!document.activeElement?.matches('input, textarea, select')&&!document.activeElement?.closest('.ui-popover,.picker-panel'),
     refresh:()=>store.refresh(false,true)
@@ -153,7 +160,8 @@ function closeWideNavigation(){
  if(navigationOpen.value&&window.matchMedia('(min-width:641px)').matches)navigationOpen.value=false
 }
 function resumeWorkspace(){
- if(document.hidden)return
+ if(document.hidden||update.restarting)return
+ checkUpdateStatus()
  if(localLaunch&&!store.authenticated){
    // A new launcher tab may have established a valid session since the last check.
    if(!store.checking&&!store.busy&&!store.editing)void store.refresh(true,true)
@@ -166,6 +174,8 @@ onMounted(()=>{
  let lastTick=Date.now()
  void store.refresh(true,true)
  timer=setInterval(()=>{
+   if(update.restarting)return
+   checkUpdateStatus()
    const now=Date.now()
    store.minute=beijing()
    if(localLaunch&&now-lastTick>30000&&!document.hidden){
@@ -253,7 +263,10 @@ async function connect(){if(await store.login(key.value))key.value=''}
     <main class="classic-main" :data-page="activeName" :inert="navigationOpen">
       <header class="classic-topbar">
         <div class="classic-crumb"><button ref="navigationToggle" class="classic-icon classic-mobile-toggle" aria-label="切换导航" aria-controls="sidebar-navigation" :aria-expanded="navigationOpen" type="button" @click="toggleNavigation(!navigationOpen)"><WorkspaceIcon name="menu"/></button><span class="classic-crumb-icon"><WorkspaceIcon name="panels"/></span><span class="classic-crumb-root">工作台</span><span class="classic-crumb-divider">/</span><strong :title="currentTitle">{{ currentTitle }}</strong></div>
-        <div class="classic-top-actions"><RouterLink class="classic-icon" :to="{name:'operations'}" aria-label="提醒中心" title="提醒与运行"><WorkspaceIcon name="bell"/></RouterLink></div>
+        <div class="classic-top-actions">
+          <button v-if="localLaunch&&update.ready" class="update-ready" type="button" @click="update.prompt"
+            :aria-label="'v'+update.state?.available+' 更新已就绪'"><WorkspaceIcon name="checkcircle"/><span>v{{update.state?.available}}</span>更新就绪</button>
+          <RouterLink class="classic-icon" :to="{name:'operations'}" aria-label="提醒中心" title="提醒与运行"><WorkspaceIcon name="bell"/></RouterLink></div>
       </header>
       <div v-if="store.busy" class="workspace-progress" role="status" aria-label="正在处理"></div>
       <div v-if="noticeVisible" class="classic-notice workspace-notice" :class="{'is-error':store.error}">
@@ -265,6 +278,7 @@ async function connect(){if(await store.login(key.value))key.value=''}
         <WorkspacePage v-if="activeRoute" :route="activeRoute" :key="activeName"/>
       </div>
     </main>
+    <UpdateRestart v-if="localLaunch" :disconnect="disconnect" :reconnect="subscribe"/>
     <TaskSearchDialog ref="searchBox"/>
     <dialog ref="settingsDialog" class="classic-dialog is-settings" aria-label="个人设置" @cancel.prevent="closeSettings">
       <SettingsPage v-if="route.name==='settings'" @close="closeSettings"/>

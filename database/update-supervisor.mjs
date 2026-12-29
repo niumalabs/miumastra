@@ -10,6 +10,7 @@ import {newer} from './update-feed.mjs';
 
 export async function supervise(root,timeout=45000,stability=5000){
   let generation=await currentRelease(root),previous,background=false,stopping=false,child;
+  let launch;
   const stop=()=>{stopping=true;child?.kill('SIGTERM');};
   const signals=['SIGINT','SIGHUP','SIGTERM'];
   signals.forEach(s=>process.on(s,stop));
@@ -20,25 +21,34 @@ export async function supervise(root,timeout=45000,stability=5000){
         let requested,ready=false,expired=false,timer,settling;
         child=spawn(join(dir,'node'),[join(dir,'workbench/database/local-command-entry.mjs'),...background?['--background']:[]],{
           stdio:['inherit','inherit','inherit','ipc'],env:{HOME:process.env.HOME,TMPDIR:process.env.TMPDIR,
-            PATH:'/usr/bin:/bin',NIUMA_LOCAL_GENERATION:generation}
+            PATH:'/usr/bin:/bin',NIUMA_LOCAL_GENERATION:generation,NIUMA_RESTART:'1'}
         });
+        const committed=()=>{
+          ready=true;
+          clearTimeout(timer);
+          if(launch&&child.connected)child.send({...launch,committed:generation});
+          launch=undefined;
+        };
         if(previous)timer=setTimeout(()=>{expired=true;child.kill('SIGKILL');},timeout);
         child.on('message',message=>{
           if(stopping||expired)return;
           if(!ready&&!settling&&message?.ready===generation){
-            if(!previous)ready=true;
+            if(!previous)committed();
             else settling=setTimeout(()=>{
               if(stopping||expired)return;
               try{
                 if(readFileSync(join(root,'active-release'),'utf8').trim()!==previous)throw Error('changed');
                 atomic(join(root,'active-release'),generation+'\n');
-                ready=true;
-                clearTimeout(timer);
+                committed();
               }catch{expired=true;child.kill('SIGTERM');}
             },stability);
           }
           if(ready&&typeof message?.upgrade==='string'&&generationPattern.test(message.upgrade)&&
-             newer(message.upgrade.split('-')[0],generation.split('-')[0]))requested=message.upgrade;
+             newer(message.upgrade.split('-')[0],generation.split('-')[0])){
+            requested=message.upgrade;
+            launch=message.reopen===true?{reopen:true}:typeof message.resumeDigest==='string'&&
+              /^[0-9a-f]{64}$/.test(message.resumeDigest)?{resumeDigest:message.resumeDigest}:undefined;
+          }
         });
         child.on('error',()=>{if(!child.pid){clearTimeout(timer);resolve({code:1});}});
         child.once('exit',code=>{clearTimeout(timer);clearTimeout(settling);resolve({code,ready,requested});});

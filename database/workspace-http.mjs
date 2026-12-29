@@ -129,6 +129,7 @@ export function createWorkspaceHttpServer(options,compose){
   let requests=0,lastActivity=clock();
   const server=createServer(async(req,res)=>{
     if(updates){
+      if(updates.status?.().phase==='switching'){res.writeHead(503);res.end();return;}
       requests++;
       res.once('close',()=>{requests--;lastActivity=clock();});
     }
@@ -176,6 +177,10 @@ export function createWorkspaceHttpServer(options,compose){
         if(!updates)return send(200,{supported:false});
         const body=req.method==='POST'?await readBody(req,512):{action:'status'};
         if(!sessions.active(token))fail(401,'请重新打开工作台');
+        if(body?.action==='restart'&&updates.restart){
+          const idle=()=>requests===1&&services.updateIdle()&&sessions.active(token);
+          return send(200,await updates.restart(body.version,idle,res,sha(token).toString('hex')));
+        }
         return send(200,updates.command(body));
       }
       if(services.cloud&&pathname==='/api/settings/cloud'){
@@ -374,6 +379,7 @@ export function createWorkspaceHttpServer(options,compose){
   });
   // Issuance is available only to the parent desktop launcher through its private pipes, never HTTP.
   if(localRelease)server.issueDesktopLaunch=sessions.issueDesktopLaunch;
+  if(updates)server.resumeDesktopSession=sessions.resumeDesktopSession;
   server.closeEventStreams=events.close;
   services.agents?.attach(server);
   server.once('close',()=>{events.close();if(updates)updates.stop();});

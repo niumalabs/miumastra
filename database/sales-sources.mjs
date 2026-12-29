@@ -5,12 +5,12 @@ const key=r=>r.kind+':'+r.id;
 const address=r=>JSON.stringify([r.kind,r.id,r.position??null]);
 const types=['meeting','message','task','project','progress','attachment'];
 export function createSalesSources(assistant){
-  function lookup({projectId='',q='',kind='',page=1,from='',until='',id='',position,unlinked=false,originalProgress=false},strict=false,includeSales=false){
+  function lookup({projectId='',q='',kind='',page=1,from='',until='',id='',position,unlinked=false,originalProgress=false},strict=false,includeSales=false,includeTasks=true){
     if(kind&&!(types.includes(kind)||includeSales&&['log','promise'].includes(kind))||id&&!kind||position!=null&&(!Number.isSafeInteger(position)||position<0||!id||kind!=='attachment'))
       fail(400,'请核对资料类型和段落编号');
     const manual=!strict&&unlinked&&['meeting','message'].includes(kind);
     const {items,...stats}=assistant.search({q,projectId:manual?'':projectId,kind,from,until,page},
-      {source:true,includeSales,originalProgress,strict:strict||!manual,manualProject:manual?projectId:'',raw:true,ids:id?new Set([kind+':'+str(id,240,true)]):null,
+      {source:true,includeSales,includeTasks,originalProgress,strict:strict||!manual,manualProject:manual?projectId:'',raw:true,ids:id?new Set([kind+':'+str(id,240,true)]):null,
         positions:position!=null?new Map([[id,position]]):null});
     const list=items.map(r=>{
       const body=r.body||r.title,term=q.trim().toLowerCase().split(/\s+/).find(t=>body.toLowerCase().includes(t));
@@ -67,5 +67,11 @@ export function createSalesSources(assistant){
         location:row.location||'',title:row.title,date:row.date,group:row.group,page:row.page,unlinked:!row.projects.length,stale:false};
     });
   }
-  return {lookup,resolve,prepare};
+  function meetingMinutes(projectId,id){
+    const [meeting]=assistant.search({kind:'meeting',projectId},
+      {source:true,strict:true,raw:true,ids:new Set(['meeting:'+id])}).items;
+    if(!meeting)fail(404,'当前范围内找不到这份纪要');
+    return meeting;
+  }
+  return {lookup,resolve,prepare,meetingMinutes};
 }

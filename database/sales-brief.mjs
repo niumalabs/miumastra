@@ -33,12 +33,12 @@ export function createSalesBrief(db,{tasks,catalog,reports,records,sources,clock
     items.sort((a,b)=>a.priority-b.priority||a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
     return {today,total:items.length,items:items.slice(0,3)};
   }
-  function brief({projectId},{external=false,entries,prepared}={}){
+  function brief({projectId},{external=false,entries,prepared,includeTasks=true}={}){
     const p=records.project(projectId),today=beijing(clock());
     const members=new Set(tasks.list({projectId,includeClosed:true}).map(t=>t.id));
     const list=(entries??records.all(projectId)).filter(r=>!r.archived&&r.data.visibility!=='personal'&&(!external||!r.taskId||members.has(r.taskId)));
     const replaced=new Set(list.map(r=>r.data.supersedes).filter(Boolean));
-    const active=tasks.list({projectId}).filter(open).sort(byDue);
+    const active=includeTasks?tasks.list({projectId}).filter(open).sort(byDue):[];
     const notes=list.filter(r=>r.kind==='log'&&r.data.when<=today&&!replaced.has(r.id)).sort((a,b)=>b.data.when.localeCompare(a.data.when)||b.updatedAt-a.updatedAt);
     const profile=list.find(r=>r.kind==='profile')?.data||{};
     const milestones=list.filter(r=>r.kind==='promise'&&['open','delivered'].includes(r.phase))

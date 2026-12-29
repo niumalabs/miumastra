@@ -1,2 +1,2 @@
 // Stable loopback address for the independent macOS local release.
-export const localDesktopRelease=Object.freeze({port:65432,version:'1.8.16',build:18016});
+export const localDesktopRelease=Object.freeze({port:65432,version:'1.8.18',build:18018});

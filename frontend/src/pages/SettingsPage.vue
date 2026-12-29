@@ -29,7 +29,7 @@ const tabs=[
   {key:'automation',label:'测试与授权',icon:'checkcircle',group:'智能助手',hint:'AI 自动化 后台 连接测试'},
   {key:'backup',label:desktop?'iCloud 与备份':'数据与备份',icon:desktop?'cloud':'archive',group:'数据与安全',hint:'导出 恢复 导入 JSON iCloud 云盘 资料库 校验 换机 备份 同步 配对 主设备 Mac mini 设备与同步 数据与备份'},
   ...(desktop?[{key:'agents',label:'Agent 接入',icon:'settings',group:'数据与安全',hint:'开物 Praxis MCP 只读 读写 授权 有效期 长期 凭证 权限'}] as const:[]),
-  {key:'about',label:'关于牛马罗盘',icon:'info',group:'',hint:'版本 帮助 软件更新 自动更新 GitHub'}
+  {key:'about',label:'关于牛马罗盘',icon:'info',group:'',hint:'版本 软件更新 自动更新 重启'}
 ] as const
 type Tab=typeof tabs[number]['key']
 const route=useRoute()
@@ -126,13 +126,25 @@ function moveTab(event:KeyboardEvent){
         <NotificationPlanSettings v-else-if="current==='notify'||current==='reports'" :reports="current==='reports'" @connect="select('connections')" @model="select('routes')" @dirty="planDirty=$event"/>
         <ModelSettings v-else-if="modelTab" :view="modelTab" @dirty="modelDirty=$event"/>
         <section v-else-if="current==='about'" class="about">
-          <h2>牛马罗盘 {{version}}</h2>
-          <p>{{desktop?'本机正式版':'独立测试环境'}} · 个人工作台</p>
+          <div class="about-brand">
+            <img v-if="desktop" :src="'/compass-mark.svg'" alt="" width="56" height="56">
+            <h2>牛马罗盘<span>{{desktop?'当前版本':'测试版本'}} {{version}}</span></h2>
+            <svg aria-hidden="true" class="dial" viewBox="0 0 360 160" fill="none">
+              <g transform="translate(236 80)" stroke="currentColor">
+                <circle r="128" opacity=".13"/><circle r="99" opacity=".25"/>
+                <circle r="91" stroke-width="7" stroke-dasharray="1 4.956" opacity=".5"/>
+                <circle r="87" stroke-width="14" stroke-dasharray="1.5 21.28" opacity=".65"/>
+                <circle r="73" opacity=".4"/><circle r="46" stroke-dasharray="2 5" opacity=".4"/>
+                <path d="M-210 0H160M0-95V95M-90-90 90 90M90-90-90 90" opacity=".17"/>
+                <g transform="rotate(38)" stroke="none">
+                  <path d="M0-63 14 0H0Z" fill="#b5a5ff"/><path d="M0-63-14 0H0Z" fill="#f1eff9"/>
+                  <path d="M0 63 14 0H0Z" fill="#786abb"/><path d="M0 63-14 0H0Z" fill="#534984"/>
+                  <circle r="8" fill="#242036" stroke="#dcd6ff" stroke-width="2"/>
+                </g>
+              </g>
+            </svg>
+          </div>
           <OnlineUpdate v-if="desktop"/>
-          <h3>使用提示</h3>
-          <p>在设置搜索框输入「微信」「日报」或「API」，按回车打开第一项。</p>
-          <p>任务提醒和自动报告分别授权。修改计划后，请核对下方的微信发送状态。</p>
-          <p>更换设备前，请在「iCloud 与备份」备份到 iCloud 并确认已上传，或导出工作区备份。已配对的 Mac 可加密同步模型密钥，渠道绑定仍需单独配置。</p>
         </section>
         <AgentSettings v-else-if="current==='agents'"/>
         <template v-else-if="desktop">
@@ -146,7 +158,7 @@ function moveTab(event:KeyboardEvent){
         <WorkspaceBackupSettings v-else @dirty="backupDirty=$event"/>
       </div>
     </div>
-    <footer id="settings-actions" class="settings-footer">
+    <footer v-if="current!=='about'" id="settings-actions" class="settings-footer">
       <p class="muted" role="status">{{ channelDirty?'请先完成或取消接入操作。':anyDirty?'有未保存的修改。':status }}</p>
       <UiButton v-if="dirty" @click="cancel">取消</UiButton><UiButton v-else-if="!planDirty&&!modelDirty" :disabled="anyDirty||store.busy" @click="emit('close')">关闭</UiButton>
       <UiButton v-if="dirty" variant="primary" type="button" :disabled="!name.trim()" @click="save">保存设置</UiButton>
@@ -236,8 +248,23 @@ function moveTab(event:KeyboardEvent){
 .find:focus-within{border-color:var(--accent)}
 .find input{background:none;outline:none;box-shadow:none;border:0;width:clamp(88px,20vw,200px);height:32px;min-height:0;padding:0;font-size:13px}
 .find svg{width:15px;height:15px}
-.about{line-height:1.9;max-width:60ch}
-.about h3{margin-top:24px;color:var(--accent)}
+.about{display:grid;gap:18px}
+.about-brand{position:relative;isolation:isolate;overflow:hidden;display:flex;gap:16px;align-items:center;border-radius:14px;padding:32px 26px;background:radial-gradient(ellipse 210px 170px at calc(100% - 124px) 50%,#433975 0,transparent 96%),linear-gradient(110deg,#292638,#1b1b29);border:1px solid #423d59}
+.about-brand img{border-radius:23%;box-shadow:0 5px 12px #09081540,0 0 0 1px #ffffff18}
+.about .about-brand h2{margin:0;font-size:24px;line-height:1.25;letter-spacing:.02em}
+.about-brand span{display:block;margin-top:7px;color:#c3bed6;font-size:13px;font-weight:500;letter-spacing:0;font-variant-numeric:tabular-nums}
+.about-brand .dial{position:absolute;z-index:-1;width:360px;height:160px;right:0;top:50%;transform:translateY(-50%);color:#b6aaff;mask-image:linear-gradient(90deg,transparent,#000 40%)}
+@container settings (max-width:480px){
+  .about{gap:10px}
+  .about-brand{padding:21px 16px;gap:11px;background:linear-gradient(110deg,#292638,#252340)}
+  .about-brand img{width:42px;height:42px}
+  .about .about-brand h2{font-size:19px}
+  .about-brand span{margin-top:5px;font-size:12px}
+  .about-brand .dial{width:220px;height:100px;opacity:.72}
+}
+@container settings (max-width:300px){
+  .about-brand .dial{width:132px;opacity:.75;mask-image:linear-gradient(90deg,transparent 40%,#000 62%)}
+}
 .settings-nav button{font-size:13px}
 #classic-setting-connections :deep(svg){color:var(--green)}
 #classic-setting-reports :deep(svg){color:var(--aqua)}

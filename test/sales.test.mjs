@@ -317,3 +317,29 @@ test('R18-02/05 老任务的手工进展可直接用于简报，客户需求与�
   const results=sales.weekly({date:today}).sections.find(s=>s.key==='results');
   assert.match(results.lines.find(x=>x.includes('时延')),/^客户需求 · /);
 });
+
+test('R18-33 纪要分页不拆字符，校验项目、版本、删除状态',async t=>{
+  const f=setup(t),{db,projectId,assistant,catalog}=f;
+  const {createAgentTools}=await import('../database/agent-tools.mjs');
+  const tools=createAgentTools(db,f);
+  const grant={agent:'praxis-mac',sales:{projectId,materials:true,extended:true},allowedReads:['get_meeting_minutes'],allowedWrites:[]};
+  const read=(params={})=>JSON.parse(tools.call(grant,'get_meeting_minutes',{id:'m',...params}).content[0].text);
+  const text='甲'.repeat(2999)+'🌙测试结论';
+  db.prepare("INSERT INTO meetings VALUES('m','m','讨论接入','2026-12-22T08:00:00Z',?,NULL,NULL)").run(text);
+  assert.equal(read().error,'NOT_FOUND');
+  const meeting=assistant.search({kind:'meeting'}).items[0];
+  assistant.apply({operation:'create',kind:'meeting',id:'m',revision:meeting.revision,confirmed:true,title:'核验',projectId});
+  const first=read();
+  assert.equal(first.pages,2);
+  assert.ok(first.minutes.endsWith('🌙'));
+  assert.equal(read({page:2}).error,'INVALID_INPUT');
+  const more={page:2,revision:first.revision};
+  assert.equal(first.minutes+read(more).minutes,text);
+  grant.sales.projectId=catalog.createProject({name:'另一项目'}).id;
+  assert.equal(read().error,'NOT_FOUND');
+  grant.sales.projectId=projectId;
+  db.exec("UPDATE meetings SET summary='修订稿' WHERE id='m'");
+  assert.equal(read(more).error,'CONFLICT');
+  db.exec("UPDATE meetings SET deleted_at=1 WHERE id='m'");
+  assert.equal(read().error,'NOT_FOUND');
+});

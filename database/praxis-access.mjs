@@ -1,7 +1,7 @@
 import {randomBytes,randomUUID} from 'node:crypto';
 import {lstatSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {macCredential,matches,maxMinutes,validSalesScope,pairingExpired,pairingPath,pairingRevision,
+import {macCredential,matches,maxMinutes,validCapabilities,validSalesScope,pairingExpired,pairingPath,pairingRevision,
   praxisAgent,praxisHome,privateHome,proof,readPairing} from './praxis-credential.mjs';
 import {fail} from './workspace-request.mjs';
 import {praxisTransport} from './praxis-transport.mjs';
@@ -16,19 +16,28 @@ export function localPraxisAccess({workspaceDirectory,clock,acceptance,tryout}){
 }
 
 function permissions(record){
+  const sales=record.version>=3?record.sales:undefined;
   return {reports:record.reports,write:record.version>=2&&record.write,
-    drafts:record.version>=2&&record.drafts,reminders:record.version>=2&&record.reminders,...(record.version===3?{sales:record.sales}:{})};
+    drafts:record.version>=2&&record.drafts&&!sales?.projectId,
+    reminders:record.version>=2&&record.reminders,...(sales?{sales}:{})};
 }
 
 function grantFor(record){
   const scope=permissions(record);
-  const allowedReads=scope.sales?.only?[]:['list_tasks','list_catalog'];
-  if(scope.reports)allowedReads.push('get_report','get_report_materials');
-  if(scope.reminders)allowedReads.push('list_reminders','get_reminder_settings');
+  const scoped=!!scope.sales?.projectId;
+  const tasks=record.version>=4?scope.sales.tasks:!scope.sales?.only;
+  const allowedReads=tasks?['list_tasks','list_catalog']:[];
+  if(scope.reports&&!scoped)allowedReads.push('get_report');
+  if(scope.reports)allowedReads.push('get_report_materials');
+  if(scope.reminders)allowedReads.push('list_reminders');
+  if(scope.reminders&&!scoped)allowedReads.push('get_reminder_settings');
   const allowedWrites=scope.write?['create_task','assign_task','record_progress','complete_task','close_task']:[];
   if(scope.drafts)allowedWrites.push('save_report_draft');
   if(scope.sales?.materials)allowedReads.push('search_materials','get_project_brief');
   if(scope.sales&&scope.sales.assignments!=='none')allowedReads.push('list_assignments');
+  // Prior approvals never expose full minutes or completed handoffs.
+  if(record.version===5&&scope.sales.materials)allowedReads.push('get_meeting_minutes');
+  if(record.version===5&&scope.sales.assignments!=='none')allowedReads.push('list_collaboration_records');
   if(scope.sales?.assignments==='submit')allowedWrites.push('submit_assignment');
   return {agent:praxisAgent,...scope,allowedReads,allowedWrites};
 }
@@ -90,9 +99,12 @@ export function createPraxisAccess(home,credential,clock=Date.now){
   }
   async function configure({reports,write,reminders,drafts,durationMinutes,expectedRevision,sales},stillActive){
     if(pending)fail(409,'开物授权处理中，请稍后刷新。');
-    if(![reports,write,reminders,drafts].every(v=>typeof v==='boolean')||(drafts&&(!reports||!write)))
-      fail(400,'请核对开物权限。保存草稿需要读写权限和报告读取权限。');
-    if(sales!==undefined){
+    const unified=sales!=null&&Object.hasOwn(sales,'tasks');
+    if(![reports,write,reminders,drafts].every(v=>typeof v==='boolean')||
+       (unified?!validCapabilities({sales,write,reminders,reports,drafts}):drafts&&(!reports||!write||sales?.projectId)))
+      fail(400,'请核对开物权限与访问范围。');
+    if(unified)sales={...sales};
+    else if(sales!==undefined){
       if(!validSalesScope(sales)||sales.only&&(write||reports||drafts||reminders))fail(400,'请核对资料及委派权限。');
       sales={...sales};
     }
@@ -117,7 +129,7 @@ export function createPraxisAccess(home,credential,clock=Date.now){
         fail(409,'工作区或开物授权已变化，请刷新后重试。');
       const issuedAt=clock();
       const expiresAt=deadline(durationMinutes,prior,issuedAt);
-      const record={version:sales?3:2,id,workspace,issuedAt,expiresAt,write,reports,drafts,reminders,...(sales?{sales}:{})};
+      const record={version:unified?(sales.extended?5:4):sales?3:2,id,workspace,issuedAt,expiresAt,write,reports,drafts,reminders,...(sales?{sales}:{})};
       record.digest=proof(record,secret);
       // Keep the old approval usable up to an atomic swap. A connection
       // established with a read-only credential never inherits write access.

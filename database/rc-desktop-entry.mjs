@@ -40,7 +40,7 @@ export async function startDesktopCandidate({workspace,key,updates,localRelease=
     await reportsIdle;
     db.close();
   })();
-  return {origin:'http://127.0.0.1:'+server.address().port,close,issueDesktopLaunch:server.issueDesktopLaunch};
+  return {origin:'http://127.0.0.1:'+server.address().port,close,resumeDesktopSession:server.resumeDesktopSession,issueDesktopLaunch:server.issueDesktopLaunch};
 }
 
 export async function selfTest(localRelease,routed,acceptance=false){

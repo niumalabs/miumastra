@@ -2,7 +2,8 @@
 import {onMounted,onUnmounted,ref} from 'vue'
 import {requestWorkspaceJson} from '../api/transport'
 import UiButton from './UiButton.vue'
-import PraxisAccess, {type PraxisStatus} from './PraxisAccess.vue'
+import PraxisAccess from './PraxisAccess.vue'
+import type {PraxisStatus} from './praxis-permissions'
 import {useConfirm} from './use-confirm'
 
 type Grant={assign?:boolean;reminders?:boolean;drafts?:boolean;agent:string;write:boolean;reports:boolean;expiresAt:number}

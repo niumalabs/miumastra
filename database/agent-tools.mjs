@@ -13,7 +13,7 @@ function write(description,fields,required){
 }
 const edit=(description,field)=>write(description,{number,expectedRevision:number,[field]:str(2000)},['number','expectedRevision',field]);
 const definitions={
-  list_tasks:tool('查询任务，number 为稳定编号，revision 用于并发检查。',{...page,number,q:str(120,0),from:day,until:day,status:enumOf('todo','doing','waiting','done','closed')}),
+  list_tasks:tool('可按 projectId 查询任务，number 为稳定编号，revision 用于并发检查。',{...page,number,projectId:str(240),q:str(120,0),from:day,until:day,status:enumOf('todo','doing','waiting','done','closed')}),
   list_catalog:tool('分页读取可用项目和清单。',page),
   get_report:tool('读取周期内保存的报告稿件。',period,['kind','date']),
   get_report_materials:tool('分页读取周期内的报告素材，不生成或发送报告。',{...period,...page},['kind','date']),
@@ -64,35 +64,46 @@ export function createAgentTools(db,{tasks,catalog,reports,reminders,notificatio
   const adapters=createWorkspaceAdapters(db,{clock});
   const sources=db.prepare('SELECT DISTINCT source_kind kind FROM task_sources WHERE task_id=? ORDER BY source_kind');
   const receipt=db.prepare("SELECT detail_json FROM audit_logs WHERE id=? AND operation='agent_write_v1'");
+  // Resolve the project from the signed grant, never from the tool's arguments.
+  // Lists are shared across projects. Only expose lists used by visible tasks.
+  function scopedLists(projectId){
+    const used=projectId&&new Set(tasks.list({projectId,includeClosed:true}).map(t=>t.listId));
+    return catalog.listLists().filter(l=>!used||used.has(l.id));
+  }
   function read(grant,name,a){
+    const projectId=grant.sales?.projectId||undefined;
     if(Object.hasOwn(salesDefinitions,name))return salesRead(sales,grant,name,a);
     if(name==='list_tasks'){
       for(const date of [a.from,a.until]){
         if(date!==undefined&&(!Number.isFinite(Date.parse(date))||date<'0001-01-01'||new Date(date).toISOString().slice(0,10)!==date))problem('INVALID_INPUT');
       }
       if(a.from&&a.until&&a.from>a.until)problem('INVALID_INPUT');
-      const tasksFound=a.number?[tasks.getByNumber(a.number)]:tasks.list({includeClosed:true});
-      const result=paginate(tasksFound.filter(t=>t&&t.deletedAt===null&&(!a.status||a.status===t.status)&&
+      if(projectId&&a.projectId&&projectId!==a.projectId)problem('NOT_ALLOWED');
+      const target=projectId||a.projectId;
+      const tasksFound=a.number?[tasks.getByNumber(a.number)]:tasks.list({projectId:target,includeClosed:true});
+      const result=paginate(tasksFound.filter(t=>t&&t.deletedAt===null&&(!target||t.projectId===target)&&(!a.status||a.status===t.status)&&
         (!a.from||t.dueDate&&t.dueDate>=a.from)&&(!a.until||t.dueDate&&t.dueDate<=a.until)&&
         (!a.q||t.title.toLowerCase().includes(a.q.toLowerCase()))),a);
       result.items=result.items.map(t=>({...pick(t,taskFields),sources:sources.all(t.id).map(s=>s.kind)}));
       return result;
     }
     if(name==='get_reminder_settings')return notificationSettings.read();
-    if(name==='list_reminders')return paginate(reminders.list().map(r=>pick(r,['number','title','kind','at','readAt'])),a);
+    if(name==='list_reminders')return paginate(reminders.list(projectId?tasks.list({projectId}):undefined).map(r=>pick(r,['number','title','kind','at','readAt'])),a);
     if(name==='list_catalog'){
-      return paginate([...catalog.listProjects().map(p=>({kind:'project',...pick(p,['id','name','status'])})),
-        ...catalog.listLists().map(l=>({kind:'list',...pick(l,['id','name'])}))],a);
+      return paginate([...catalog.listProjects().filter(p=>!projectId||p.id===projectId).map(p=>({kind:'project',...pick(p,['id','name','status'])})),
+        ...scopedLists(projectId).map(l=>({kind:'list',...pick(l,['id','name'])}))],a);
     }
     if(name==='get_report')return {report:pick(reports.getReport(a.kind,a.date),['id','kind','periodStart','revision','body','editedAt'])??null};
     const {items,...period}=reports.getMaterials(a.kind,a.date);
-    const result=paginate(items,a);
+    const result=paginate(projectId?items.filter(row=>row.projectId===projectId):items,a);
     result.items=result.items.map(row=>({...pick(row,['number','title','status','projectName','occurredOn','completedInPeriod','closedInPeriod']),
       activities:row.activities.map(event=>pick(event,['kind','detail','occurredOn']))}));
     return {...period,...result};
   }
   function apply(grant,name,a){
     const {agent}=grant;
+    const projectId=grant.sales?.projectId;
+    if(projectId&&a.projectId!==undefined&&a.projectId!==projectId)problem('NOT_ALLOWED');
     const {confirmed,idempotencyKey,...fields}=a;
     const id='agent:v1:'+hash([agent,idempotencyKey]);
     const signature=hash([name,fields]);
@@ -100,6 +111,11 @@ export function createAgentTools(db,{tasks,catalog,reports,reminders,notificatio
     if(old){
       if(name==='submit_assignment')requireAssignment(sales,grant,a.id);
       const previous=JSON.parse(old.detail_json);
+      if(projectId&&name!=='submit_assignment'){
+        const original=previous.receipt.number&&tasks.getByNumber(previous.receipt.number);
+        if(!original||original.deletedAt!==null||original.id!==previous.receipt.id||original.projectId!==projectId||
+           previous.projectId!==projectId)problem('NOT_ALLOWED');
+      }
       if(previous.signature!==signature)problem('KEY_CONFLICT');
       return {...previous.receipt,replayed:true};
     }
@@ -116,14 +132,19 @@ export function createAgentTools(db,{tasks,catalog,reports,reminders,notificatio
         .run(id,saved.id,clock(),JSON.stringify({agent,name,signature,receipt:result}));
       return {...result,replayed:false};
     }
+    if(projectId&&a.listId&&!scopedLists(projectId).some(l=>l.id===a.listId))problem('NOT_ALLOWED');
     let task;
     if(name==='create_task'){
+      if(projectId){
+        fields.projectId=projectId;
+        fields.listId??=null; // Do not infer an unrelated workspace list.
+      }
       const result=adapters.acceptDraft({kind:'mcp',scope:'agent:'+agent,id,confirmed,draft:fields});
       if(result.state!=='created')problem('SOURCE_CONFLICT');
       task=result.task;
     }else{
       const current=tasks.getByNumber(a.number);
-      if(!current||current.deletedAt!==null)problem('NOT_FOUND');
+      if(!current||current.deletedAt!==null||projectId&&current.projectId!==projectId)problem('NOT_FOUND');
       if(current.revision!==a.expectedRevision)problem('REVISION_CONFLICT');
       if(!['todo','doing','waiting'].includes(current.status))problem('TASK_NOT_OPEN');
       const options={actor:'mcp:'+agent,expectedRevision:a.expectedRevision};
@@ -138,12 +159,15 @@ export function createAgentTools(db,{tasks,catalog,reports,reminders,notificatio
       }else task=name==='record_progress'?tasks.recordProgress(current.id,a.progress,options):
         tasks.transition(current.id,name==='close_task'?'close':'complete',{...options,result:a.result});
     }
+    if(projectId&&task.projectId!==projectId)problem('NOT_ALLOWED');
     const result=pick(task,['id','number','revision','status']);
     db.prepare("INSERT INTO audit_logs VALUES(?,'agent_write_v1','task',?,?,?)")
-      .run(id,task.id,clock(),JSON.stringify({agent,name,signature,receipt:result}));
+      .run(id,task.id,clock(),JSON.stringify({agent,name,signature,receipt:result,projectId:task.projectId}));
     return {...result,replayed:false};
   }
   function tools(grant){
+    const projectId=grant.sales?.projectId;
+    if(projectId&&!catalog.listProjects().some(p=>p.id===projectId))return [];
     return Object.entries(definitions).filter(([name,def])=>
       Object.hasOwn(salesDefinitions,name)?!!(sales&&grant.sales&&(def.annotations.readOnlyHint?grant.allowedReads:grant.allowedWrites)?.includes(name)):
       // Persistent grants list individual tools. New tools require a new scope.

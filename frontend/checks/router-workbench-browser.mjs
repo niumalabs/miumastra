@@ -24,13 +24,27 @@ const tryout=process.env.NIUMA_ROUTER_TRYOUT==='1'
 const formal=tryout||acceptance||process.env.NIUMA_ROUTER_FORMAL==='1'
 const workspaceDirectory=join(root,'workspace')
 const db=formal?null:openDatabase(':memory:')
-let desktop,server,address
+let desktop,server,address,offerUpdate=false,activated=false
 if(formal){
   const originalHome=process.env.HOME
   process.env.HOME=root
   assert.equal(homedir(),root)
-  const updates=process.env.NIUMA_UPDATE_CHECK==='1'?createOnlineUpdate({root,generation:localDesktopRelease.version+'-abcdef123456',
-    feed:async()=>({version:localDesktopRelease.version}),stage:()=>assert.fail(),activate:()=>assert.fail()}):undefined
+  const generation=localDesktopRelease.version+'-abcdef123456'
+  if(process.env.NIUMA_UPDATE_CHECK==='1')await writeFile(join(root,'active-release'),generation+'\n')
+  const updates=process.env.NIUMA_UPDATE_CHECK==='1'?createOnlineUpdate({root,generation,restartable:true,
+    feed:async()=>({version:offerUpdate?'9.1.0':localDesktopRelease.version,sha256:'abc123456789'.repeat(5)}),
+    stage:async()=>'9.1.0-abc123456789',
+    async activate(id,digest){
+      const port=Number(new URL(desktop.origin).port)
+      await desktop.close()
+      process.env.HOME=root
+      try{
+        const next=createOnlineUpdate({root,generation:id,feed:async()=>({version:'9.1.0'})})
+        desktop=await startDesktopCandidate({workspace:workspaceDirectory,key,localRelease:true,routed:true,port,updates:next})
+        desktop.resumeDesktopSession(digest)
+        activated=true
+      }finally{if(originalHome===undefined)delete process.env.HOME;else process.env.HOME=originalHome}
+    }}):undefined
   desktop=await startDesktopCandidate({workspace:workspaceDirectory,key,localRelease:true,routed:true,acceptance,tryout,port:0,updates})
   if(originalHome===undefined)delete process.env.HOME
   else process.env.HOME=originalHome
@@ -105,6 +119,7 @@ try{
     await waitText('dialog[open] h1','个人设置')
     await click('#classic-setting-about')
     await waitText('.about h2','v'+localDesktopRelease.version)
+    assert.ok(await evaluate("!document.querySelector('.about').textContent.match(/使用提示|下方的微信|GitHub Releases/)"))
     await waitText('.updater','检查更新')
     await textClick('检查更新','.updater button')
     await waitText('.updater','已是最新版本')
@@ -112,18 +127,39 @@ try{
     await waitText('.updater','已关闭自动更新')
     await click('.updater .toggle')
     await waitText('.updater','已是最新版本')
+    offerUpdate=true
+    await click('.updater .toggle')
+    await waitText('.updater','已关闭自动更新')
+    await click('.updater .toggle')
+    await waitText('.updater','重启并更新')
+    await textClick('重启并更新','.updater button')
+    await waitText('.restart-dialog[open]','9.1.0')
+    await textClick('稍后','.restart-dialog button')
     const shots=process.env.NIUMA_UPDATE_SHOTS
     if(shots)await mkdir(shots,{recursive:true})
-    for(const width of [1366,390,320]){
+    for(const width of [1366,768,390,320]){
       await command('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false})
       await evaluate('new Promise(resolve=>setTimeout(()=>resolve(true),220))')
-      assert.ok(await evaluate("['.settings-pane','.updater'].every(s=>{const el=document.querySelector(s);return el.scrollWidth<=el.clientWidth+1})"),'更新区横向布局 '+width)
+      assert.ok(await evaluate("['.settings-pane','.updater','.update-row','.about-brand'].every(s=>{const el=document.querySelector(s);return el.scrollWidth<=el.clientWidth+1})"),'更新区横向布局 '+width)
       if(shots){
         const {data}=await command('Page.captureScreenshot',{format:'png'})
         await writeFile(join(shots,'update-'+width+'.png'),Buffer.from(data,'base64'))
       }
     }
-    console.log('关于页更新状态、手动检查、自动更新开关及三档布局通过')
+    await click('dialog.is-settings button[aria-label="关闭"]')
+    await waitText('.update-ready','更新就绪')
+    await click('.update-ready')
+    await waitText('.restart-dialog[open]','9.1.0')
+    assert.ok(await evaluate("document.querySelector('.restart-dialog').scrollWidth<=document.querySelector('.restart-dialog').clientWidth+1"))
+    if(shots){
+      const {data}=await command('Page.captureScreenshot',{format:'png'})
+      await writeFile(join(shots,'confirm.png'),Buffer.from(data,'base64'))
+    }
+    await evaluate('window.restartProbe=true')
+    await textClick('重启并更新','.restart-dialog button')
+    await waitFor(()=>activated,'重启服务')
+    await waitFor(()=>evaluate("!window.restartProbe && !!document.querySelector('.classic-nav-link')"),'重启后原页自动刷新并接续会话')
+    console.log('更新提示、稍后、四档布局、服务重启、同页接续通过')
   }else if(process.env.NIUMA_LIBRARY_CHECK==='1'){
     const {checkLibrary}=await import('./library-browser.mjs')
     await checkLibrary({root,command,click,waitText,waitFor,textClick,fill,evaluate,formal})

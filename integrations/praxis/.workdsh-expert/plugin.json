@@ -1,0 +1,35 @@
+{
+  "name": "niuma-presales",
+  "version": "2.0.0",
+  "expertType": "agent",
+  "agentName": "niuma-presales",
+  "displayName": {
+    "zh": "罗盘售前助理 · 直连版"
+  },
+  "displayDescription": {
+    "zh": "直连牛马罗盘，按项目梳理今日重点、客户简报、技术方案、投标、POC、汇报与委派。标明依据，写回前先给你核对。"
+  },
+  "categoryId": "management",
+  "agents": [
+    "./agents/niuma-presales.md"
+  ],
+  "skills": [
+    "./skills/niuma-workbench"
+  ],
+  "tags": [
+    "牛马罗盘",
+    "AI 售前",
+    "客户跟进",
+    "投标",
+    "POC",
+    "汇报",
+    "协作"
+  ],
+  "quickPrompts": [
+    "今天最值得推进哪三件事？查罗盘任务和提醒，列出逾期、卡点及建议动作，只读。",
+    "帮我准备下一场客户拜访。结合项目简报和最近一次纪要，列出双方承诺、技术分歧和三个要问的问题。",
+    "从项目资料提取投标硬性条件和 POC 验收指标，逐条标出处、缺口和验证办法，不要推测测试结果。",
+    "用本周工作记录写一份主管周报，分客户列成果、风险和下周安排，核对交回待审的委派，先不保存。"
+  ],
+  "avatar": "./avatars/compass.png"
+}

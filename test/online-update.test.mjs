@@ -132,3 +132,103 @@ test('在线更新需要本机会话，拒绝外部操作，打开的工作台�
   assert.equal(idle(),false);now+=61000;assert.equal(idle(),true);
   await app.close();assert.equal(stops,1);
 });
+
+test('离线重启复验已缓存的签名和归档，不接受篡改、禁用或失败版本',async t=>{
+  for(const reason of ['ok','disabled','invalid','rollback','tampered','changed']){
+    const root=setup(t),file=join(root,'pending-update.zip'),config=join(root,'online-update.json');
+    const signed=envelope(m);
+    let checked=0;
+    const options={root,generation:old,verify:e=>verifyManifest(e,publicKey),
+      feed:options=>latest({...options,key:publicKey,fetcher:async()=>Response.json(signed)}),
+      stage:async(dir,prev,manifest,options)=>{
+        if(options.cache)writeFileSync(file,bytes);
+        else{
+          checked++;
+          await download(manifest,join(dir,'rechecked'),options);
+        }
+        return next;
+      }};
+    const u=createOnlineUpdate(options);
+    await u.check();
+    assert.equal(u.status().phase,'ready');
+    if(reason==='disabled')u.command({action:'auto',enabled:false});
+    u.stop();
+    if(reason==='rollback')writeFileSync(join(root,'failed-update'),next);
+    if(reason==='invalid'){
+      const data=JSON.parse(readFileSync(config,'utf8'));
+      data.envelope.payload+=' ';
+      writeFileSync(config,JSON.stringify(data));
+    }
+    if(reason==='tampered')writeFileSync(file,'tamper!');
+    if(reason==='changed')writeFileSync(join(root,'active-release'),'1.9.0-abcdef123456');
+    const reboot=createOnlineUpdate({...options,feed:()=>assert.fail()});
+    assert.equal(await reboot.resume(),reason==='ok'?next:undefined,reason);
+    assert.equal(checked,['ok','tampered'].includes(reason)?1:0);
+    assert.equal(await reboot.resume(),undefined);
+  }
+});
+
+test('手动重启仅由登录页面发起，其他连接拦截，仅发起会话可短时重连',async t=>{
+  const root=setup(t);
+  let handoff;
+  const updates=createOnlineUpdate({root,generation:old,feed:async()=>m,stage:async()=>next,
+    restartable:true,activate:(id,digest)=>{handoff={id,digest};}});
+  await updates.check();
+  const args={workspace:join(root,'ws'),key:'isolated-restart',port:0,localRelease:true};
+  const app=await startDesktopCandidate({...args,updates});
+  t.after(()=>app.close());
+  const headers={origin:app.origin,'content-type':'application/json'};
+  const post=(route,body)=>fetch(app.origin+route,{headers,method:'POST',body:JSON.stringify(body)});
+  const route='/api/settings/update';
+  const restart=(version=m.version)=>post(route,{action:'restart',version});
+  assert.equal((await restart()).status,401);
+  headers.cookie=(await post('/api/desktop-session',{ticket:app.issueDesktopLaunch()})).headers.get('set-cookie').split(';')[0];
+  const other=await fetch(app.origin+'/api/events',{headers});
+  assert.equal((await restart()).status,409);
+  assert.equal(handoff,undefined);
+  await other.body.cancel();
+  await new Promise(resolve=>setTimeout(resolve,50));
+  assert.equal((await restart('5.5.5')).status,409);
+  assert.equal((await (await restart()).json()).phase,'switching');
+  assert.equal(handoff.id,next);
+  assert.match(handoff.digest,/^[a-f0-9]{64}$/);
+  assert.equal((await restart()).status,503);
+  await app.close();
+  let now=10;
+  const newApp=await startDesktopCandidate({...args,clock:()=>now,updates:createOnlineUpdate({root,generation:next})});
+  t.after(()=>newApp.close());
+  const read=(cookie=headers.cookie)=>fetch(newApp.origin+route,{headers:{cookie}});
+  newApp.resumeDesktopSession(handoff.digest);
+  now+=61000;
+  assert.equal((await read()).status,401);
+  newApp.resumeDesktopSession(handoff.digest);
+  assert.equal((await read('niuma_desktop_local='+'b'.repeat(43))).status,401);
+  assert.equal((await fetch(newApp.origin+'/api/workspace',{headers:{cookie:headers.cookie}})).status,401);
+  assert.equal((await read()).status,200);
+  assert.equal((await fetch(newApp.origin+'/api/workspace',{headers:{cookie:headers.cookie}})).status,200);
+});
+
+for(const reopen of [true,false])test('守护进程在指针切换后通知新版'+(reopen?'打开工作台':'恢复本页'),async t=>{
+  const root=setup(t);
+  const handoff=reopen?{reopen:true}:{resumeDigest:'a'.repeat(64)};
+  for(const id of [old,next]){
+    const dir=join(root,'releases',id);
+    mkdirSync(join(dir,'workbench/database'),{recursive:true});
+    symlinkSync(process.execPath,join(dir,'node'));
+    const program=id===old?
+      `process.send({ready:'${old}'});
+       process.send({upgrade:'${next}',...${JSON.stringify(handoff)}});`:
+      `import {readFileSync} from 'node:fs';
+       import assert from 'node:assert/strict';
+       const timer=setTimeout(()=>process.exit(1),2000);
+       process.once('message',message=>{
+         assert.equal(readFileSync(${JSON.stringify(join(root,'active-release'))},'utf8').trim(),'${next}');
+         assert.deepEqual(message,{committed:'${next}',...${JSON.stringify(handoff)}});
+         clearTimeout(timer);
+       });
+       process.send({ready:'${next}'});`;
+    writeFileSync(join(dir,'workbench/database/local-command-entry.mjs'),program);
+  }
+  assert.equal(await supervise(root,2500,50),0);
+  assert.equal(readFileSync(join(root,'active-release'),'utf8').trim(),next);
+});

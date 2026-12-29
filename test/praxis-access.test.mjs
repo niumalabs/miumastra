@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHmac,randomBytes,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
-import {chmodSync,existsSync,mkdtempSync,readFileSync,renameSync,rmSync,statSync,symlinkSync,unlinkSync,writeFileSync} from 'node:fs';
+import {chmodSync,existsSync,mkdirSync,mkdtempSync,readFileSync,renameSync,rmSync,statSync,symlinkSync,unlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
@@ -39,8 +39,14 @@ function isolated(t){
   return {home,workspace,path:pairingPath(home),keys,credential,options,clock,pairing,token,advance:ms=>time+=ms};
 }
 
-async function serve(t){
+async function serve(t,{files=false}={}){
   const f=isolated(t);
+  const frontendDirectory=files?join(f.home,'frontend'):undefined;
+  if(files){
+    mkdirSync(join(frontendDirectory,'assets'),{recursive:true});
+    writeFileSync(join(frontendDirectory,'index.html'),'<body></body>');
+    writeFileSync(join(frontendDirectory,'assets','app.js'),'');
+  }
   let db,server,origin,cookie;
   async function stop(){
     if(server){
@@ -53,7 +59,7 @@ async function serve(t){
   async function start(){
     await stop();
     db=openPreviewWorkspace(f.workspace,{writable:true});
-    server=createWorkspaceHttpServer({db,workspaceDirectory:f.workspace,key:'synthetic-owner',localRelease:true,clock:f.clock},
+    server=createWorkspaceHttpServer({db,frontendDirectory,workspaceDirectory:f.workspace,key:'synthetic-owner',localRelease:true,clock:f.clock},
       (_,shared)=>({agents:createAgentAccess(db,{...shared,notificationSettings:createNotificationSettings(db,{clock:f.clock})},f.clock,f.pairing())}));
     server.listen(0,'127.0.0.1');
     await once(server,'listening');
@@ -72,7 +78,13 @@ async function serve(t){
     assert.equal(response.status,200);
     return response.text();
   }
-  return {...f,post,start,manage,status,client,tcp,backup,stop};
+  async function stage(name){
+    const res=await fetch(origin+'/api/attachments/stage?'+new URLSearchParams({name,mime:'text/plain'}),
+      {method:'POST',headers:{cookie,origin,'content-type':'application/octet-stream'},body:name});
+    assert.equal(res.status,201);
+    return (await res.json()).token;
+  }
+  return {...f,post,start,manage,status,client,tcp,backup,stop,stage};
 }
 
 test('开物长期授权须明确确认，不延长旧授权，不新增任何写权限',async t=>{
@@ -544,4 +556,184 @@ test('R18-07 仅委派权限只读受托摘录，提交幂等、版本校验及�
   assert.equal((await call(c,'submit_assignment',{...submission,idempotencyKey:'sales-submit-002'})).error,'CONFLICT');
   assert.equal((await f.manage({...revoke,expectedRevision:saved.praxis.revision})).status,200);
   await assert.rejects(c.tools,/AUTH_EXPIRED/);
+});
+
+test('开物项目范围覆盖目录、任务、提醒、报告素材、资料检索和写入回执',async t=>{
+  const f=await serve(t,{files:true});
+  const make=async name=>{
+    const projectId=(await (await f.post('/api/projects/create',{name})).json()).project.id;
+    const listId=(await (await f.post('/api/lists/create',{name:name+'清单',color:'#ad9aff'})).json()).list.id;
+    const {task}=await (await f.post('/api/tasks/create',{projectId,listId,title:name+'任务',notes:name+'备注',
+      attachments:{keep:[],add:[await f.stage(name+'附件.txt')]},
+      dueDate:'2026-12-22',reminders:[{id:'due',kind:'due'}]})).json();
+    return task;
+  };
+  const a=await make('云帆'),b=await make('星河');
+  await f.post('/api/tasks/create',{title:'未关联',projectId:null});
+  const assign=async (projectId,title)=>(await (await f.post('/api/sales/write',{requestId:randomUUID(),projectId,
+    kind:'assignment',title,data:{target:'agent',owner:'praxis-mac',due:'2026-12-24',output:'测试成果'}})).json()).record;
+  const visible=await assign(a.projectId,'云帆委派'),hidden=await assign(b.projectId,'星河委派');
+  const sales={tasks:true,materials:true,assignments:'submit',projectId:a.projectId};
+  const body={...configure,sales,write:true,reminders:true,reports:true};
+  assert.equal((await f.manage({...body,drafts:true})).status,400);
+  assert.equal((await f.manage({...body,sales:{...sales,tasks:false}})).status,400);
+  const saved=(await (await f.manage(body)).json()).praxis;
+  assert.deepEqual(saved.sales,sales);
+  assert.equal(readPairing(f.home).version,4);
+  await f.start();
+  const c=f.client(),period={kind:'day',date:'2026-12-22'};
+  for(const name of ['get_report','save_report_draft','get_reminder_settings']){
+    assert.equal((await c.tools).some(t=>t.name===name),false);
+    assert.equal((await call(c,name,{})).error,'NOT_ALLOWED');
+  }
+  assert.deepEqual((await call(c,'list_catalog',{})).items.map(i=>i.id),[a.projectId,a.listId]);
+  assert.equal((await call(c,'list_tasks',{number:b.number})).total,0);
+  assert.equal((await call(c,'list_tasks',{offset:1})).total,1);
+  for(const [name,params] of [['list_reminders',{}],['list_tasks',{}],['get_report_materials',period],['search_materials',{kind:'task'}]]){
+    const result=await call(c,name,params);
+    assert.deepEqual(result.items.map(i=>i.number??i.numbers[0]),[a.number],name);
+    assert.doesNotMatch(JSON.stringify(result),/星河|未关联/);
+  }
+  assert.deepEqual((await call(c,'search_materials',{kind:'attachment'})).items.map(r=>r.title),['云帆附件.txt']);
+  assert.deepEqual((await call(c,'list_assignments',{})).items.map(r=>r.id),[visible.id]);
+  assert.equal((await call(c,'submit_assignment',{id:hidden.id,expectedVersion:hidden.version,expectedRevision:hidden.revision,
+    result:'越界提交',confirmed:true,idempotencyKey:'outside-assignment'})).error,'NOT_ALLOWED');
+  const command={confirmed:true,idempotencyKey:'bounded-write',expectedRevision:b.revision,number:b.number};
+  for(const [name,more] of [['record_progress',{progress:'核对'}],['complete_task',{result:'已核对'}],['close_task',{result:'停用'}],['assign_task',{projectId:a.projectId}]]){
+    assert.equal((await call(c,name,{...command,...more})).error,'NOT_FOUND');
+  }
+  for(const fields of [{projectId:b.projectId},{listId:b.listId}]){
+    assert.equal((await call(c,'assign_task',{...command,number:a.number,...fields})).error,'NOT_ALLOWED');
+    assert.equal((await call(c,'create_task',{...task,...fields})).error,'NOT_ALLOWED');
+  }
+  const made=await call(c,'create_task',task);
+  assert.ok(made.number);
+  assert.equal((await call(c,'list_tasks',{number:made.number})).items[0].projectId,a.projectId);
+  assert.equal((await call(c,'create_task',task)).replayed,true);
+  assert.equal((await f.post('/api/tasks/update',{id:made.id,expectedRevision:made.revision,patch:{projectId:b.projectId}})).status,200);
+  assert.equal((await call(c,'create_task',task)).error,'NOT_ALLOWED');
+  const changed=await f.manage({...body,expectedRevision:saved.revision,write:false,reports:false,reminders:false,
+    sales:{...sales,tasks:false,assignments:'none'}});
+  assert.equal(changed.status,200);
+  await assert.rejects(c.tools,/AUTH_EXPIRED/);
+  const materialOnly=f.client();
+  assert.deepEqual((await materialOnly.tools).map(t=>t.name),['search_materials','get_project_brief']);
+  assert.equal((await call(materialOnly,'search_materials',{kind:'task'})).total,0);
+  assert.doesNotMatch(JSON.stringify(await call(materialOnly,'get_project_brief',{projectId:a.projectId})),/云帆备注|星河任务/);
+});
+
+test('独立委派和报告草稿权限不隐含普通任务权限，签名保护范围',async t=>{
+  const f=await serve(t);
+  const sales={tasks:false,assignments:'none',materials:false,projectId:''};
+  assert.equal((await f.manage({...configure,sales})).status,400);
+  const saved=await (await f.manage({...configure,sales:{...sales,assignments:'submit'}})).json();
+  assert.deepEqual((await f.client().tools).map(t=>t.name),['list_assignments','submit_assignment']);
+  const res=await f.manage({...configure,sales,reports:true,drafts:true,expectedRevision:saved.praxis.revision});
+  assert.equal(res.status,200);
+  const c=f.client();
+  assert.deepEqual((await c.tools).map(t=>t.name),['get_report','get_report_materials','save_report_draft']);
+  assert.equal((await call(c,'create_task',task)).error,'NOT_ALLOWED');
+  const record=readPairing(f.home),token=f.token();
+  writeFileSync(f.path,JSON.stringify({...record,sales:{...sales,tasks:true}}));
+  assert.equal(f.pairing().authorize(token),null);
+});
+
+test('旧版单项目授权升级后限制任务和报告，保留原有效期且不改写旧授权',async t=>{
+  const f=await serve(t);
+  const projectId=(await (await f.post('/api/projects/create',{name:'旧版授权范围'})).json()).project.id;
+  await f.post('/api/tasks/create',{title:'未归属任务'});
+  const stats=statSync(join(f.workspace,'workspace.sqlite'),{bigint:true});
+  const workspace=stats.ino+'-'+stats.birthtimeNs;
+  const id=randomUUID(),issuedAt=f.clock(),expiresAt=issuedAt+60000,secret=randomBytes(32);
+  f.keys.set(id,secret);
+  const sales={materials:true,assignments:'none',only:false,projectId};
+  const fields=[3,praxisAgent,id,workspace,true,issuedAt,true,true,true,expiresAt,true,'none',false,projectId];
+  const digest=createHmac('sha256',secret).update(JSON.stringify(fields)).digest('hex');
+  const record={version:3,id,workspace,issuedAt,expiresAt,reports:true,write:true,drafts:true,reminders:true,sales,digest};
+  writeFileSync(f.path,JSON.stringify(record),{mode:0o600});
+  await f.start();
+  const {praxis}=await f.status(),c=f.client();
+  assert.equal(praxis.active,true);
+  assert.equal(praxis.drafts,false);
+  assert.equal(praxis.expiresAt,expiresAt);
+  assert.equal((await call(c,'list_tasks',{})).total,0);
+  assert.deepEqual((await call(c,'list_catalog',{})).items.map(item=>item.id),[projectId]);
+  for(const name of ['get_report','save_report_draft','get_reminder_settings'])
+    assert.equal((await call(c,name,{})).error,'NOT_ALLOWED');
+  assert.deepEqual(readPairing(f.home),record);
+  f.advance(60001);
+  await assert.rejects(c.tools,/AUTH_EXPIRED/);
+});
+
+test('全局托管覆盖新增项目与未关联任务，改为单项目后旧连接失效且期限不变',async t=>{
+  const f=await serve(t);
+  const existing=(await (await f.post('/api/projects/create',{name:'原有项目'})).json()).project;
+  const sales={tasks:true,materials:true,assignments:'submit',projectId:''};
+  const body={...configure,sales,write:true,reports:true,reminders:true,drafts:true,durationMinutes:1440};
+  const {praxis}=await (await f.manage(body)).json();
+  assert.equal(praxis.expiresAt,f.clock()+86400000);
+  const globalClient=f.client();
+  const allowed=['list_tasks','list_catalog','list_reminders','get_reminder_settings','get_report','get_report_materials',
+    'search_materials','get_project_brief','list_assignments','submit_assignment','create_task','assign_task',
+    'record_progress','complete_task','close_task','save_report_draft'];
+  assert.deepEqual((await globalClient.tools).map(tool=>tool.name).sort(),allowed.sort());
+  const added=(await (await f.post('/api/projects/create',{name:'后来新增'})).json()).project;
+  await f.post('/api/tasks/create',{title:'尚未分配',projectId:null});
+  const created=await call(globalClient,'create_task',{...task,projectId:added.id});
+  assert.ok(created.number);
+  assert.deepEqual((await call(globalClient,'list_catalog',{})).items.filter(r=>r.kind==='project').map(r=>r.id).sort(),[existing.id,added.id].sort());
+  assert.equal((await call(globalClient,'list_tasks',{})).total,2);
+  f.advance(60000);
+  const updated=await (await f.manage({...body,sales:{...sales,projectId:existing.id},expectedRevision:praxis.revision,
+    durationMinutes:'keep',drafts:false})).json();
+  assert.equal(updated.praxis.expiresAt,praxis.expiresAt);
+  await assert.rejects(globalClient.tools,/AUTH_EXPIRED/);
+  const limited=f.client();
+  assert.equal((await call(limited,'list_tasks',{})).total,0);
+  assert.equal((await call(limited,'get_report',{})).error,'NOT_ALLOWED');
+  assert.equal((await call(limited,'create_task',{...task,projectId:added.id})).error,'NOT_ALLOWED');
+  assert.equal((await f.manage({...revoke,expectedRevision:updated.praxis.revision})).status,200);
+  await assert.rejects(limited.tools,/AUTH_EXPIRED/);
+});
+
+test('R18-33 旧授权不扩权，重新确认后可查纪要和委派历史，按项目过滤后分页',async t=>{
+  const f=await serve(t);
+  const projectId=(await (await f.post('/api/projects/create',{name:'项目范围'})).json()).project.id;
+  const sales={tasks:true,materials:true,assignments:'submit',projectId:''};
+  const body={...configure,sales,write:true,reports:true,reminders:true,drafts:true,durationMinutes:60};
+  const old=(await (await f.manage(body)).json()).praxis;
+  const legacy=f.client();
+  assert.equal((await legacy.tools).length,16);
+  for(const name of ['get_meeting_minutes','list_collaboration_records'])
+    assert.equal((await call(legacy,name,{})).error,'NOT_ALLOWED');
+  const next={...body,sales:{...sales,extended:true},expectedRevision:old.revision,durationMinutes:'keep'};
+  const updated=(await (await f.manage(next)).json()).praxis;
+  assert.equal(updated.expiresAt,old.expiresAt);
+  await assert.rejects(legacy.tools,/AUTH_EXPIRED/);
+  const upgraded=f.client();
+  assert.equal((await upgraded.tools).length,18);
+  assert.equal((await call(upgraded,'get_meeting_minutes',{id:'missing'})).error,'NOT_FOUND');
+  await f.post('/api/tasks/create',{title:'项目任务',projectId});
+  await f.post('/api/tasks/create',{title:'未分配',projectId:null});
+  const result=await call(upgraded,'list_tasks',{projectId,limit:1});
+  assert.equal(result.total,1);
+  assert.equal(result.items[0].title,'项目任务');
+  const own={target:'agent',owner:'praxis-mac',due:'2026-12-24',output:'测试成果'};
+  for(const owner of ['praxis-mac','other'])
+    await f.post('/api/sales/write',{projectId,requestId:randomUUID(),kind:'assignment',title:owner,data:{...own,owner}});
+  const item=(await call(upgraded,'list_assignments',{})).items[0];
+  const submitted=await call(upgraded,'submit_assignment',{id:item.id,expectedRevision:item.revision,expectedVersion:item.stamp,
+    confirmed:true,idempotencyKey:randomUUID(),result:'待本人验收'});
+  const history=await call(upgraded,'list_collaboration_records',{projectId});
+  assert.equal(history.total,1);
+  assert.equal(history.items[0].phase,'submitted');
+  assert.equal(history.items[0].phase,submitted.status);
+  assert.equal(history.items[0].id,item.id);
+  assert.ok(!JSON.stringify(history).includes('待本人验收'));
+  const scoped={...next,sales:{...next.sales,projectId,assignments:'none'},drafts:false,expectedRevision:updated.revision};
+  assert.equal((await f.manage(scoped)).status,200);
+  const limited=f.client();
+  for(const name of ['list_tasks','get_meeting_minutes','list_collaboration_records'])
+    assert.equal((await call(limited,name,{projectId:'other',...(name==='get_meeting_minutes'?{id:'missing'}:{})})).error,'NOT_ALLOWED');
+  assert.equal((await call(limited,'list_collaboration_records',{})).error,'NOT_ALLOWED');
 });

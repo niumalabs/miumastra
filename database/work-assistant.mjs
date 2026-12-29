@@ -74,7 +74,7 @@ export function createWorkAssistant(db,{tasks,catalog,intake,documents,clock=Dat
         names,mention,numbers:linked.map(t=>t.number),...extra});
     }
     if(!kind||kind==='project')for(const p of projects.values())add('project',p.id,0,p.name,[p.owner,p.summary,...p.aliases||[]].filter(Boolean).join(' · '),[],{projectId:p.id});
-    if(!kind||kind==='task')for(const t of all.values())add('task',t.id,t.updatedAt||t.createdAt,'#'+t.number+' '+t.title,
+    if(scope.includeTasks!==false&&(!kind||kind==='task'))for(const t of all.values())add('task',t.id,t.updatedAt||t.createdAt,'#'+t.number+' '+t.title,
       [status[t.status],t.priority==='high'&&'高优先级',t.startDate&&('开始 '+t.startDate+' '+(t.startTime||'')).trim(),
         t.dueDate&&('截止 '+t.dueDate+' '+(t.dueTime||'')).trim(),t.completedDate&&'完成于 '+t.completedDate,t.tags,t.notes].filter(Boolean).join(' · '),[t.id],{revision:t.revision});
     // Read project-only notes as well as linked ones. Do not recursively offer a note as its own evidence.

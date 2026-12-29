@@ -22,6 +22,13 @@ export function createWorkspaceSessions({key,clock,localRelease,acceptance,tryou
     sessions.set(id,now+ttl);
     res.setHeader('Set-Cookie',sessionCookie+'='+id+'; Path=/api/; HttpOnly; SameSite=Strict; Max-Age='+ttl/1000);
   }
+  // A supervised restart can resume only the initiating browser's existing
+  // HttpOnly cookie. No cookie value is sent over IPC or written to disk.
+  let resume;
+  function resumeDesktopSession(digest){
+    if(desktop&&typeof digest==='string'&&/^[a-f0-9]{64}$/.test(digest))
+      resume={digest,until:clock()+60000};
+  }
   let failures=[];
 
   function active(token,now=clock()){return (sessions.get(token)??0)>now;}
@@ -48,6 +55,11 @@ export function createWorkspaceSessions({key,clock,localRelease,acceptance,tryou
       return send(200,{ok:true});
     }
     const token=(req.headers.cookie??'').match(sessionPattern)?.[1];
+    if(resume&&now>=resume.until)resume=undefined;
+    if(resume&&token&&req.method==='GET'&&pathname==='/api/settings/update'&&sha(token).toString('hex')===resume.digest){
+      resume=undefined;
+      renewSession(res,token,now);
+    }
     if(!sessions.has(token)) fail(401,'请先解锁预览');
     // Only authenticated snapshot reads extend desktop access. Event heartbeats never renew it.
     if(desktop&&req.method==='GET'&&pathname==='/api/workspace'&&sessions.get(token)<=now+ttl-hour){
@@ -63,5 +75,5 @@ export function createWorkspaceSessions({key,clock,localRelease,acceptance,tryou
     launchTickets.set(ticket,now+ticketLifetime);
     return ticket;
   }
-  return {active,authenticate,issueDesktopLaunch:localRelease?issueDesktopLaunch:undefined};
+  return {active,authenticate,resumeDesktopSession,issueDesktopLaunch:localRelease?issueDesktopLaunch:undefined};
 }

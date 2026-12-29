@@ -65,6 +65,9 @@ export async function stageUpdate(root,previous,manifest,options={}){
       if(!['EEXIST','ENOTEMPTY'].includes(e.code))throw e;
       await invoke('diff',['-rq',dir,dest]);
     }
+    // Keep only the original signed archive for an offline restart. The extracted
+    // directory by itself is never proof that a candidate is safe to launch.
+    if(options.cache)await rename(zip,join(root,'pending-update.zip'));
     return id;
   }finally{await rm(tmp,{recursive:true,force:true});}
 }

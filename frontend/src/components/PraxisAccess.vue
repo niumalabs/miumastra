@@ -1,21 +1,17 @@
 <script setup lang="ts">
+import WorkspaceIcon from './WorkspaceIcon.vue'
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
 import {useWorkspace} from '../stores/workspace'
 import UiButton from './UiButton.vue'
 import PraxisGrantForm from './PraxisGrantForm.vue'
 import {useConfirm} from './use-confirm'
 
-export type PraxisSales={materials:boolean;assignments:'none'|'read'|'submit';only:boolean;projectId:string}
-export type PraxisStatus={
-  sales?:PraxisSales
-  command:string;active:boolean;revision?:string|null;invalid?:boolean;offline?:boolean
-  reports?:boolean;write?:boolean;drafts?:boolean;reminders?:boolean
-  issuedAt?:number;expiresAt?:number|null;expired?:boolean
-}
+import {isFullAccess,type PraxisStatus} from './praxis-permissions'
+
 const props=defineProps<{access:PraxisStatus;busy:boolean;replaceTemporary:boolean}>()
 const emit=defineEmits<{change:[body:object]}>()
 const confirm=useConfirm(),store=useWorkspace()
-const scopeName=computed(()=>store.data?.projects.find(p=>p.id===props.access.sales?.projectId)?.name||'原项目不可用')
+const scopeName=computed(()=>store.data?.projects.find(p=>p.id===props.access.sales?.projectId&&p.deletedAt==null)?.name||'原项目不可用')
 const command=ref<HTMLInputElement>(),card=ref<HTMLElement>()
 const copied=ref(false),copyError=ref(false),editing=ref(false),justEnabled=ref(false)
 const reached=ref(false)
@@ -25,19 +21,21 @@ const active=computed(()=>props.access.active&&!expired.value)
 const endLabel=computed(()=>props.access.expiresAt?new Date(props.access.expiresAt).toLocaleString('zh-CN',{
   year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false
 }):'')
+const full=computed(()=>isFullAccess(props.access))
 const label=computed(()=>{
   if(props.access.invalid)return '授权异常'
   if(expired.value)return '已到期'
   if(!active.value)return '未授权'
-  return (editing.value?'当前 · ':'已授权 · ')+(props.access.expiresAt?'':'长期')+(props.access.write||props.access.sales?.assignments==='submit'?'读写':'只读')
+  const mode=full.value?'全局托管':props.access.write||props.access.drafts||props.access.sales?.assignments==='submit'?'读写':'只读'
+  return (editing.value?'当前 · ':'已授权 · ')+(props.access.expiresAt?'':'长期')+mode
 })
+const scope=computed(()=>props.access.sales?.projectId?'仅限「'+scopeName.value+'」':'全部项目，含未关联数据')
 const summary=computed(()=>[
-  props.access.sales?.only?'仅委派':props.access.write?'任务读写及归属调整':'任务、项目和清单只读',
-  props.access.drafts?'可保存报告草稿':props.access.reports?'报告和素材只读':'报告未授权',
-  props.access.reminders?'提醒只读':null,
-  props.access.sales?.materials?'听记、消息、附件正文和售前资料只读':null,
-  props.access.sales?.assignments==='submit'?'可交回成果':props.access.sales?.assignments==='read'?'委派只读':null,
-  props.access.sales?(props.access.sales.projectId?'售前范围「'+scopeName.value+'」':'售前范围不限项目'):null
+  (props.access.sales?.tasks??!props.access.sales?.only)?(props.access.write?'查看和修改任务':'查看任务和项目'):null,
+  props.access.sales?.materials?'查阅项目资料':null,
+  props.access.reminders?'查看任务提醒':null,
+  props.access.sales?.assignments==='submit'?'接收委派并交回成果':props.access.sales?.assignments==='read'?'接收委派':null,
+  props.access.drafts?'查看报告和保存草稿':props.access.reports?(props.access.sales?.projectId?'查看报告素材':'查看报告和素材'):null
 ].filter(Boolean).join(' · '))
 let timer:number
 function updateExpiry(){
@@ -95,12 +93,16 @@ async function copy(){
     <template v-else>
       <p v-if="active&&access.offline" role="alert">本机连接未启动。请检查罗盘目录权限并重新打开罗盘。</p>
       <div class="praxis-actions">
-        <p>{{expired?'此前授权已失效，开物无法继续访问。':summary}}</p>
+        <p v-if="expired">此前授权已失效，开物无法继续访问。</p>
+        <p v-else class="scope-summary"><strong>{{scope}}</strong>{{full?'管理任务、查阅资料和提醒、处理委派、读写报告草稿':summary}}</p>
         <div class="action-group">
           <UiButton :disabled="busy" @click="revoke">{{expired?'清除授权':'撤销授权'}}</UiButton>
           <UiButton variant="primary" class="praxis-edit" :disabled="busy" @click="edit(true)">{{expired?'重新授权':'调整授权'}}</UiButton>
         </div>
       </div>
+      <p v-if="active&&access.sales&&!access.sales.extended&&(access.sales.materials||access.sales.assignments!=='none')" class="upgrade-hint">
+        <WorkspaceIcon name="info"/>在「调整授权」中确认后，可读取{{[access.sales.materials?'完整纪要':'',access.sales.assignments!=='none'?'本机开物的委派历史':''].filter(Boolean).join('和')}}。
+      </p>
       <p v-if="active&&justEnabled&&!access.offline" role="status">请在开物中停用再启用一次「牛马罗盘」连接器。</p>
     </template>
     <details v-if="!access.invalid" @toggle="copied=false;copyError=false">
@@ -116,11 +118,15 @@ async function copy(){
 </template>
 
 <style scoped>
+.upgrade-hint{display:flex;align-items:center;gap:6px;color:var(--accent);font-size:12px;line-height:1.6}
 .praxis-access{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;justify-items:start;line-height:1.55;font-size:13px}
 .praxis-head,.praxis-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;width:100%;min-width:0}
 .praxis-actions{justify-content:space-between}
 .praxis-head h3,.praxis-access p{margin:0}
-.praxis-state{color:var(--muted);font-size:12px}
+.praxis-state{color:var(--muted);font-size:12px;display:inline-flex;align-items:center;gap:6px}
+.praxis-state::before{content:'';width:6px;height:6px;background:currentColor;border-radius:50%}
+.scope-summary{color:var(--muted);overflow-wrap:anywhere}
+.scope-summary strong{display:block;margin-bottom:4px;color:var(--accent)}
 .praxis-state.enabled{color:var(--green)}
 .praxis-state.warning{color:var(--amber)}
 .expiry{font-variant-numeric:tabular-nums}
