@@ -57,7 +57,11 @@ export function createAgentAccess(db,shared,clock,praxis=null){
         if(prior)fail(409,'已有同名授权，请先撤销');
         if(grants.size>=16)fail(409,'临时授权已满');
         token=randomBytes(32).toString('base64url');
-        grants.set(digest(token),{agent,write,reports,
+        if(body.delegationOnly===true){
+          if(agent===praxisAgent||write||reports||body.assign||body.drafts||body.reminders)fail(400,'请单独选择委派授权和独立标识');
+          grants.set(digest(token),{agent,write:false,reports:false,delegationOnly:true,sales:{tasks:false,projectId:''},
+            allowedReads:['list_assignments','list_collaboration_records'],allowedWrites:['submit_assignment'],expiresAt:clock()+3600000});
+        }else grants.set(digest(token),{agent,write,reports,
           ...(body.assign===true?{assign:true}:{}),...(body.reminders===true?{reminders:true}:{}),
           ...(body.drafts===true&&reports?{drafts:true}:{}),expiresAt:clock()+3600000});
       }else fail(400,'无效的授权操作');

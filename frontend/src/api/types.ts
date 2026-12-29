@@ -136,7 +136,7 @@ export interface LegacyLayout {
 }
 export interface SavedFilter {id:string;revision:number;name:string;query:string;tag:string;list:string;state:string;priority:string;dateMode:string;from:string;to:string;milestone:boolean;attachment:boolean}
 export interface TaskAttachment {taskId:string;id:string;name:string;type:string;size:number}
-export interface TaskActivity {taskId:string;kind:string;detail?:string;whenAt:number}
+export interface TaskActivity {taskId:string;origin?:string;kind:string;detail?:string;whenAt:number}
 export interface Workspace {
   savedFilters?: SavedFilter[]
   projectAi?: {target:string;label:string;host:string}|null

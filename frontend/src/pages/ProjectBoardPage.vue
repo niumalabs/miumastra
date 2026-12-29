@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {useContext} from '../components/fieldwork/useContext'
+import {projectLink} from '../api/fieldwork'
 import { useConfirm } from '../components/use-confirm'
 const confirmAction = useConfirm()
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
@@ -24,6 +26,18 @@ type Stage=typeof stages[number]
 const glyph:Record<Stage,string>={todo:'inbox',doing:'clock',waiting:'note',done:'checkcircle'}
 const options=stages.map(value=>({value,label:statusLabels[value]}))
 const value=(key:string)=>typeof route.query[key]==='string'?route.query[key] as string:'*'
+const {data:collaboration}=useContext('board')
+const labels:Record<string,string>={offered:'待接单',accepted:'协作中',submitted:'待审核',rework:'待补充'}
+const ongoing=computed(()=>{
+ const rows=new Map<string,{id:string;label:string;project:string}[]>()
+ for(const r of collaboration.value?.assignments||[]){
+   if(!r.taskId||!labels[r.phase])continue
+   const group=rows.get(r.taskId)||[]
+   group.push({id:r.id,label:labels[r.phase],project:r.projectId})
+   rows.set(r.taskId,group)
+ }
+ return rows
+})
 const project=computed(()=>value('project'))
 const list=computed(()=>value('list'))
 const mobile=ref<Stage>('todo')
@@ -178,6 +192,10 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
             <button type="button" class="board-task-title" :title="task.title" :aria-label="task.title" :disabled="store.busy||store.editing" @click="openEditor({kind:'task',task})"><strong><span v-if="task.title.startsWith('【跟进引导】')" class="board-follow-up" aria-hidden="true">跟进</span>{{ task.title.replace(/^【跟进引导】\s*/, '') || task.title }}</strong></button>
             <span class="board-stage-pill" :title="'更改状态：'+statusLabels[lane.stage]"><WorkspaceIcon :name="glyph[lane.stage]"/><UiSelect class="board-status-control" :label="task.title+'的状态'" :model-value="lane.stage" :options="options" :disabled="store.busy||store.editing" @update:model-value="move(task,$event)" /></span>
           </div>
+          <div class="coordination" v-if="ongoing.has(task.id)||task.status==='waiting'">
+            <span v-if="task.status==='waiting'">等待反馈</span>
+            <RouterLink v-for="job in ongoing.get(task.id)" :key="job.id" :to="projectLink(job.project,job.id)">{{job.label}} ›</RouterLink>
+          </div>
           <div v-if="projectLabel(task)||listLabel(task)||dateFor(task)" class="board-task-footer">
             <div class="board-task-meta">
               <span v-if="projectLabel(task)" class="board-meta-label board-meta-project" :title="'项目：'+projectLabel(task)"><WorkspaceIcon name="layers"/><span>{{ projectLabel(task) }}</span></span>
@@ -202,6 +220,8 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
 <style scoped>
 .board-tools,.board-actions{display:flex;align-items:center;gap:7px}
 .board-tools{flex-wrap:wrap}
+.coordination{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--amber)}
+.coordination a{color:var(--accent);text-decoration:none}.coordination a:hover{text-decoration:underline}
 .board-filter{display:grid;align-items:center;gap:6px;grid-template-columns:auto minmax(0,1fr);width:clamp(150px,22cqi,240px);max-width:100%}
 .board-heading :deep(.page-heading-copy p){
   max-width:min(42cqi,28rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap

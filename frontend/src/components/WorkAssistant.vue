@@ -3,6 +3,7 @@ import {computed,nextTick,ref,useId,watch} from 'vue'
 import {useWorkspace} from '../stores/workspace'
 import {assistant,types,type Source,type Answer} from '../api/assistant'
 import {useAssistantQuery} from '../composables/useAssistantQuery'
+import Capture from './fieldwork/Capture.vue'
 import AssistantReview from './AssistantReview.vue'
 import Icon from './WorkspaceIcon.vue'
 import UiButton from './UiButton.vue'
@@ -12,7 +13,8 @@ import {useConfirm} from './use-confirm'
 const props=defineProps<{projectId?:string;meetingId?:string}>()
 const store=useWorkspace(),confirm=useConfirm()
 const title=props.meetingId?'关联会议与决策':props.projectId?'客户跟进时间线':'工作助理'
-const modes=['问答','提取任务','会议决策','承诺排查','日报','周报','项目汇报','客户拜访总结'].map(value=>({label:value,value}))
+const capturing=ref(false)
+const modes=['问答',...(!props.meetingId&&store.data?.projects.length?['记录与安排']:[]),'提取任务','会议决策','承诺排查','日报','周报','项目汇报','客户拜访总结'].map(value=>({label:value,value}))
 const {q,question,kind,project,range,mode,isOpen,result,page,selected,sources,review,answers,
  previous,lastQuestion,error,needsModel,busy,reading,pending,filtered,matched,stop,select,search,prepare,send,reset,resetSources,toggle}=useAssistantQuery(props)
 const questionId=useId()
@@ -20,9 +22,15 @@ const editor=ref<HTMLElement>(),field=ref<HTMLInputElement>(),timeline=ref<HTMLE
 const projects=computed(()=>(store.data?.projects||[]).filter(p=>!p.deletedAt).map(p=>({label:p.name,value:p.id})))
 const kindOptions=[{value:'',label:'全部资料'},...Object.entries(types).map(([value,label])=>({value,label}))]
 const periods=['全部时间','今天','本周','上周','近 30 天'].map((label,i)=>({label,value:i?label:''}))
-const hint=computed(()=>previous.value?'继续追问…':mode.value!=='问答'?'补充要求（可选）':
+const arranging=computed(()=>mode.value==='记录与安排')
+const hint=computed(()=>arranging.value?'描述进展或下一步安排，核对后保存':previous.value?'继续追问…':mode.value!=='问答'?'补充要求（可选）':
  props.meetingId?'这次会议的待办？':props.projectId?'项目进展如何？':'今天要跟进谁？')
-const canAsk=computed(()=>mode.value!=='问答'||!!question.value.trim())
+const canAsk=computed(()=>!arranging.value&&mode.value!=='问答'||!!question.value.trim())
+function ask(){
+ if(!canAsk.value||busy.value)return
+ if(arranging.value){capturing.value=true;return}
+ void prepare()
+}
 function focusQuestion(){
  nextTick(()=>field.value?.focus({preventScroll:true}))
 }
@@ -30,7 +38,7 @@ function restart(){reset();focusQuestion()}
 function submit(event:KeyboardEvent){
  if(event.isComposing||event.keyCode===229)return
  event.preventDefault()
- if(!event.repeat&&!edit.value)void prepare()
+ if(!event.repeat&&!edit.value)ask()
 }
 function selectRecord(i:number){
  select(selected.value.includes(i)?selected.value.filter(n=>n!==i):[...selected.value,i])
@@ -85,22 +93,23 @@ const related=computed(()=>{
 
 <template>
 <section v-if="store.data?.backup" class="assistant" :aria-label="title">
+ <Capture v-if="capturing" :initial="question" :project-id="projectId" @cancel="capturing=false" @saved="capturing=false;question='';mode='问答'"/>
  <div class="ask-row control-line">
   <label :for="questionId"><span aria-hidden="true">✦</span>{{title}}</label>
   <input ref="field" :id="questionId" class="question" v-model="question" :disabled="busy||!!edit" maxlength="1200"
      :placeholder="hint" aria-label="工作问题" @keydown.enter="submit">
   <div class="ask-options">
    <UiSelect v-model="mode" compact :disabled="busy||!!edit" label="助理模式" :options="modes"/>
-   <UiButton class="source-toggle" :aria-expanded="isOpen" :disabled="busy||!!edit" @click="toggle">
+   <UiButton v-if="!arranging" class="source-toggle" :aria-expanded="isOpen" :disabled="busy||!!edit" @click="toggle">
     <Icon name="filter"/>{{selected.length?'已选 '+selected.length+' 条':filtered?'已筛选':'选资料'}}
    </UiButton>
   </div>
   <UiButton v-if="pending||reading" class="ask-submit" @click="stop();focusQuestion()">停止</UiButton>
-  <UiButton v-else class="ask-submit" variant="primary" :disabled="!canAsk||busy||!!edit" @click="prepare">
-    {{mode==='问答'?'提问':'生成'}}<Icon name="right"/>
+  <UiButton v-else class="ask-submit" variant="primary" :disabled="!canAsk||busy||!!edit" @click="ask">
+    {{arranging?'整理':mode==='问答'?'提问':'生成'}}<Icon name="right"/>
   </UiButton>
  </div>
- <div v-if="reading||pending||error||needsModel||isOpen||answers.length||edit" class="desk">
+ <div v-if="!arranging&&(reading||pending||error||needsModel||isOpen||answers.length||edit)" class="desk">
   <p v-if="reading||pending" role="status">{{reading?'正在本机查找相关资料…':'正在处理，请稍候…'}}</p>
   <p v-if="error" role="alert">{{error}}</p>
   <p v-if="needsModel" role="status">已在本机找到资料，提问前请先<RouterLink :to="{name:'settings',query:{section:'routes'}}">配置日报模型 ›</RouterLink></p>

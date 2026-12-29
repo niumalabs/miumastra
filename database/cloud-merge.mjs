@@ -25,6 +25,10 @@ function alignSalesReferences(table,row,alias){
       if(target&&ref.id)ref.id=alias(target,ref.id);
     }
     row.detail_json=JSON.stringify(value);
+  }else if(table==='audit_logs'&&row.entity_type==='fieldwork'&&row.operation==='field_report_v1'){
+    const report=JSON.parse(row.detail_json);
+    for(const ref of report.sources)if(ref.kind==='task')ref.id=alias('tasks',ref.id);
+    row.detail_json=JSON.stringify(report);
   }else if(table==='report_items'&&row.item_key.startsWith('sales-weekly:')&&row.task_id){
     const snapshot=JSON.parse(row.snapshot_json);
     if(snapshot.origin?.taskId)snapshot.origin.taskId=alias('tasks',snapshot.origin.taskId);

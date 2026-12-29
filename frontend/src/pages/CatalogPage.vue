@@ -2,6 +2,7 @@
 import SalesHub from '../components/sales/SalesHub.vue'
 import {sections,type Section} from '../components/sales/model'
 import WorkPlan from '../components/WorkPlan.vue'
+import AssignmentReview from '../components/AssignmentReview.vue'
 import WorkAssistant from '../components/WorkAssistant.vue'
 import { useConfirm } from '../components/use-confirm'
 const confirmAction = useConfirm()
@@ -189,6 +190,7 @@ async function saveProject(input:ProjectInput){
         </footer>
       </form>
     </dialog>
+    <AssignmentReview v-if="!isProject&&store.data?.projectAi" :tasks="store.data.tasks"/>
     <div v-if="!isProject" class="list-tabs" role="group" aria-label="清单状态">
       <button type="button" :aria-pressed="listTab==='active'" @click="listTab='active'">
         使用中 <span>{{ rows.length - archivedCount }}</span>

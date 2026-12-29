@@ -14,10 +14,10 @@ const line=(key:string,label:string,max:number,required=false,placeholder=''):Fi
 const area=(key:string,label:string,max=1800,required=false,placeholder=''):Field=>({...line(key,label,max,required,placeholder),wide:true})
 export const fields:Record<SalesKind,Field[]>={
   log:[option('topic','记录类型',{progress:'进展',need:'需求',decision:'共识',risk:'风险',help:'需支持',plan:'计划',delay:'延期',result:'成果'}),
-    date('when','发生日期',true),line('speaker','陈述人',120),date('due','计划日期'),area('detail','补充说明',3000),area('reason','原因与影响',1000),area('next','下一步',1000)],
+    date('when','发生日期',true),{key:'activity',label:'汇报统计',options:[{value:'',label:'普通记录'},{value:'visit',label:'客户拜访'},{value:'solution',label:'方案交流'},{value:'result',label:'交付成果'}]},line('speaker','陈述人',120),date('due','计划日期'),area('detail','补充说明',3000),area('reason','原因与影响',1000),area('next','下一步',1000)],
   promise:[option('party','责任方',{ours:'我方',theirs:'客户方'}),line('owner','负责人',120,true),date('due','承诺日期',true),date('check','复查日期'),
     area('detail','交付与验收标准',1800,false,'交付什么，谁来验收，怎样算完成')],
-  assignment:[option('target','协作对象',{person:'同事',agent:'开物数字员工'}),line('owner','接手人',120,true),date('due','交付期限',true),
+  assignment:[option('target','协作对象',{person:'同事',agent:'数字员工'}),line('owner','接手人',120,true),date('due','交付期限',true),
     area('output','交付要求',2000,true,'希望得到什么结果，怎样核对'),area('instruction','说明与边界',2500,false,'允许使用哪些资料，哪些内容需要本人确认')],
   profile:[area('background','客户背景',3000),area('contacts','关键人和决策分工',1500),area('direction','技术方向',2000),
     area('competition','竞争情况',1500),area('decisions','决策过程',3000)],

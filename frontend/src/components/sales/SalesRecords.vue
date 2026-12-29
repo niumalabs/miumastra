@@ -19,7 +19,7 @@ const summary=(r:SalesItem)=>{
   if(r.kind==='log')return display(fields.log[0],d.topic)+' · '+d.when
   if(r.kind==='promise')return (d.party==='ours'?'我方':'客户方')+' · '+d.owner+' · '+d.due
   if(r.kind==='bid')return display(fields.bid[0],d.level)+' · '+d.origin
-  if(r.kind==='assignment')return (d.target==='agent'?'开物':d.owner)+' · '+d.due
+  if(r.kind==='assignment')return (d.target==='agent'?[d.role,d.channel||d.owner].filter(Boolean).join(' · '):d.owner)+' · '+d.due
   if(r.kind==='retro')return display(fields.retro[0],d.outcome)+' · '+d.when
   if(r.kind==='poc')return [d.version,d.owner,d.due].filter(Boolean).join(' · ')||d.metric
   return timeLabel(r.updatedAt)
@@ -72,7 +72,7 @@ async function reusable(item:SalesItem){
 }
 const empty:Record<SalesKind,string>={
   profile:'补充关键人、项目背景、竞争情况和决策依据。',retro:'记录成败、经验与交接，单独保留可复用的脱敏内容。',
-  log:'记录一次沟通，关联任务、听记、消息或附件。',assignment:'把工作交给同事或开物，按原单跟进交付、退回与采纳。',
+  log:'记录一次沟通，关联任务、听记、消息或附件。',assignment:'把工作交给同事或数字员工，按原单跟进交付、退回与采纳。',
   promise:'记录谁负责、何时交付、谁来确认。',bid:'从资料库提取条款，或手动添加原文和出处。',poc:'明确环境、目标和统计口径，再记录实测与验收。'
 }
 </script>
@@ -113,6 +113,7 @@ const empty:Record<SalesKind,string>={
           <UiButton v-if="kind==='log'&&!current.archived&&!current.replacedBy&&current.data.visibility!=='personal'" @click="emit('derive',current,'promise')">据此记承诺</UiButton>
           <UiButton v-if="kind==='promise'&&!current.archived&&current.phase==='open'" @click="emit('derive',current,'assignment')">安排协作</UiButton>
           <UiButton v-if="kind==='assignment'&&!current.archived" @click="emit('act',current,'share')">预览协作单</UiButton>
+          <UiButton v-if="kind==='assignment'&&current.data.mode==='model'&&mainActions.includes('submit')" @click="emit('act',current,'run')">生成成果</UiButton>
           <UiButton v-for="(act,i) in mainActions" :key="act" :variant="i?'secondary':'primary'" @click="emit('act',current,act)">{{actions[act]}}</UiButton>
           <UiButton v-if="current.data.reusable" @click="reusable(current)">复制脱敏内容</UiButton>
           <small role="status">{{copied}}</small>

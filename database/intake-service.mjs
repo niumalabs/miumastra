@@ -235,6 +235,20 @@ export function createIntakeService(db,{clock=Date.now}={}) {
       return task;
     });
   }
+  // Confirmed project progress may refer to an existing task instead of creating one.
+  function linkProgress({kind,id},taskId){
+    return inTransaction(db,()=>{
+      const meeting=kind==='meeting';
+      const current=meeting?getMeeting(id):getMessage(id);
+      if(current.tasks.some(t=>t.id===taskId))return;
+      if(!meeting&&current.group!=='pending')fail(409,'此消息已处理，请核对原任务');
+      const row=meeting?null:visibleMessage(id);
+      const source=meeting?['hearing','preview-web',id,'progress:'+taskId]:
+        [sourceKind(row.channel),row.source_scope,row.source_id,'original'];
+      db.prepare('INSERT INTO task_sources(source_kind,source_scope,source_id,item_key,task_id) VALUES(?,?,?,?,?)').run(...source,taskId);
+      if(!meeting)db.prepare("UPDATE messages SET state='imported' WHERE id=?").run(id);
+    });
+  }
   function archiveMessage({id,expectedRevision,restore=false}={}) {
     return inTransaction(db,()=>{
       const current=requireMessage(id,expectedRevision);
@@ -261,5 +275,5 @@ export function createIntakeService(db,{clock=Date.now}={}) {
       1+CAST((row_number() OVER (PARTITION BY c.group_name ORDER BY c.received_at DESC,c.id)-1)/$size AS INTEGER) AS position
       FROM classified c JOIN messages m ON c.id=m.id`).iterate({channel:'',q:'',id:'',month:'',size:pageSize});
   }
-  return {searchableMessages,messageOrigins,listMeetings,getMeeting,updateMeeting,deleteMeeting,createMeetingTask,listMessages,getMessage,convertMessage,archiveMessage,deleteArchivedMessage};
+  return {linkProgress,searchableMessages,messageOrigins,listMeetings,getMeeting,updateMeeting,deleteMeeting,createMeetingTask,listMessages,getMessage,convertMessage,archiveMessage,deleteArchivedMessage};
 }

@@ -4,7 +4,7 @@ import type {RouteLocationRaw} from 'vue-router'
 import {requestWorkspaceJson as post} from '../api/transport'
 import Icon from './WorkspaceIcon.vue'
 import UiButton from './UiButton.vue'
-const props=defineProps<{facts:{text:string,to:RouteLocationRaw}[]}>()
+const props=defineProps<{evening?:boolean;done?:number;facts:{text:string,to:RouteLocationRaw}[]}>()
 const items=computed(()=>props.facts.slice(0,20).map(f=>f.text.slice(0,400)))
 const expanded=ref(false)
 const pending=ref(false),error=ref(''),target=ref(''),label=ref('')
@@ -32,7 +32,8 @@ async function generate(){
 </script>
 <template>
 <details class="brief" @toggle="expanded=($event.currentTarget as HTMLDetailsElement).open">
- <summary><Icon name="note"/>跟进与简报 <span>{{facts.length}} 条线索</span><Icon name="down"/></summary>
+ <summary><Icon name="note"/>{{evening?'晚间回顾':'今日简报'}} <span>{{evening?'完成 '+done+' 项':facts.length+' 条线索'}}</span><small v-if="!expanded&&facts.length">{{facts[0].text}}</small><Icon name="down"/></summary>
+ <RouterLink v-if="evening&&expanded" class="end-day" :to="{name:'reviews'}">整理今天的复盘 ›</RouterLink>
  <p v-if="!facts.length">当前没有需要跟进的事项。</p>
  <template v-else-if="expanded">
   <div v-for="a in advice" :key="a.ref" class="advice"><RouterLink :to="facts[Number(a.ref)-1].to">依据 {{a.ref}} ›</RouterLink> {{a.advice}}</div>
@@ -45,7 +46,11 @@ async function generate(){
 </details>
 </template>
 <style scoped>
-summary{cursor:pointer;font-weight:600;display:flex;align-items:center;gap:7px;width:fit-content;min-height:32px;list-style:none}
+summary{cursor:pointer;font-weight:600;display:flex;align-items:center;gap:7px;max-width:100%;min-height:32px;list-style:none}
+summary small{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-weight:400;font-size:12px}
+summary svg,summary span{flex:none}
+.end-day{color:var(--green);display:inline-block;padding:8px 0;text-decoration:none}
+@media(max-width:740px){summary small{display:none}}
 summary::-webkit-details-marker{display:none}
 summary svg{width:16px;height:16px;color:var(--focus)}
 summary svg:last-child{width:14px;color:var(--muted)}

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Library from '../components/fieldwork/Library.vue'
+import EditRow from '../components/fieldwork/EditRow.vue'
 import CoreIcon from '../workbench/core/CoreIcon.vue'
 import { formatDateTime } from '../composables/dates'
 import UiSelect from '../components/UiSelect.vue'
@@ -6,7 +8,8 @@ import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { organizerApi, type Idea, type Category } from '../api/organizer'
 import { useWorkspace } from '../stores/workspace'
-const store=useWorkspace()
+const store=useWorkspace(),knowledge=ref(false),excerpt=ref('')
+function collected(){excerpt.value='';knowledge.value=true;store.tell('已收录到可复用资料')}
 const taskNumber=ref<number|null>(null)
 const ideas=ref<Idea[]>([]), categories=ref<Category[]>([])
 const quickTitle=ref(''), quickInput=ref<HTMLInputElement|null>(null)
@@ -94,10 +97,14 @@ function create(){
 </script>
 <template>
   <section class="page collection-page">
-    <WorkspaceHeader title="灵感与资料库" kind="ideas" :summary="loading?'正在读取…':'共 '+ideas.length+' 条记录'">
-      <button class="ui-button ui-button--secondary" :disabled="loading||busy||hasDraft" @click="manage"><CoreIcon name="tag"/>管理分类</button>
-      <button class="ui-button ui-button--primary" :disabled="loading||busy||hasDraft" @click="edit()"><CoreIcon name="plus"/>新建记录</button>
+    <WorkspaceHeader title="灵感与资料库" kind="ideas" :summary="knowledge?'核对敏感内容后，收录可跨项目复用的经验':loading?'正在读取…':'共 '+ideas.length+' 条记录'">
+      <button class="ui-button ui-button--secondary" :disabled="busy||hasDraft" :aria-pressed="knowledge" @click="knowledge=!knowledge">{{knowledge?'返回灵感记录':'可复用资料'}}</button>
+      <button v-if="!knowledge" class="ui-button ui-button--secondary" :disabled="loading||busy||hasDraft" @click="manage"><CoreIcon name="tag"/>管理分类</button>
+      <button v-if="!knowledge" class="ui-button ui-button--primary" :disabled="loading||busy||hasDraft" @click="edit()"><CoreIcon name="plus"/>新建记录</button>
     </WorkspaceHeader>
+    <div v-if="knowledge" class="fw"><Library/></div>
+    <template v-else>
+    <EditRow v-if="excerpt" kind="card" :content="excerpt" @saved="collected" @cancel="excerpt=''"/>
     <p v-if="error" class="workspace-notice is-error" role="alert">{{ error }}</p>
     <p v-if="taskNumber" class="collection-result" role="status"><CoreIcon name="checkcircle"/>已创建任务 #{{ taskNumber }} <RouterLink :to="{path:'/tasks',query:{q:'#'+taskNumber}}">查看任务</RouterLink></p>
     <dialog ref="manager" class="idea-manager" @close="notice='';error=''" aria-labelledby="category-title" @cancel.prevent="closeManager">
@@ -163,6 +170,7 @@ function create(){
         <div class="note-actions">
           <template v-if="confirm!=='idea:'+r.id">
             <button :disabled="busy||hasDraft" @click="convert(r)"><CoreIcon name="transfer"/>转成任务</button>
+            <button :disabled="busy||hasDraft" @click="excerpt=(r.body||r.title).slice(0,6000)">脱敏入库</button>
             <button class="icon-action" :disabled="busy||hasDraft" aria-label="编辑记录" title="编辑记录" @click="edit(r)"><CoreIcon name="edit"/></button>
             <button class="icon-action remove" :disabled="busy||hasDraft" aria-label="删除记录" title="删除记录" @click="confirm='idea:'+r.id"><CoreIcon name="trash"/></button>
           </template>
@@ -170,6 +178,7 @@ function create(){
           </div>
       </article>
     </div>
+    </template>
   </section>
 </template>
 <style scoped>

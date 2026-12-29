@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {requestWorkspaceJson} from '../api/transport'
+import {projectLink,type Digest} from '../api/fieldwork'
 import {salesApi,type SalesFocus} from '../api/sales'
 import {sectionFor} from '../components/sales/model'
 import SalesLaunch from '../components/sales/SalesLaunch.vue'
@@ -129,7 +131,13 @@ function move(i:number,j:number,delta:number){
  prefs.settings.homeLayout=JSON.stringify({...layout.value,groups})
 }
 function order(i:number,key:string){return {order:layout.value.groups[i].indexOf(key)}}
-const follow=ref<SalesFocus>()
+const follow=ref<SalesFocus>(),digest=ref<Digest>()
+watch(()=>[store.generation,store.minute.slice(0,13)],async(_,__,clean)=>{
+ const ctl=new AbortController()
+ clean(()=>ctl.abort())
+ const data=await requestWorkspaceJson<Digest>('/api/fieldwork/overview',{compact:true},{signal:ctl.signal}).catch(()=>undefined)
+ if(!ctl.signal.aborted)digest.value=data
+},{immediate:true})
 watch([()=>store.generation,day],async(_,__,onCleanup)=>{
  const ctl=new AbortController()
  onCleanup(()=>ctl.abort())
@@ -153,7 +161,10 @@ const facts=computed(()=>{
  })
  const pending=(follow.value?.items||[]).map(item=>({text:item.reason+' · '+item.projectName+' · '+item.title,
    to:{name:'projects',query:{project:item.projectId,section:sectionFor(item.kind),entry:item.id}}}))
- return [...pending,...risks,...meetings.value.filter(m=>m.pending).map(m=>({text:m.title+' · '+m.pending+' 项会议待办',to:{name:'meetings',query:{id:m.id}}})),
+ const upcoming=(digest.value?.suggestions||[]).filter(s=>['项目跟进','会前准备'].includes(s.tag)).map(s=>({
+   text:[s.tag,s.title,s.reason].join(' · '),to:s.tag==='会前准备'?projectLink(s.projectId):{name:'projects',query:{project:s.projectId}}
+ }))
+ return [...pending,...upcoming,...risks,...meetings.value.filter(m=>m.pending).map(m=>({text:m.title+' · '+m.pending+' 项会议待办',to:{name:'meetings',query:{id:m.id}}})),
    ...(messages.value?[{text:messages.value+' 条待确认消息',to:'/messages?group=pending'}]:[]),
    ...(unfiled.value?[{text:unfiled.value+' 项未归清单',to:'/inbox'}]:[])]
 })
@@ -192,7 +203,7 @@ const facts=computed(()=>{
   <div class="action-panel">
   <WorkAssistant class="home-assistant"/>
   <div class="extras">
-    <WorkBrief v-if="visible('跟进与简报')" :facts="facts"/>
+    <WorkBrief v-if="visible('跟进与简报')"  :facts="facts" :evening="digest?.evening" :done="doneToday"/>
     <div v-if="projects.size" class="sales-launch"><SalesLaunch/></div>
     <details class="layout">
       <summary><Icon name="grid"/>首页布局</summary>
@@ -350,7 +361,7 @@ const facts=computed(()=>{
 }
 .action-panel,article,.home .review{min-width:0;border:var(--edge);background:var(--glass);box-shadow:inset 0 1px #ffffff06;border-radius:14px}
 .action-panel{background:linear-gradient(105deg,#232443fa,#131b32f5 70%);position:relative;z-index:2}
-.extras{display:flex;align-items:baseline;gap:10px;margin-inline:14px;padding-block:5px;font-size:13px}
+.extras{display:flex;align-items:center;gap:10px;margin-inline:14px;padding-block:5px;font-size:13px}
 .home-assistant+.extras{border-top:1px solid #ffffff12}
 .extras .brief{min-width:0;flex:1}
 .extras:has(.brief[open]){flex-wrap:wrap}

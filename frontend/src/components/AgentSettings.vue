@@ -3,12 +3,13 @@ import {onMounted,onUnmounted,ref} from 'vue'
 import {requestWorkspaceJson} from '../api/transport'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import UiButton from './UiButton.vue'
+import Employees from './fieldwork/Employees.vue'
 import PraxisAccess from './PraxisAccess.vue'
 import type {PraxisStatus} from './praxis-permissions'
 import {useConfirm} from './use-confirm'
 
-type Grant={assign?:boolean;reminders?:boolean;drafts?:boolean;agent:string;write:boolean;reports:boolean;expiresAt:number}
-const assign=ref(false),reminders=ref(false),drafts=ref(false)
+type Grant={delegationOnly?:boolean;assign?:boolean;reminders?:boolean;drafts?:boolean;agent:string;write:boolean;reports:boolean;expiresAt:number}
+const delegationOnly=ref(false),assign=ref(false),reminders=ref(false),drafts=ref(false)
 const actions={submit_assignment:'交回委派成果',assign_task:'调整归属',save_report_draft:'保存报告草稿',create_task:'新建',record_progress:'记录进展',complete_task:'完成',close_task:'关闭'}
 type Entry={at:number;agent:string;action:keyof typeof actions;number:number}
 type Access={grants:Grant[];token?:string;writes:Entry[];praxis?:PraxisStatus;warning?:string}
@@ -18,7 +19,7 @@ const confirm=useConfirm()
 const agent=ref(''),write=ref(false),reports=ref(false),busy=ref(false),error=ref('')
 const grants=ref<Grant[]>([]),token=ref(''),issuedTo=ref('')
 const port=location.port
-const scope=(g:Omit<Grant,'expiresAt'>)=>['读取全部任务、项目和清单',g.write&&'新建任务、记录进展、完成及关闭任务',g.reports&&'读取报告及素材',g.assign&&'调整任务归属',g.reminders&&'读取提醒与通知时间设置',g.drafts&&'保存报告草稿'].filter(Boolean).join('，')
+const scope=(g:Omit<Grant,'expiresAt'>)=>g.delegationOnly?'仅查看指派给此标识的委派、摘录和历史，允许交回成果': ['读取全部任务、项目和清单',g.write&&'新建任务、记录进展、完成及关闭任务',g.reports&&'读取报告及素材',g.assign&&'调整任务归属',g.reminders&&'读取提醒与通知时间设置',g.drafts&&'保存报告草稿'].filter(Boolean).join('，')
 let timer:number|undefined
 const controller=new AbortController()
 async function refresh(body?:object){
@@ -36,7 +37,7 @@ async function refresh(body?:object){
   finally{busy.value=false}
 }
 async function grant(){
-  const next={agent:agent.value,write:write.value,reports:reports.value,assign:assign.value,reminders:reminders.value,drafts:reports.value&&drafts.value}
+  const next=delegationOnly.value?{agent:agent.value,delegationOnly:true,write:false,reports:false}:{agent:agent.value,write:write.value,reports:reports.value,assign:assign.value,reminders:reminders.value,drafts:reports.value&&drafts.value}
   if(await confirm('允许 '+next.agent+' 在一小时内'+scope(next)+'？请仅授权可信客户端。'))await refresh({...next,action:'grant',confirmed:true})
 }
 async function revoke(id:string){
@@ -55,6 +56,10 @@ onUnmounted(()=>{controller.abort();window.clearInterval(timer);token.value=''})
   <section class="agent-settings">
     <div class="section-heading"><h2 class="settings-title"><WorkspaceIcon name="link"/>Agent 接入</h2><UiButton :disabled="busy" @click="refresh()"><WorkspaceIcon name="restart"/>刷新授权</UiButton></div>
     <p v-if="!loaded&&busy" role="status" class="muted">正在读取授权…</p>
+    <details class="routing-options">
+      <summary><WorkspaceIcon name="layers"/>岗位与执行渠道 <small>新委派的默认选择</small></summary>
+      <Employees/>
+    </details>
     <PraxisAccess v-if="praxis" :access="praxis" :busy="busy" :replace-temporary="grants.some(g=>g.agent==='praxis-mac')" @change="refresh"/>
     <p v-if="error" role="alert">{{error}}</p>
     <button v-if="praxis" type="button" class="temporary-toggle" aria-controls="temporary-agent" :aria-expanded="temporaryOpen" @click="temporaryOpen=!temporaryOpen">
@@ -65,12 +70,15 @@ onUnmounted(()=>{controller.abort();window.clearInterval(timer);token.value=''})
       <p class="muted">本机 MCP 端口 {{port}}。临时授权一小时后或服务重启后失效，不能发消息或发布报告。</p>
       <label class="ui-field"><span>Agent 标识</span><input required v-model.trim="agent" :disabled="busy" maxlength="40" pattern="[a-z][a-z0-9_\-]{1,39}" placeholder="例如 project-helper" autocomplete="off"></label>
       <p class="muted">以小写字母开头，限 2 至 40 个小写字母、数字、下划线或短横线。每个客户端使用独立标识，续授权时沿用原标识。</p>
-      <strong>访问权限</strong><p class="muted">默认可读取全部任务、项目和清单。按需开启以下权限。</p>
+      <label class="settings-row"><span>仅接收本渠道的委派并交回成果</span><input type="checkbox" v-model="delegationOnly" :disabled="busy"></label>
+      <p v-if="delegationOnly" class="muted">在「售前工作 → 数字员工」添加同标识的 MCP 渠道。此凭证无法查询其他任务或验收成果。</p>
+      <template v-else><strong>访问权限</strong><p class="muted">默认可读取全部任务、项目和清单。按需开启以下权限。</p>
       <label class="settings-row"><span>允许新建、记录进展、完成及关闭任务</span><input type="checkbox" v-model="write" :disabled="busy"></label>
       <label class="settings-row"><span>允许调整任务清单和项目</span><input type="checkbox" v-model="assign" :disabled="busy"></label>
       <label class="settings-row"><span>允许读取任务提醒与通知时间设置</span><input type="checkbox" v-model="reminders" :disabled="busy"></label>
       <label v-if="reports" class="settings-row"><span>允许新建和修改报告草稿</span><input type="checkbox" v-model="drafts" :disabled="busy"></label>
       <label class="settings-row"><span>允许读取报告和素材</span><input type="checkbox" v-model="reports" :disabled="busy"></label>
+      </template>
       <div class="form-footer"><UiButton type="submit" variant="primary" :disabled="busy||!agent||!!token">生成临时凭证</UiButton></div>
     </form>
     <div v-if="token">
@@ -118,4 +126,8 @@ onUnmounted(()=>{controller.abort();window.clearInterval(timer);token.value=''})
 .agent-settings article button{flex:none}
 .agent-settings form strong{margin-top:4px;color:var(--aqua)}
 .agent-settings form .form-footer{margin:0}
+.routing-options{border-block:1px solid var(--line);padding-block:12px;margin:10px 0}
+.routing-options>summary{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;font-weight:600;flex-wrap:wrap}
+.routing-options>summary svg{width:16px;color:var(--accent)}.routing-options small{color:var(--muted);font-weight:400}
+.routing-options>summary::after{margin-left:auto}
 </style>

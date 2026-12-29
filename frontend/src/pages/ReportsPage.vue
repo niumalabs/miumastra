@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LongReports from '../components/fieldwork/LongReports.vue'
 import UiPopover from '../components/UiPopover.vue'
 import CoreIcon from '../workbench/core/CoreIcon.vue'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
@@ -55,7 +56,26 @@ const generationError=ref('')
 const canUseAi=computed(()=>store.data?.report.manualAi===true)
 const destination=computed(()=>generation.value?.plan.destination)
 const reportContext=():ReportContext=>({kind:store.kind,day:store.day,expectedRevision:revision.value})
-const kindOptions:{value:ReportKind;label:string}[]=[{value:'daily',label:'日报'},{value:'weekly',label:'周报'}]
+const kindOptions=[['daily','日报'],['weekly','周报'],['month','月报'],['quarter','季报'],['year','年报']].map(([value,label])=>({value,label}))
+const extended=ref(''),audience=ref('draft'),long=ref<InstanceType<typeof LongReports>>()
+const audiences=computed(()=>(extended.value?[]:[{label:'日常草稿',value:'draft'}]).concat(
+  [['owner','个人复盘'],['lead','领导汇报'],['team','部门汇报'],['client','客户项目'],['custom','自定义模板']].map(([value,label])=>({value,label}))))
+const selectedPeriod=computed(()=>extended.value||(store.kind==='daily'?'day':'week'))
+async function chooseKind(kind:string){
+  if(kind===(extended.value||store.kind)||long.value&&!await long.value.changeView())return
+  if(kind==='daily'||kind==='weekly'){
+    await selectPeriod(kind,selectedDay.value)
+    extended.value=''
+  }else{
+    if(audience.value==='draft')audience.value='owner'
+    extended.value=kind
+  }
+}
+async function chooseAudience(value:string){
+  if(value===audience.value||long.value&&!await long.value.changeView())return
+  if(value==='draft')await selectPeriod(store.kind,selectedDay.value)
+  audience.value=value
+}
 const selectedDay = ref(store.day)
 const materials = computed(() => store.data?.report.materials)
 const isCurrent = computed(() => store.kind === 'daily' ? store.day === today()
@@ -231,12 +251,15 @@ watch(() => route.query, () => {
 
 <template>
   <section class="page legacy-reports">
-    <WorkspaceHeader v-show="!focused&&!generation&&!sending" title="日报 / 周报" summary="检查工作素材，整理报告草稿" kind="reports" :scene="store.kind==='weekly'?'weekly':'reports'"><UiButton :disabled="dirty||store.busy||isCurrent" @click="selectPeriod(store.kind,today())">当前周期</UiButton></WorkspaceHeader>
+    <WorkspaceHeader v-show="!focused&&!generation&&!sending" title="工作汇报" summary="按周期汇总进展、成果和下一步" kind="reports" :scene="store.kind==='weekly'?'weekly':'reports'"><UiButton v-if="audience==='draft'" :disabled="dirty||store.busy||isCurrent" @click="selectPeriod(store.kind,today())">当前周期</UiButton></WorkspaceHeader>
     <div v-show="!focused&&!generation&&!sending" class="period-bar">
-      <UiSelect label="报告类型" :model-value="store.kind" :options="kindOptions" :disabled="dirty||store.busy" @update:model-value="selectPeriod($event,store.day)" />
-      <UiDate label="报告日期" v-model="selectedDay" :clearable="false" :disabled="dirty||store.busy" @update:model-value="selectPeriod(store.kind, selectedDay)" />
-      <div class="report-range"><span class="muted">统计周期</span><strong>{{ periodText }}</strong></div>
+      <UiSelect label="报告类型" :model-value="extended||store.kind" :options="kindOptions" :disabled="dirty||store.busy||long?.busy" @update:model-value="chooseKind" />
+      <UiDate label="报告日期" v-model="selectedDay" :clearable="false" :disabled="dirty||store.busy||long?.dirty||long?.busy" @update:model-value="audience==='draft'&&selectPeriod(store.kind, selectedDay)" />
+      <UiSelect label="汇报对象" :model-value="audience" :options="audiences" :disabled="dirty||store.busy||long?.busy" @update:model-value="chooseAudience"/>
+      <div v-if="audience==='draft'" class="report-range"><span class="muted">统计周期</span><strong>{{ periodText }}</strong></div>
     </div>
+    <LongReports v-if="audience!=='draft'" :key="selectedPeriod+audience" ref="long" :period="selectedPeriod" :date="selectedDay" :audience="audience"/>
+    <template v-else>
     <div v-show="!generation" class="report-columns" :class="{'is-focused':focused||sending}" @keydown.esc="!$event.isComposing && (sending?closeSend():focused&&toggleFocus())">
     <section id="report-materials" class="content-panel">
       <WeeklyPanel v-if="store.kind==='weekly'&&!sending" :key="store.day" :body="draft" :disabled="writingLocked" :selection="salesSelection" @append="appendChanges" @detach="salesSelection=[]"/>
@@ -335,6 +358,7 @@ watch(() => route.query, () => {
       </footer>
       <p v-if="generationError" role="alert">{{ generationError }}</p>
     </section>
+    </template>
   </section>
 </template>
 
@@ -360,13 +384,14 @@ watch(() => route.query, () => {
 .waiting{display:grid;place-content:center;text-align:center;font-size:13px}
 .waiting strong{color:var(--text);font-size:15px}
 @media(max-width:840px){.pair{grid-template-columns:minmax(0,1fr)}.pair .passage{min-height:0;max-height:29dvh}.passage,.waiting{padding:12px}}
-.period-bar{display:grid;grid-template-columns:minmax(130px,190px) minmax(140px,190px) minmax(max-content,1fr);gap:14px;align-items:end;padding:18px;border:1px solid var(--line);background:var(--surface);border-radius:var(--radius)}
+.period-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:14px;align-items:end;padding:18px;border:1px solid var(--line);background:var(--surface);border-radius:var(--radius)}
 .report-range{display:grid;gap:10px;min-width:0;padding-bottom:8px}.report-range strong{overflow-wrap:anywhere;font-size:14px}
 .report-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:16px}.report-columns>#report-materials{grid-column:1;grid-row:1}.report-columns>#report-write{grid-column:2;grid-row:1}
 .report-reviews{border-top:1px solid var(--line);margin-top:16px;padding-top:12px}
 @media(max-width:1050px){.report-columns{grid-template-columns:minmax(0,1fr)}.report-columns>#report-materials,.report-columns>#report-write{grid-column:1;grid-row:auto}.report-columns>#report-materials{order:-1}}
 @container (max-width:550px){
   .period-bar{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:9px}
+  .period-bar>:nth-child(3):last-child{grid-column:1/-1}
   .report-range{grid-column:1/-1;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;padding:0}
   .report-range strong{font-variant-numeric:tabular-nums;font-size:13px}
 }

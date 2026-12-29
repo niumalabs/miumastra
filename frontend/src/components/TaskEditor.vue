@@ -175,10 +175,11 @@ onMounted(() => nextTick(() => titleInput.value?.focus({preventScroll:true})))
           <label class="task-milestone-field"><input v-model="values.milestone" type="checkbox" :disabled="store.busy">标记为交付节点</label>
         </details>
         <TaskExtrasFields section="reminders" v-model="extras" :disabled="store.busy" :read-only="readOnly"/>
-        <TaskActivityList v-if="task" :rows="activity"/>
+
       </div>
     </div>
     </fieldset>
+    <TaskActivityList v-if="task" :key="task.id" :rows="activity" :task="task" :dirty="dirty" :read-only="readOnly" @saved="emit('cancel')"/>
     <p v-if="error || store.error" role="alert" class="is-error">{{ error || store.notice }}</p>
     <footer class="form-footer">
       <UiButton v-if="task" class="editor-delete" variant="danger" :disabled="store.busy||suggesting" @click="deleteTask(task,dirty,()=>emit('deleted'))"><WorkspaceIcon name="trash"/>删除任务</UiButton>

@@ -32,9 +32,9 @@ export const phaseNames={
 export const topics={progress:'进展',need:'需求',decision:'共识',risk:'风险',help:'需支持',plan:'计划',delay:'延期',result:'成果'};
 const fields={
   profile:{background:3000,contacts:1500,direction:2000,competition:1500,decisions:3000},
-  log:{topic:Object.keys(topics),when:'day',detail:3000,next:1000,due:'date',reason:1000,speaker:120,supersedes:64,visibility:['project','personal']},
+  log:{activity:30,topic:Object.keys(topics),when:'day',detail:3000,next:1000,due:'date',reason:1000,speaker:120,supersedes:64,visibility:['project','personal']},
   promise:{party:['ours','theirs'],owner:120,due:'day',check:'date',detail:1800,basisId:64,basisVersion:64},
-  assignment:{target:['person','agent'],owner:120,due:'day',output:2000,instruction:2500,promiseId:64},
+  assignment:{target:['person','agent'],owner:120,mode:20,channel:80,role:80,due:'day',output:2000,instruction:2500,promiseId:64},
   poc:{goal:1800,environment:1500,version:300,inputs:1500,metric:1000,target:1200,actual:2000,evidence:2000,owner:120,due:'date'},
   bid:{clause:5000,origin:400,level:['mandatory','scored','general'],response:4000,deviation:['unanswered','none','positive','negative','uncertain'],
     proof:1200,expiry:'date',risk:1200,owner:120,due:'date'},
@@ -54,6 +54,9 @@ export function validateFields(kind,raw,today){
     }else if(typeof type==='string')data[name]=day(v,type==='date');
     else data[name]=str(v,type,mandatory[kind]?.includes(name));
   }
+  if(kind==='log'&&!['','visit','solution','result'].includes(data.activity))fail(400,'请核对活动类型');
+  if(kind==='assignment'&&data.target==='agent'&&(!['','manual','model','mcp'].includes(data.mode)||
+    (!data.mode||data.mode==='mcp')&&!/^[a-z][a-z0-9_-]{1,39}$/.test(data.owner)))fail(400,'请核对委派渠道');
   if(kind==='log'&&data.visibility==='personal'&&data.supersedes)fail(400,'个人备忘不能替代项目结论');
   if(kind==='promise'&&!!data.basisId!==!!data.basisVersion)fail(400,'请同时确认承诺依据和版本');
   if(kind==='profile'&&!Object.values(data).some(Boolean))fail(400,'请至少填写一项档案内容');

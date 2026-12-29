@@ -10,13 +10,13 @@ import UiButton from '../UiButton.vue'
 import SalesDialog from './SalesDialog.vue'
 import SourcePicker from './SourcePicker.vue'
 
-const props=defineProps<{item:SalesItem;action:string;reply?:Reference}>()
+const props=defineProps<{item:SalesItem;action:string;draft?:string;reply?:Reference}>()
 const emit=defineEmits<{cancel:[];saved:[r:SalesItem]}>()
 const store=useWorkspace(),r=props.item,d=r.data
 const share=props.action==='share',receipt=props.action==='reply'
 const allowed=available(r).filter(a=>['accept','decline','reschedule','submit'].includes(a))
 const action=ref(receipt?allowed[0]:props.action)
-const note=ref(props.reply?.quote||''),due=ref(''),busy=ref(false),error=ref(''),copied=ref('')
+const note=ref(props.draft||props.reply?.quote||''),due=ref(''),busy=ref(false),error=ref(''),copied=ref('')
 const refs=ref<Reference[]>(props.reply?[{...props.reply}]:[])
 const include=ref<number[]>([]),verified=ref(false)
 const canReply=r.kind==='assignment'&&d.target==='person'
@@ -30,7 +30,7 @@ const label=computed(()=>({align:'核对新依据，说明为何维持当前承�
   handover:'接手人的确认依据',review:'复核意见和证据',archive:'归档说明',restore:'恢复说明'} as Record<string,string>)[action.value]||'说明或回执原文')
 const slip=computed(()=>[
   '【协作 '+r.code+'】'+r.title,
-  '接手人 '+(d.target==='agent'?'开物数字员工':d.owner),
+  '接手人 '+(d.target==='agent'?[d.role,d.channel||d.owner].filter(Boolean).join(' · '):d.owner),
   '交付期限 '+d.due,'交付要求 '+d.output,d.instruction&&'工作边界 '+d.instruction,r.review&&'补充要求 '+r.review,
   ...r.refs.filter((x,i)=>!x.stale&&include.value.includes(i)).map((x,i)=>'摘录 '+(i+1)+'\n'+x.quote),
   '请在回复中保留 '+r.code+'，说明已接、改期、婉拒或提交成果。'
@@ -90,7 +90,7 @@ async function save(){
         <label v-if="personal" class="share-choice"><input v-model="verified" type="checkbox">已核实原单与 {{d.owner}} 的回复，编号仅用于定位。</label>
       </template>
     </div>
-    <template v-if="share" #footer><span role="status">{{copied||'复制后由你粘贴到微信、钉钉或开物。'}}</span>
+    <template v-if="share" #footer><span role="status">{{copied||'复制后由你粘贴到选定的协作渠道。'}}</span>
       <UiButton variant="primary" @click="async()=>copied=await copy(slip)">复制协作单</UiButton>
     </template>
   </SalesDialog>

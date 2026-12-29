@@ -89,7 +89,7 @@ export async function checkSales({evaluate,command,waitFor,fill,textClick,click,
     await textClick('安排协作','.record-info button')
     await waitText(dialog,'关联客户承诺')
     await textClick('同事',dialog+' .picker-trigger')
-    await textClick('开物数字员工','[role=option]')
+    await textClick('数字员工','[role=option]')
     await fill(dialog+' [data-focus]','更新方案附页')
     await fill(dialog+' textarea[maxlength="2000"]','列出待确认项')
     await widths('delegate')

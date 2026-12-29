@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TodayBrief from '../components/fieldwork/TodayBrief.vue'
 import CoreIcon from '../workbench/core/CoreIcon.vue'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { computed,onBeforeUnmount,ref,watch } from 'vue'
@@ -140,6 +141,17 @@ async function copyReview(){
   try{await navigator.clipboard.writeText(blocks.join('\n\n'));store.tell('复盘已复制。')}
   catch{store.tell('复制失败，请选中正文后手动复制。',true)}
 }
+function collect(wins:string[],issues:string[],next:string[]){
+ const merge=(text:string,items:string[])=>{
+   const existing=new Set(text.split('\n').map(v=>v.trim()))
+   return [text,...new Set(items.filter(t=>!existing.has(t.trim())))].filter(Boolean).join('\n')
+ }
+ const values=[merge(summary.value,wins),merge(risks.value,issues),merge(nextSteps.value,next)]
+ if(values.some(v=>v.length>40000)){store.tell('素材过长，请分段整理',true);return}
+ if(values[0]===summary.value&&values[1]===risks.value&&values[2]===nextSteps.value){store.tell('没有需要补充的内容');return}
+ ;[summary.value,risks.value,nextSteps.value]=values
+ markDirty()
+}
 </script>
 
 <template>
@@ -190,6 +202,7 @@ async function copyReview(){
         </section>
       </aside>
       <form class="content-panel review-notes" @submit.prevent="save">
+        <TodayBrief v-if="reviewKind==='daily'&&reviewDate===store.minute.slice(0,10)" :disabled="store.busy||editorLoading||!!editorError" @apply="collect"/>
         <label class="review-entry wins">
           <span><CoreIcon name="spark"/>成果与收获</span>
           <textarea v-model="summary" rows="3" placeholder="哪些事有了进展？记下具体的结果。" :disabled="store.busy||editorLoading||Boolean(editorError)" maxlength="40000" @input="markDirty"></textarea>

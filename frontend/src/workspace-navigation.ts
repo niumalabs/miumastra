@@ -28,7 +28,7 @@ export const workspaceNav:Record<WorkspaceSection,{label:string;links:NavEntry[]
   knowledge:{label:'知识与复盘',links:[
     {id:'ideas',formalId:'notes',label:'灵感与资料库',icon:'note',to:{name:'ideas'}},
     {id:'reviews',formalId:'review',formalLabel:'每日复盘',label:'复盘记录',icon:'review',to:{name:'reviews'}},
-    {id:'reports',formalId:'reports',label:'日报 / 周报',icon:'report',to:{name:'reports'}},
+    {id:'reports',formalId:'reports',label:'工作汇报',icon:'report',to:{name:'reports'}},
   ]},
 }
 

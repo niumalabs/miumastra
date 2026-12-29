@@ -46,6 +46,13 @@ try{
     assert.equal(update.version,localDesktopRelease.version);
     assert.equal(update.enabled,false);
     assert.equal(update.standard,true);
+    if(!i){
+      const result=await post('fieldwork/edit',{kind:'client',requestId:crypto.randomUUID(),data:{name:'标准版隔离客户'}});
+      assert.equal(result.status,200);
+    }
+    const desk=await (await post('fieldwork/overview',{})).json();
+    assert.equal(desk.clients[0].name,'标准版隔离客户');
+    assert.equal(desk.roles.find(r=>r.id==='follow').defaultChannel,'manual');
     if(!i)assert.equal((await post('tasks/create',{title:'标准版隔离测试'})).status,201);
     child.stdin.write('WAKE\nOPEN\n');
     assert.match(await line(),/^NIUMA_OPEN [A-Za-z0-9_-]{43}$/);

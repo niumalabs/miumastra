@@ -186,6 +186,9 @@ try{
         .run('catalog-ui','weixin','demo','catalog-ui',Date.now(),'周五和云帆智造确认方案评审时间','review')
     } finally { if(!db)demo.close() }
     await checkCatalog({evaluate,command,waitFor,click,fill,waitText,textClick,formal})
+  }else if(process.env.NIUMA_FIELD_CHECK==='1'){
+    const {checkFieldwork}=await import('./fieldwork-browser.mjs')
+    await checkFieldwork({evaluate,command,waitFor,fill,textClick,click,waitText,formal})
   }else if(process.env.NIUMA_SALES_CHECK==='1'){
     const {checkSales}=await import('./sales-browser.mjs')
     await checkSales({evaluate,command,waitFor,fill,textClick,click,waitText,formal})
@@ -466,7 +469,7 @@ try{
   await textClick('改名筛选','[role=option]')
   await waitFor(()=>evaluate("location.hash.includes('filter=saved')"),'calendar filter')
   await evaluate("location.hash='#/reports?kind=daily&day="+day+"';true")
-  await waitText('h1','日报 / 周报')
+  await waitText('h1','工作汇报')
   await waitFor(()=>evaluate("!!document.querySelector('details.materials-list')"),'report materials')
   await click('.report-item .pencil')
   await waitText('dialog[open]','报告中的措辞')

@@ -7,16 +7,19 @@ import UiDate from '../UiDate.vue'
 import UiField from '../UiField.vue'
 import {useConfirm} from '../use-confirm'
 import {defaults,fields,labels,errorText} from './model'
+import {choices,type Choices} from '../../api/fieldwork'
 import SalesDialog from './SalesDialog.vue'
 import SourcePicker from './SourcePicker.vue'
-const props=defineProps<{kind:SalesKind;item?:SalesItem;from?:SalesItem;items?:SalesItem[];projectId?:string;taskId?:string;
-  source?:{kind:SourceKind;id:string;position?:number};initialTitle?:string;initialRefs?:Reference[]}>()
+const props=defineProps<{kind:SalesKind;initialAgent?:boolean;item?:SalesItem;from?:SalesItem;items?:SalesItem[];projectId?:string;taskId?:string;
+  source?:{kind:SourceKind;id:string;position?:number};initialTitle?:string;initialOutput?:string;initialRefs?:Reference[]}>()
 const emit=defineEmits<{cancel:[];saved:[item:SalesItem]}>()
 const store=useWorkspace(),confirm=useConfirm()
 const name=ref(props.item?.title??props.initialTitle?.slice(0,240)??'')
 const project=ref(props.item?.projectId||props.projectId||''),task=ref(props.item?.taskId||props.taskId||'')
 const refs=ref<Reference[]>((props.item?.refs??props.initialRefs??[]).map(r=>({...r})))
 const data=ref({...defaults(props.kind),...props.item?.data})
+if(props.initialOutput&&props.kind==='assignment'&&!props.item)data.value.output=props.initialOutput
+if(props.initialAgent&&!props.item)data.value.target='agent'
 if(props.kind==='log')data.value.visibility||='project'
 if(props.from?.kind==='log'&&props.kind==='promise'){
   data.value.basisId=props.from.id
@@ -59,7 +62,39 @@ const more=ref(!!props.item||kind!=='log'||!!data.value.detail)
 const fieldsShown=computed(()=>fields[kind].filter(f=>(!agent.value||f.key!=='owner')&&
   (more.value||['when','topic'].includes(f.key)||data.value.topic==='delay'&&f.key==='reason'||data.value.topic==='plan'&&f.key==='due')))
 const required=(key:string)=>key==='reason'&&kind==='log'&&data.value.topic==='delay'
-watch(agent,(v,old)=>{if(v)data.value.owner='praxis-mac';else if(old)data.value.owner=''})
+const routing=ref<Choices>(),role=ref(''),channel=ref('')
+function routeTo(id:string){
+  channel.value=id
+  const c=routing.value?.channels.find(x=>x.id===id)
+  if(c)Object.assign(data.value,{mode:c.mode,channel:c.name,owner:c.agent||c.id})
+}
+function selectRole(id:string){
+  const r=routing.value?.roles.find(x=>x.id===id)
+  if(!r)return
+  const old=routing.value?.roles.find(x=>x.id===role.value)
+  if(!data.value.instruction||old?.instruction===data.value.instruction)data.value.instruction=r.instruction
+  role.value=id;data.value.role=r.name
+  if(!props.item)routeTo(r.defaultChannel)
+}
+watch(agent,async enabled=>{
+  if(!enabled){
+    if(kind==='assignment'&&channel.value){
+      Object.assign(data.value,{owner:'',role:'',channel:'',mode:''})
+      channel.value='';role.value=''
+    }
+    return
+  }
+  try{
+    const config=await choices()
+    if(!agent.value)return
+    routing.value=config
+    const d=data.value
+    channel.value=config.channels.find(c=>d.owner&&c.mode===(d.mode||'mcp')&&(c.agent||c.id)===d.owner)?.id||''
+    role.value=config.roles.find(r=>r.name===d.role)?.id||''
+    if(!d.owner)routeTo('manual')
+    if(!d.role)selectRole('follow')
+  }catch(e){error.value=errorText(e)}
+},{immediate:true})
 watch(()=>data.value.topic,(topic)=>{if(['delay','plan'].includes(topic))more.value=true})
 let userPicked=false,taskPicked=false,sequence=0,timeout:number|undefined
 function pickProject(value:string){
@@ -123,7 +158,8 @@ async function save(){
   if(missing){error.value='请填写'+missing.label+'。';return}
   if(refs.value.some(r=>r.stale)){error.value='请移除失效的引用，重新选择资料。';return}
   if(props.source&&!refs.value.length){error.value='来源尚未确认，请核对关联资料。';return}
-  if(agent.value&&!await confirm('将标题、说明、期限和 '+refs.value.length+' 段选定原文交给本机开物？需另行授权连接器才能读取。'))return
+  if(agent.value&&(!channel.value||!role.value)){error.value='请选择岗位与可用渠道。';return}
+  if(agent.value&&!await confirm('将此项工作委派给「'+data.value.role+'」，渠道为「'+data.value.channel+'」。含 '+refs.value.length+' 段选定原文。确认委派？'))return
   const payload={kind,projectId:project.value,title:name.value.trim(),taskId:task.value,taskRevision:tasks.value.find(t=>t.id===task.value)?.revision,
     data:data.value,refs:refs.value.map(cleanRef),...revision(props.item)}
   const signature=JSON.stringify(payload)
@@ -151,6 +187,11 @@ async function save(){
         :class="{span:projectId}" @update:model-value="pickTask"/>
       <p class="span tip" v-if="initialTitle&&initialTitle.length>3240">长消息已截取前 3240 字，完整内容请查看原消息。</p>
       <p class="span muted" v-if="hint&&!projectId">{{hint}}</p>
+      <template v-if="agent&&routing">
+        <UiSelect label="员工岗位" :model-value="role" :options="routing.roles.map(r=>({value:r.id,label:r.name}))" @update:model-value="selectRole"/>
+        <UiSelect label="执行渠道" :model-value="channel" :options="routing.channels.map(r=>({value:r.id,label:r.name}))" @update:model-value="routeTo"/>
+        <p class="span tip">{{data.mode==='mcp'?'仅已授权的对应 MCP 客户端可以读取。':data.mode==='model'?'保存后在数字员工页确认调用模型。':'自行复制协作单，收到答复后登记成果。'}} 可在「售前工作 → 数字员工」添加岗位与渠道。</p>
+      </template>
       <template v-for="f in fieldsShown" :key="f.key">
         <UiDate v-if="f.date" v-model="data[f.key]" :label="f.label+(f.required?' *':'')" :clearable="!f.required" :max="f.key==='when'?today():undefined"/>
         <UiSelect v-else-if="f.options" v-model="data[f.key]" :options="f.options" :label="f.label"/>
@@ -169,7 +210,6 @@ async function save(){
       <button v-if="kind==='log'" type="button" class="expand span" :aria-expanded="more" @click="more=!more">
         {{more?'收起补充信息':'＋ 陈述人、补充说明与下一步'}}
       </button>
-      <p v-if="agent" class="span tip">仅指派给本机开物。提交后由你验收，未授权时可以复制委派单。</p>
       <p v-if="finding" class="span muted">正在核对来源…</p>
       <SourcePicker v-if="project" v-model="refs" class="span" :project-id="project" :share="kind==='assignment'"/>
     </div>
