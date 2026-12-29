@@ -9,6 +9,7 @@ import {mkdtemp,readFile,rm,mkdir,writeFile} from 'node:fs/promises'
 import {homedir,tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
+import {localDesktopRelease} from '../../database/desktop-local-release.mjs'
 import {createOnlineUpdate} from '../../database/online-update.mjs'
 import {openDatabase} from '../../database/sqlite.mjs'
 import {createPreviewServer} from '../../database/preview-server.mjs'
@@ -28,8 +29,8 @@ if(formal){
   const originalHome=process.env.HOME
   process.env.HOME=root
   assert.equal(homedir(),root)
-  const updates=process.env.NIUMA_UPDATE_CHECK==='1'?createOnlineUpdate({root,generation:'1.8.15-abcdef123456',
-    feed:async()=>({version:'1.8.15'}),stage:()=>assert.fail(),activate:()=>assert.fail()}):undefined
+  const updates=process.env.NIUMA_UPDATE_CHECK==='1'?createOnlineUpdate({root,generation:localDesktopRelease.version+'-abcdef123456',
+    feed:async()=>({version:localDesktopRelease.version}),stage:()=>assert.fail(),activate:()=>assert.fail()}):undefined
   desktop=await startDesktopCandidate({workspace:workspaceDirectory,key,localRelease:true,routed:true,acceptance,tryout,port:0,updates})
   if(originalHome===undefined)delete process.env.HOME
   else process.env.HOME=originalHome
@@ -103,6 +104,7 @@ try{
     await click('.classic-profile')
     await waitText('dialog[open] h1','个人设置')
     await click('#classic-setting-about')
+    await waitText('.about h2','v'+localDesktopRelease.version)
     await waitText('.updater','检查更新')
     await textClick('检查更新','.updater button')
     await waitText('.updater','已是最新版本')
