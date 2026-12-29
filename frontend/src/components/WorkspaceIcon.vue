@@ -2,6 +2,9 @@
 defineProps<{name:string}>()
 // Static trusted SVG paths from the stable workbench, never from task content.
 const paths:Record<string,string> = {
+  laptop:'<path d="M4 16V5h16v11M2 17h20l-2 2H4Z"/>',
+  desktop:'<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v3M8 20h8"/>',
+  cloud:'<path d="M6 18a4.5 4.5 0 0 1-.4-9 6.4 6.4 0 0 1 12.6 1A4 4 0 0 1 18 18Z"/>',
   mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-3 0h6"/>',
   folder:'<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Zm0 3h18"/>',
   report:'<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 16v2m3-5v5m3-8v8"/>',

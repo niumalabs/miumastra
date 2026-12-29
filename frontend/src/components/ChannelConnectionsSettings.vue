@@ -29,9 +29,9 @@ onUnmounted(()=>{alive=false;loadEpoch++;flow.dispose();token.value='';ding.valu
 const receiver=ref('')
 async function loadReceiver(ticket:number){
   try{
-    const cloud=await requestWorkspaceJson<{enabled:boolean;active:boolean;peerActive:boolean;paused:boolean;error?:string}>('/api/settings/cloud')
+    const cloud=await requestWorkspaceJson<{enabled:boolean;pending?:boolean;active:boolean;peerActive:boolean;paused:boolean;error?:string}>('/api/settings/cloud')
     if(!alive||ticket!==loadEpoch)return
-    receiver.value=cloud.error?'同步异常，检查设备设置':!cloud.enabled?'':cloud.paused?'双机同步已暂停':
+    receiver.value=cloud.error?'同步异常，检查设备设置':cloud.pending?'等待首选 Mac 同意接入':!cloud.enabled?'':cloud.paused?'iCloud 同步已暂停':
       cloud.active?'本机负责自动接收':cloud.peerActive?'另一台 Mac 负责自动接收':'正在等待主设备确认'
   }catch{if(alive&&ticket===loadEpoch)receiver.value='暂时无法核对主设备'}
 }

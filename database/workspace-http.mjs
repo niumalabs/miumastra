@@ -213,12 +213,13 @@ export function createWorkspaceHttpServer(options,compose){
         // A cloud version can change between requests. Require a fresh check after a failed attempt.
         if(fromLibrary&&(pathname.endsWith('/check')||check?.id===previewId))importChecks.delete(token);
         let backup=body.backup,blocked='';
+        const sync=services.cloud?.status();
+        if(sync?.enabled||sync?.pending||sync?.broken)blocked='已配置 iCloud 同步，请在未开启同步的新 Mac 上恢复。';
+        if(blocked&&!fromLibrary)fail(409,blocked);
         if(fromLibrary){
-          const sync=services.cloud.status();
-          if(sync.enabled||sync.broken)blocked='已配置双机同步，请在未配对的新 Mac 上恢复。';
-          else if(db.prepare('SELECT 1 FROM notification_settings UNION ALL SELECT 1 FROM report_delivery_settings LIMIT 1').get())
+          if(!blocked&&db.prepare('SELECT 1 FROM notification_settings UNION ALL SELECT 1 FROM report_delivery_settings LIMIT 1').get())
             blocked='本机已有提醒设置，仅可在空工作区恢复。';
-          else try{assertEmptyLegacyImport(db);}catch(e){
+          if(!blocked)try{assertEmptyLegacyImport(db);}catch(e){
             if(e.status!==409)throw e;
             blocked='本机已有数据，仅可在空工作区恢复。';
           }

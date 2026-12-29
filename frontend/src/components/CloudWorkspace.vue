@@ -1,84 +1,109 @@
 <script setup lang="ts">
-import {ref,onMounted,onUnmounted} from 'vue'
+import {computed,ref,onMounted,onUnmounted} from 'vue'
 import {requestWorkspaceJson} from '../api/transport'
 import {usePreferences} from '../stores/preferences'
 import UiButton from './UiButton.vue'
+import Icon from './WorkspaceIcon.vue'
+
 type Status={
-  enabled?:boolean; side:number; paused:boolean;active:boolean;peerOnline:boolean;peerActive:boolean
+  enabled?:boolean;side:number;paused:boolean;active:boolean;peerOnline:boolean;peerActive:boolean
   waitSeconds?:number;verified:boolean;last:number;peerTime:number;paired:boolean;checked:number;confirmed:number
-  error?:string;broken?:boolean;backup:string;code?:string;conflicts:{id:string;kind:string;created:number}[]
+  error?:string;issue?:string;broken?:boolean;backup:string;conflicts:{id:string;kind:string;created:number}[]
+  name:string;peerName?:string;space?:{group:string;name:string};pending?:boolean;fingerprint?:string
+  request?:{id:string;name:string;fingerprint:string};approved?:boolean;legacy?:boolean
+  allowTakeover:boolean;canSetTakeover:boolean;received:boolean
 }
 const prefs=usePreferences()
-const status=ref<Status>(),mode=ref(''),key=ref(''),error=ref(''),busy=ref(false),copied=ref(false)
-const versions=ref(''),selected=ref('')
+const status=ref<Status>(),error=ref(''),busy=ref(false),versions=ref(''),selected=ref('')
 const names:Record<string,string>={tasks:'任务',messages:'消息',meetings:'听记',reports:'报告',reviews:'复盘',lists:'清单',projects:'项目',cloud_preferences:'个人偏好',notification_settings:'通知设置',report_delivery_settings:'报告计划',task_sources:'任务来源'}
 const time=(stamp:number)=>stamp?new Date(stamp).toLocaleString('zh-CN',{hour12:false}):'暂无记录'
 let timer:ReturnType<typeof setInterval>
-async function run(action='status',id=''){
+const state=computed(()=>{
+  const s=status.value
+  if(!s)return '检查中…'
+  if(s.broken||s.error||s.issue)return '等待处理'
+  if(s.pending||s.request)return '等待确认'
+  if(!s.enabled)return s.space?'可接入':'未开启'
+  if(s.paused)return '已暂停'
+  if(!s.paired)return s.approved?'等待接入':'等待另一台 Mac'
+  if(!s.verified)return '等待上传'
+  if(!s.peerOnline)return '对端离线'
+  return s.received&&s.confirmed>=s.checked?'已同步':'同步中'
+})
+const api='/api/settings/cloud'
+async function run(action='inspect',id=''){
   if(busy.value)return
   busy.value=true
-  if(action!=='status')error.value=''
+  if(action!=='inspect')error.value=''
+  const s=status.value
   try{
-    const data=await requestWorkspaceJson<Status&{versions?:unknown}>('/api/settings/cloud',action==='status'?undefined:
-      {action,id,code:action==='join'?key.value.trim():undefined,layout:action==='create'?prefs.settings:undefined})
-    if(action==='versions'){versions.value=JSON.stringify(data.versions,null,2);selected.value=id;return}
-    if(action==='show'){key.value=data.code||'';return}
-    if(action==='join'||data.paired)key.value=''
-    if(data.code)key.value=data.code
-    status.value=data
-    if(data.enabled)mode.value=''
-  }catch(e){error.value=e instanceof Error?e.message:'未能连接本机同步服务'}
+    if(action==='versions'){
+      const data=await requestWorkspaceJson<{versions:unknown}>(api,{action,id})
+      versions.value=JSON.stringify(data.versions,null,2);selected.value=id;return
+    }
+    if(action!=='inspect'){
+      await requestWorkspaceJson(api,{action,
+        ...(action==='enable'?{group:s?.space?.group||'',layout:prefs.settings}:{}),
+        ...(action==='approve'?{id:s?.request?.id,fingerprint:s?.request?.fingerprint}:{}),
+        ...(action==='handoff'?{allowed:!s?.allowTakeover}:{})})
+    }
+    status.value=await requestWorkspaceJson<Status>(api,{action:'inspect'})
+    if(error.value==='未能读取同步状态')error.value=''
+  }catch(e){error.value=action==='inspect'?'未能读取同步状态':e instanceof Error?e.message:'操作未完成'}
   finally{busy.value=false}
-}
-async function copy(){
-  try{await navigator.clipboard.writeText(key.value);copied.value=true}
-  catch{error.value='请选中配对码手动复制。'}
 }
 onMounted(()=>{void run();timer=setInterval(()=>run(),6000)})
 onUnmounted(()=>clearInterval(timer))
 </script>
+
 <template>
-  <div class="cloud-panel">
-    <div v-if="status?.enabled||status?.broken" class="cloud-heading">
-      <div class="line"><strong>双机同步</strong><span class="state" :class="{ok:status?.verified&&!status?.error&&!status?.paused}">{{status?.broken||status?.error?'等待处理':status?.paused?'已暂停':!status?.enabled?'未开启':!status.paired?'等待配对':!status.verified?'等待云端确认':status.confirmed>=status.checked?'对端已接收':'等待对端接收'}}</span></div>
-      <p>两台 Mac 持续交换变更，自动切换主设备。</p>
-    </div>
-    <p v-if="error||status?.error" role="alert">{{error||status?.error}}</p>
+  <section class="cloud-panel" aria-label="iCloud 同步">
+    <header class="row">
+      <Icon name="cloud"/><h2>iCloud 同步</h2>
+      <span aria-live="polite" class="sync-state" :class="{ok:state==='已同步',warning:state==='等待处理'}">{{state}}</span>
+      <button v-if="!status?.pending" class="switch" role="switch" aria-label="iCloud 同步"
+        :aria-checked="!!status?.enabled&&!status.paused" :disabled="busy||!status||status.broken||!!status.issue&&!status.enabled"
+        @click="run(!status?.enabled?'enable':status.paused?'resume':'pause')"></button>
+    </header>
+    <p v-if="error||status?.error||status?.issue" role="alert">{{error||status?.error||status?.issue}}</p>
     <template v-if="status&&!status.broken">
-      <details v-if="!status.enabled" class="setup">
-        <summary>
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 16H3V5h16v4M1 19h7M11 19V12h11v7M10 20h13"/></svg>
-          <span><strong>双机同步</strong><small>两台 Mac 持续同步并自动切换主设备，单次换机无需开启。</small></span>
-          <span class="state">未开启</span>
-        </summary>
-        <h3>设置这台 Mac</h3>
-        <div class="choices">
-          <button :class="{chosen:mode==='create'}" @click="mode='create';key=''"><b>首选设备</b><span>在日常使用的 Mac 创建同步空间</span></button>
-          <button :class="{chosen:mode==='join'}" @click="mode='join';key=''"><b>备用设备</b><span>在 Mac mini 输入工作区配对码</span></button>
-        </div>
-        <template v-if="mode">
-          <input v-if="mode==='join'" v-model="key" type="password" autocomplete="off" placeholder="粘贴 43 位工作区配对码" aria-label="工作区配对码">
-          <p>首次开启会先备份本机，再将两端数据合并并上传至同一 iCloud 云盘。并发修改优先保留删除状态，其余优先首选设备，冲突副本可查看。请确认两台设备均属于你。</p>
-          <div class="line"><UiButton variant="primary" :loading="busy" :disabled="mode==='join'&&key.trim().length!==43" @click="run(mode)">{{mode==='create'?'备份并开启同步':'备份并加入同步'}}</UiButton>
-          <UiButton :disabled="busy" @click="mode='';key=''">取消</UiButton></div>
-        </template>
-      </details>
+      <div v-if="status.pending" class="row request">
+        <div><b>等待 {{status.peerName}} 同意</b><p>请在首选 Mac 核对设备标识 <code>{{status.fingerprint}}</code>。等待期间本机后台任务暂停。</p></div>
+        <UiButton :disabled="busy" @click="run('cancel')">取消接入</UiButton>
+      </div>
+      <template v-else-if="!status.enabled">
+        <p v-if="status.space">发现「{{status.space.name}}」。开启后请在该 Mac 确认，两端会先备份本机数据，再合并工作区。</p>
+        <p v-else-if="!status.issue">两台 Mac 日常共用任务、听记、消息和附件。先在常用 Mac 开启，另一台看到设备名后再开启。首次同步前自动备份本机。</p>
+        <p>只需换机？直接用下方「历史备份」恢复即可。</p>
+      </template>
       <template v-else>
-        <template v-if="!status.paired&&status.side===0">
-          <p>请在 Mac mini 选择「备用设备」并输入工作区配对码。它是解密密钥，请勿发给他人或截屏分享。</p>
-          <div v-if="key" class="line"><input readonly :value="key" aria-label="工作区配对码"><UiButton @click="copy">{{copied?'已复制':'复制'}}</UiButton><UiButton @click="key=''">隐藏</UiButton></div>
-          <div v-else><UiButton @click="run('show')">显示配对码</UiButton></div>
-        </template>
-        <div class="devices">
-          <div class="line"><b>本机 · {{status.side?'备用设备':'首选设备'}}</b><span>{{status.active?'主设备 · 执行中':status.paused?'暂停中':'后台待命'}}</span></div>
-          <div class="line"><b>{{status.side?'首选设备':'备用设备'}}</b><span>{{status.peerActive?'主设备 · 执行中':status.peerOnline?'在线待命':status.paired?'未收到近期心跳':'未配对'}}</span></div>
+        <div class="row rule"><h3>我的设备</h3>
+          <UiButton v-if="!status.paused" :disabled="busy" @click="run('sync')">立即同步</UiButton>
         </div>
-        <p v-if="status.paired&&!status.active&&!status.error&&!status.paused" role="status">
-          {{!status.verified?'等待本机心跳上传，后台任务暂不执行。':status.waitSeconds?'首选设备失联，约 '+status.waitSeconds+' 秒后尝试接管。':status.peerActive?'由对端执行后台任务，本机继续同步。':'正在核对对端心跳和变更，等待交接。'}}
-        </p>
-        <p>最近检查 {{time(status.last)}}<br>对端心跳 {{time(status.peerTime)}} · 已确认 {{status.confirmed}} / {{status.checked}} 批变更</p>
-        <div class="line"><UiButton v-if="!status.paused" variant="primary" :loading="busy" @click="run('sync')">立即同步</UiButton>
-          <UiButton :disabled="busy" @click="run(status.paused?'resume':'pause')">{{status.paused?'恢复同步':'暂停本机同步与后台任务'}}</UiButton></div>
+        <div class="row device"><Icon :name="/mini|imac|studio/i.test(status.name)?'desktop':'laptop'" /><b>{{status.name}} · 本机</b><span>{{status.side?'备用':'首选'}}</span>
+          <strong :class="{ok:status.active}">{{status.paused?'已暂停':status.active?'主设备':status.error?'等待重试':'待命中'}}</strong>
+        </div>
+        <div v-if="status.paired" class="row device"><Icon :name="/book/i.test(status.peerName||'')?'laptop':'desktop'" /><b>{{status.peerName||'另一台 Mac'}}</b><span>{{status.side?'首选':'备用'}}</span>
+          <strong :class="{ok:status.peerActive&&!status.paused}">{{status.paused||status.error?'状态未知':status.peerActive?'主设备':status.peerOnline?'在线待命':'未收到心跳'}}</strong>
+        </div>
+        <p v-if="status.paused">本机已暂停同步和后台任务。重新打开上方开关即可恢复。</p>
+        <div v-else-if="status.request" class="row request">
+          <div><b>{{status.request.name}} 请求接入</b><p>请核对另一台 Mac 的标识 <code>{{status.request.fingerprint}}</code>，同意后两端将合并数据。</p></div>
+          <UiButton variant="primary" :disabled="busy" @click="run('approve')">同意接入</UiButton>
+        </div>
+        <UiButton v-else-if="status.legacy" :disabled="busy" @click="run('advertise')">允许另一台 Mac 发现本机</UiButton>
+        <p v-else-if="!status.paired">{{status.approved?'已同意接入，等待另一台 Mac 完成首次同步。':'在同一 iCloud 账户的另一台 Mac 上，看到本机名称后开启同步，再回到这里确认。'}}</p>
+        <div v-if="status.paired" class="row rule request">
+          <div><b>自动切换主设备</b>
+            <p v-if="status.waitSeconds">约 {{status.waitSeconds}} 秒后尝试接管后台任务。</p>
+            <p v-else>{{status.allowTakeover?'首选 Mac 离线约 3 分钟后由备用 Mac 尝试接管，重新上线后自动交回。':'仅首选 Mac 执行后台任务。'}}{{status.side?'在首选 Mac 上设置。':''}}</p>
+          </div>
+          <button v-if="status.canSetTakeover" class="switch" role="switch" aria-label="自动切换主设备" :aria-checked="status.allowTakeover" :disabled="busy||status.paused" @click="run('handoff')"></button>
+        </div>
+        <details><summary>同步详情</summary>
+          <p>最近检查 {{time(status.last)}} · 对端心跳 {{time(status.peerTime)}} · 已确认 {{status.confirmed}} / {{status.checked}} 批</p>
+          <p>关闭同步会暂停本机后台任务。两端需分别配置渠道和授权，云盘延迟会影响交接。同步前副本保存在本机工作区 {{status.backup}}。</p>
+        </details>
         <details v-if="status.conflicts.length"><summary>冲突副本 · {{status.conflicts.length}}</summary>
           <p>已保留两个版本。可复制需要的内容，在相应页面重新编辑。</p>
           <div v-for="c in status.conflicts" :key="c.id">
@@ -86,38 +111,35 @@ onUnmounted(()=>clearInterval(timer))
             <pre v-if="selected===c.id">{{versions}}</pre>
           </div>
         </details>
-        <details><summary>本机同步前备份</summary><p>工作区目录下的 {{status.backup}}</p></details>
       </template>
-      <template v-if="status.enabled"><h3>自动切换主设备</h3>
-      <p>每 30 秒更新心跳。首选设备失联约 3 分钟后，备用设备尝试接管。首选设备恢复后自动交回。无法确认上传时，后台任务暂停。</p>
-      <p>保持两端罗盘运行。接收消息和自动发送需要每台 Mac 分别配置渠道及授权。云盘延迟可能影响切换，测试期间请核对发送记录。</p></template>
     </template>
-  </div>
+  </section>
 </template>
 <style scoped>
-.cloud-panel{display:grid;gap:14px;min-width:0;overflow-wrap:anywhere}
-.cloud-heading,.devices,.choices button{border:1px solid var(--line);border-radius:12px;padding:15px}
-.cloud-heading{background:radial-gradient(ellipse at top right,#369cd62b,transparent 75%),var(--surface)}
-.cloud-heading strong{font-size:18px}.line{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
-.cloud-heading .line,.devices .line{justify-content:space-between}
-.cloud-heading p{margin-top:10px}.devices .line+.line{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
-.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px}
-.choices button{display:grid;text-align:left;gap:6px;color:inherit;cursor:pointer;background:var(--surface);white-space:normal;height:auto}
-.choices .chosen,.choices button:hover{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--surface))}
-p,h3{margin:0}p,.choices span,.state{font-size:13px;line-height:1.65}h3{font-size:15px}
-.state,.devices span,summary{color:var(--accent)}.ok{color:var(--success,var(--accent))}
-details[open]{display:grid;gap:12px}summary{cursor:pointer}input{min-width:0;flex:1 1 240px;font:13px monospace}
-pre{white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12px}
-.setup{border:1px solid var(--line);border-radius:13px;background:var(--surface);padding:0 18px}
-.setup summary{display:flex;align-items:center;gap:10px;padding:16px 0;color:inherit;list-style:none}
-.setup summary::-webkit-details-marker{display:none}
-.setup summary svg{color:var(--accent);flex:none}
-.setup summary strong{font-size:16px}
-.setup summary small{display:block;font-size:12px;line-height:1.6;margin-top:4px;color:var(--muted)}
-.setup summary .state{margin-left:auto;white-space:nowrap;color:var(--muted);font-size:12px}
-.setup summary:after{content:'';width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);flex:none}
-.setup[open] summary:after{transform:rotate(45deg)}
-.setup[open]{padding-bottom:16px}
-.setup summary:hover strong{color:var(--focus)}
-@media(max-width:540px){.setup summary svg,.setup summary .state{display:none}}
+.cloud-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;min-width:0;margin-bottom:12px;padding:16px 18px;border:1px solid #7fbaff45;border-radius:13px;background:linear-gradient(115deg,#538aff1c,transparent 70%),var(--surface);font-size:13px;overflow-wrap:anywhere}
+.cloud-panel :is(h2,h3,p){margin:0}
+.cloud-panel h2{font-size:17px}
+.cloud-panel h3{font-size:14px;margin-right:auto}
+.cloud-panel p,.device span,summary{color:var(--muted);font-size:12px;line-height:1.6}
+.cloud-panel header svg{width:24px;height:24px;color:#8ec8ff}
+.row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.row>*{min-width:0;max-width:100%}
+.sync-state,.device strong{margin-left:auto;color:var(--muted);font-size:12px;font-weight:500}
+.sync-state:before{content:'';background:currentColor;display:inline-block;vertical-align:2px;border-radius:50%;width:7px;height:7px;margin-right:6px}
+.cloud-panel .ok{color:var(--green)}
+.cloud-panel .warning,.cloud-panel [role=alert]{color:var(--amber)}
+.rule{padding-top:12px;border-top:1px solid var(--line)}
+.device svg,summary:hover,code{color:var(--focus)}
+.request>div{flex:1 1 180px}
+.request p,details p{margin-top:5px}
+summary{cursor:pointer}
+pre{white-space:pre-wrap;max-height:240px;overflow:auto}
+.switch{position:relative;flex:none;width:38px;height:22px;min-height:0;border-radius:14px;border:1px solid var(--line-strong);background:var(--line-strong);padding:0;cursor:pointer}
+.switch:before{position:absolute;content:'';top:2px;left:2px;width:16px;height:16px;background:#fff;border-radius:50%}
+.switch[aria-checked=true]{background:var(--accent)}
+.switch[aria-checked=true]:before{left:18px}
+.switch:hover:not(:disabled){border-color:var(--focus)}
+.switch:disabled{opacity:.55;cursor:default}
+.switch:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+@media(max-width:600px){.cloud-panel{padding:12px}.row{gap:6px}.cloud-panel h2{font-size:15px}.sync-state{font-size:11px}.device b{flex:1}}
 </style>

@@ -6,7 +6,6 @@ import {checkRouteExperience,checkBoardBounds,checkIntakeSelection,checkDeletedT
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {mkdtemp,readFile,rm,mkdir} from 'node:fs/promises'
-import {cloudTrial} from '../../database/icloud-trial.mjs'
 import {homedir,tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
@@ -192,33 +191,10 @@ try{
     await textClick('撤销授权','.agent-settings button')
     await textClick('确认','.ui-confirm button')
     await waitText('.agent-settings','当前授权（0）')
+    await mkdir(join(root,'Library/Mobile Documents/com~apple~CloudDocs'),{recursive:true})
     await click('#classic-setting-backup')
-    if(!acceptance&&!tryout){
-      const home=process.env.HOME
-      const drive=join(root,'Library/Mobile Documents/com~apple~CloudDocs')
-      const peer=join(root,'second-device')
-      await mkdir(drive,{recursive:true})
-      await mkdir(peer)
-      try{
-        process.env.HOME=root
-        assert.equal(homedir(),root)
-        await waitText('.cloud-trial','创建测试码')
-        await textClick('创建测试码','.cloud-trial button')
-        await waitFor(()=>evaluate("!!document.querySelector('.cloud-trial input,.cloud-trial [role=alert]')"),'创建测试码结果')
-        assert.equal(await evaluate("document.querySelector('.cloud-trial [role=alert]')?.textContent||''"),'')
-        const code=await evaluate("document.querySelector('.cloud-trial input').value")
-        assert.match(code,/^[0-9a-f]{32}$/)
-        assert.equal(cloudTrial(peer,{action:'check',code},drive).state,'replied')
-        await textClick('立即检查','.cloud-trial button')
-        await waitText('.cloud-trial','通过')
-        assert.equal(cloudTrial(peer,{action:'check',code},drive).state,'verified')
-        await textClick('结束测试','.cloud-trial button')
-        await waitText('.cloud-trial','创建测试码')
-      }finally{
-        if(home===undefined)delete process.env.HOME
-        else process.env.HOME=home
-      }
-    }
+    await waitText('.cloud-panel','iCloud 同步')
+    await click('.backup-advanced summary')
     await waitText('.backup-settings','恢复备份')
     await waitText('.backup-picker','最大 70 MB')
     assert.equal(await evaluate("document.querySelector('.backup-settings input[type=file]').offsetWidth"),0)
@@ -953,15 +929,15 @@ try{
     await waitFor(()=>evaluate("!!document.querySelector('.classic-profile')"),'profile')
     await click('.classic-profile')
     await waitText('dialog[open] h1','个人设置')
-    await click('#classic-setting-cloud')
-    await waitText('.cloud-panel','首选设备')
-    await click('.cloud-panel details summary')
-    await click('.cloud-panel .choices button')
-    await textClick('备份并开启同步','.cloud-panel button')
-    await waitText('.cloud-panel','等待配对')
-    assert.equal(await evaluate("document.querySelector('.cloud-panel input').value.length"),43)
-    await textClick('暂停本机同步与后台任务','.cloud-panel button')
-    await waitText('.cloud-panel','恢复同步')
+    await click('#classic-setting-backup')
+    await waitText('.cloud-panel','未开启')
+    await click('.cloud-panel .switch')
+    await waitText('.cloud-panel','等待另一台 Mac')
+    assert.equal(await evaluate("!!document.querySelector('.cloud-panel input')"),false)
+    await click('.cloud-panel .switch')
+    await waitText('.cloud-panel','已暂停')
+    await click('.cloud-panel .switch')
+    await waitText('.cloud-panel','等待另一台 Mac')
     // Simulate an expired tab, then a fresh desktop launch in the same browser profile.
     await command('Network.deleteCookies',{name:'niuma_desktop_local',url:address+'/api/workspace'})
     await command('Page.navigate',{url:address+'/?wake-test'})

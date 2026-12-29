@@ -4,6 +4,7 @@ import {requestWorkspaceJson} from '../api/transport'
 import {useWorkspace} from '../stores/workspace'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import UiButton from './UiButton.vue'
+defineProps<{compact?:boolean}>()
 const emit=defineEmits<{dirty:[boolean]}>()
 const store=useWorkspace()
 const limit=computed(()=>store.data?.backup?.maxBytes??0)
@@ -57,7 +58,7 @@ async function restore(){
 </script>
 <template>
   <section class="backup-settings">
-    <h2>数据与备份</h2>
+    <h2 v-if="!compact">数据与备份</h2>
     <p v-if="!limit" class="muted">当前为独立测试环境，未启用正式备份恢复。</p>
     <template v-else>
       <section class="backup-block"><h3>导出备份</h3>

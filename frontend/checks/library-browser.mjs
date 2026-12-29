@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {join,dirname,basename} from 'node:path'
 import {mkdir,writeFile,rename,unlink} from 'node:fs/promises'
 import {createICloudLibrary} from '../../database/icloud-library.mjs'
+import {createCloudWorkspace} from '../../database/cloud-workspace.mjs'
 import {openDatabase} from '../../database/sqlite.mjs'
 import {createTaskService} from '../../database/task-service.mjs'
 
@@ -28,7 +29,7 @@ export async function checkLibrary({root,command,click,waitText,waitFor,textClic
   async function view(width,stage){
     await command('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false})
     await evaluate('new Promise(resolve=>setTimeout(()=>resolve(true),180))')
-    assert.ok(await evaluate(`['.settings-pane','.library'].every(s=>{const el=document.querySelector(s);return el.scrollWidth<=el.clientWidth+1})`),'资料库横向布局 '+stage+' '+width)
+    assert.ok(await evaluate(`['.settings-pane','.library','.cloud-panel','.backup-advanced'].every(s=>{const el=document.querySelector(s);return el.scrollWidth<=el.clientWidth+1})`),'资料库横向布局 '+stage+' '+width)
     if(shots){
       const {data}=await command('Page.captureScreenshot',{format:'png'})
       await writeFile(join(shots,stage+'-'+width+'.png'),Buffer.from(data,'base64'))
@@ -38,7 +39,10 @@ export async function checkLibrary({root,command,click,waitText,waitFor,textClic
   await click('.classic-profile')
   await waitText('dialog[open] h1','个人设置')
   await click('#classic-setting-backup')
-  await textClick('前往 iCloud 资料库','.settings-pane button')
+  await waitText('.cloud-panel','未开启')
+  assert.ok(await evaluate("getComputedStyle(document.querySelector('.sync-state')).color===getComputedStyle(document.querySelector('.cloud-panel p')).color"),'未开启应为中性色')
+  assert.ok(await evaluate("!document.querySelector('.cloud-trial,#classic-setting-cloud,.backup-advanced[open]')"))
+  await waitText('.library','历史备份')
   await waitText('.library','最近备份')
   await act('校验与恢复')
   await waitText('.library','完成后自动校验')
@@ -73,5 +77,28 @@ export async function checkLibrary({root,command,click,waitText,waitFor,textClic
   assert.ok(await evaluate("!document.querySelector('.library').innerText.includes('确认恢复')"))
   await act('返回')
   await waitText('.library','立即备份')
+  await click('.cloud-panel .switch')
+  await waitText('.cloud-panel','等待另一台 Mac')
+  const other=openDatabase(join(local,'workspace.sqlite'))
+  try{
+    const peer=createCloudWorkspace({db:other,local,drive,deviceName:'Mac mini',verify:()=>true})
+    const {space}=peer.command({action:'inspect'})
+    const joinRequest=peer.command({action:'enable',group:space.group})
+    await textClick('立即同步','.cloud-panel button')
+    await waitText('.cloud-panel',joinRequest.fingerprint)
+    await view(390,'request')
+    await textClick('同意接入','.cloud-panel button')
+    await waitText('.cloud-panel','已同意接入')
+    peer.cycle()
+    assert.equal(peer.status().error,'')
+    await textClick('立即同步','.cloud-panel button')
+    await waitText('.cloud-panel','自动切换主设备')
+    await waitText('.cloud-panel','Mac mini')
+    for(const w of [320,390,1366])await view(w,'devices')
+    await click('.cloud-panel .request .switch')
+    await waitText('.cloud-panel','仅首选 Mac')
+    peer.cycle()
+    assert.equal(peer.status().allowTakeover,false)
+  }finally{other.close()}
   console.log('资料库验证通过，含换机恢复、保存、开关、非空保护和窄屏布局')
 }

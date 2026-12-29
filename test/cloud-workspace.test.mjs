@@ -248,3 +248,79 @@ test('手选图标随清单和项目同步与备份，切回自动也同步',t=>
   assert.equal(first.getList(list.id).color,list.color);
   assert.equal(first.getProject(project.id).icon,undefined);
 });
+
+test('同云盘发现并核对设备，等待期间重启，免输码合并且不泄露密钥',t=>{
+  const {a,b,tick,mac,drive}=setup(t);
+  const inspect=d=>d.command({action:'inspect'});
+  const enable=d=>d.command({action:'enable',group:inspect(d).space?.group||''});
+  a.tasks.create({title:'来自主机'});b.tasks.create({title:'来自备用机'});
+  assert.equal(enable(a).code,undefined);
+  assert.throws(()=>a.command({action:'show'}));
+  assert.throws(()=>b.command({action:'enable',group:''}),/变化/);
+  const pending=enable(b);
+  assert.ok(pending.pending&&!b.active());
+  const second=createCloudWorkspace(b.host);
+  assert.equal(second.active(),false);
+  const request=inspect(a).request;
+  assert.equal(request.fingerprint,pending.fingerprint);
+  assert.throws(()=>a.command({...request,action:'approve',fingerprint:'wrong'}),/变化/);
+  tick(a,second);assert.equal(b.rows('tasks').length,1);
+  a.command({...request,action:'approve'});
+  assert.throws(()=>enable(mac('c')),/绑定/);
+  tick(second,a);tick(second,a);
+  assert.ok(second.status().paired&&a.status().paired);
+  assert.equal(a.rows('tasks').length,2);assert.equal(b.rows('tasks').length,2);
+  assert.ok(a.active()&&!second.active());
+  const {secret}=JSON.parse(readFileSync(join(a.local,'cloud-pair-v2.json')));
+  for(const f of readdirSync(drive,{recursive:true}).filter(x=>x.endsWith('.json'))){
+    const raw=readFileSync(join(drive,f),'utf8');
+    assert.ok(!raw.includes(secret)&&!raw.includes('PRIVATE KEY'));
+  }
+  assert.ok(!readdirSync(b.local).includes('cloud-request-v1.json'));
+  a.command({action:'handoff',allowed:false});tick(second);
+  assert.equal(second.status().allowTakeover,false);
+  for(let i=0;i<7;i++)tick(second);
+  assert.equal(second.active(),false);
+  tick(a,second);tick(a,second);
+  a.command({action:'handoff',allowed:true});
+  for(let i=0;i<7;i++)tick(second);
+  assert.ok(second.active()&&!a.active());
+  tick(a,second);tick(a,second);
+  assert.ok(a.active()&&!second.active());
+});
+
+test('兼容旧首选设备，取消、过期与多空间保护',t=>{
+  const {a,b,tick,mac}=setup(t);
+  a.command({action:'create'});
+  assert.match(b.command({action:'inspect'}).issue,/首选/);
+  a.command({action:'advertise'});
+  const {space}=b.command({action:'inspect'});
+  b.command({action:'enable',group:space.group});
+  const req=a.command({action:'inspect'}).request;
+  b.command({action:'cancel'});assert.ok(b.active());
+  assert.throws(()=>a.command({...req,action:'approve'}));
+  b.command({action:'enable',group:space.group});
+  for(let i=0;i<31;i++)tick(a);
+  b.cycle();assert.match(b.status().error,/过期/);
+  b.command({action:'cancel'});
+  mac('other').command({action:'create'});
+  assert.match(b.command({action:'inspect'}).issue,/多个/);
+  a.cycle();assert.equal(a.active(),false);
+});
+
+test('云盘授权延迟时取消不会自动接入，再次开启可使用已批准的本机身份',t=>{
+  const {a,b,tick}=setup(t);
+  a.command({action:'enable',group:''});
+  const {space}=b.command({action:'inspect'});
+  const enable={action:'enable',group:space.group};
+  b.command(enable);
+  a.command({...a.command({action:'inspect'}).request,action:'approve'});
+  b.command({action:'cancel'});
+  const restarted=createCloudWorkspace(b.host);
+  tick(a);restarted.cycle();
+  assert.ok(restarted.active()&&!restarted.status().enabled&&!restarted.status().pending);
+  assert.equal(restarted.command({action:'inspect'}).space.group,space.group);
+  restarted.command(enable);
+  tick(restarted,a);
+  assert.ok(restarted.status().paired&&a.status().paired);
+});

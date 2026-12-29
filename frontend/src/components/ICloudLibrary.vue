@@ -104,12 +104,9 @@ onUnmounted(()=>{alive=false;stopWaiting()})
 </script>
 
 <template>
-  <section class="library" aria-label="iCloud 资料库">
+  <section class="library" aria-label="历史备份">
     <header>
-      <svg width="31" height="26" viewBox="0 0 32 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M10 22H8A6.5 6.5 0 0 1 7 9a9 9 0 0 1 17.5 1A6 6 0 1 1 24 22h-2M16 23V11m-4 4 4-4 4 4"/>
-      </svg>
-      <h2>iCloud 资料库</h2>
+      <Icon name="review"/><h2>历史备份</h2>
       <span v-if="versions.length" class="drive-state" :class="{ok:preview,warning:error}" role="status">{{preview?'校验通过':error?'待重试':downloading?'下载中…':'校验中…'}}</span>
       <span v-else class="drive-state" :class="{ok:state?.ready&&state.uploaded&&!state.missing,warning:state&&(!state.ready||state.missing)}" aria-live="polite">{{status}}</span>
       <button v-if="!versions.length" class="refresh" :disabled="busy" title="刷新状态" aria-label="刷新状态" @click="run('status')"><Icon name="review"/></button>
@@ -133,7 +130,7 @@ onUnmounted(()=>{alive=false;stopWaiting()})
         <button class="switch" role="switch" aria-label="自动备份" :aria-checked="!!state?.auto" :disabled="busy||!state?.canEnable||(!state?.auto&&!state?.ready)" @click="run(state?.auto?'disable':'enable')"></button>
       </div>
       <p v-if="state?.last?.legacy">旧版仅可在原 Mac 校验。换机前请点击「立即备份」。</p>
-      <p class="hint">新版仅靠 iCloud 云盘权限保护，持有文件即可读取，请勿共享。</p>
+      <p class="hint">备份由 iCloud 云盘权限保护，持有文件即可读取，请勿共享。</p>
     </template>
     <template v-else>
       <div class="version">
@@ -157,9 +154,9 @@ onUnmounted(()=>{alive=false;stopWaiting()})
 </template>
 
 <style scoped>
-.library{container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0;margin-bottom:16px;padding:18px;border-radius:13px;border:1px solid #7fbaff45;background:linear-gradient(130deg,#669dff19,transparent 60%),var(--surface);font-size:13px;overflow-wrap:anywhere}
+.library{container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;margin-bottom:12px;padding:16px 18px;border-radius:13px;border:1px solid var(--line);background:var(--surface);font-size:13px;overflow-wrap:anywhere}
 header,.overview,.version,.stamp,.actions,.auto,.location,.drive-state{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
-.library header>svg{width:26px;height:23px;color:#86c1ff}
+.library header>svg{width:23px;height:23px;color:var(--accent)}
 .library h2,.library p,dl,dd{margin:0}
 .library h2{font-size:17px}
 .drive-state,.switch{margin-left:auto}
@@ -175,7 +172,7 @@ header,.overview,.version,.stamp,.actions,.auto,.location,.drive-state{display:f
 .library .refresh{display:grid;place-items:center;width:28px;min-height:28px;color:var(--muted);border:0;border-radius:7px;background:none;cursor:pointer}
 .library .refresh:hover{color:var(--focus);background:#ffffff0c}
 .library button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.auto{border-top:1px solid var(--line);padding-top:14px;flex-wrap:nowrap}
+.auto{border-top:1px solid var(--line);padding-top:12px;flex-wrap:nowrap}
 .library .switch{flex:none;position:relative;width:38px;height:22px;min-height:0;border-radius:14px;border:1px solid var(--line-strong);background:var(--line-strong);padding:0;cursor:pointer}
 .switch:before{position:absolute;content:'';top:2px;left:2px;width:16px;height:16px;background:#fff;border-radius:50%}
 .library .switch[aria-checked=true]{background:var(--accent)}.switch[aria-checked=true]:before{left:18px}
