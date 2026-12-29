@@ -8,14 +8,26 @@ import Icon from './WorkspaceIcon.vue'
 type Status={
   enabled?:boolean;side:number;paused:boolean;active:boolean;peerOnline:boolean;peerActive:boolean
   waitSeconds?:number;verified:boolean;last:number;peerTime:number;paired:boolean;checked:number;confirmed:number
+  confirmedAt:number;receivedAt:number;uploadedSeq:number
+  modelState:string;modelSharing:boolean;modelVersion:number
   error?:string;issue?:string;broken?:boolean;backup:string;conflicts:{id:string;kind:string;created:number}[]
   name:string;peerName?:string;space?:{group:string;name:string};pending?:boolean;fingerprint?:string
   request?:{id:string;name:string;fingerprint:string};approved?:boolean;legacy?:boolean
   allowTakeover:boolean;canSetTakeover:boolean;received:boolean
 }
 const prefs=usePreferences()
+const checkedNow=ref(0),adoptVersion=ref(0)
+const modelHints:Record<string,string>={
+  unsupported:'请将另一台 Mac 升级到 1.8.14 或更新版本。',
+  waiting:'正在等待 iCloud 下载配置。',sending:'等待另一台 Mac 接收配置。',synced:'两端模型配置一致。',
+  conflict:'本机配置不同，已保留。使用首选配置将替换本机接口和密钥。',
+  remoteConflict:'另一台 Mac 已保留本地配置，请在该设备确认是否替换。',
+  error:'配置同步失败，正在重试。请检查两端模型设置与云盘文件。'
+}
 const status=ref<Status>(),error=ref(''),busy=ref(false),versions=ref(''),selected=ref('')
 const names:Record<string,string>={tasks:'任务',messages:'消息',meetings:'听记',reports:'报告',reviews:'复盘',lists:'清单',projects:'项目',cloud_preferences:'个人偏好',notification_settings:'通知设置',report_delivery_settings:'报告计划',task_sources:'任务来源'}
+const receiptTime=(stamp:number)=>stamp&&new Date(stamp).toDateString()===new Date().toDateString()
+  ?new Date(stamp).toLocaleTimeString('zh-CN',{hour12:false}):time(stamp)
 const time=(stamp:number)=>stamp?new Date(stamp).toLocaleString('zh-CN',{hour12:false}):'暂无记录'
 let timer:ReturnType<typeof setInterval>
 const state=computed(()=>{
@@ -26,9 +38,10 @@ const state=computed(()=>{
   if(!s.enabled)return s.space?'可接入':'未开启'
   if(s.paused)return '已暂停'
   if(!s.paired)return s.approved?'等待接入':'等待另一台 Mac'
-  if(!s.verified)return '等待上传'
+  if(s.checked>s.confirmed)return s.uploadedSeq>=s.checked?'待对端确认':'等待上传'
   if(!s.peerOnline)return '对端离线'
-  return s.received&&s.confirmed>=s.checked?'已同步':'同步中'
+  if(!s.verified)return '核对心跳'
+  return s.received?'已同步':'同步中'
 })
 const api='/api/settings/cloud'
 async function run(action='inspect',id=''){
@@ -45,14 +58,18 @@ async function run(action='inspect',id=''){
       await requestWorkspaceJson(api,{action,
         ...(action==='enable'?{group:s?.space?.group||'',layout:prefs.settings}:{}),
         ...(action==='approve'?{id:s?.request?.id,fingerprint:s?.request?.fingerprint}:{}),
+        ...(action==='modelSync'?{allowed:!s?.modelSharing}:{}),
+        ...(action==='adoptModels'?{version:adoptVersion.value}:{}),
         ...(action==='handoff'?{allowed:!s?.allowTakeover}:{})})
     }
     status.value=await requestWorkspaceJson<Status>(api,{action:'inspect'})
+    if(action==='sync')checkedNow.value=Date.now()
+    if(action==='adoptModels'||status.value.modelState!=='conflict'||status.value.modelVersion!==adoptVersion.value)adoptVersion.value=0
     if(error.value==='未能读取同步状态')error.value=''
   }catch(e){error.value=action==='inspect'?'未能读取同步状态':e instanceof Error?e.message:'操作未完成'}
   finally{busy.value=false}
 }
-onMounted(()=>{void run();timer=setInterval(()=>run(),6000)})
+onMounted(()=>{void run();timer=setInterval(()=>run(),3000)})
 onUnmounted(()=>clearInterval(timer))
 </script>
 
@@ -93,12 +110,33 @@ onUnmounted(()=>clearInterval(timer))
         </div>
         <UiButton v-else-if="status.legacy" :disabled="busy" @click="run('advertise')">允许另一台 Mac 发现本机</UiButton>
         <p v-else-if="!status.paired">{{status.approved?'已同意接入，等待另一台 Mac 完成首次同步。':'在同一 iCloud 账户的另一台 Mac 上，看到本机名称后开启同步，再回到这里确认。'}}</p>
+        <p v-if="status.paired&&!status.paused" aria-live="polite" class="receipts">
+          <span v-if="status.checked>status.confirmed">第 {{status.checked}} 批{{status.uploadedSeq>=status.checked?'已上传，等待对端确认':'等待 iCloud 上传'}}</span>
+          <span v-else-if="status.confirmedAt">对端已接收 {{receiptTime(status.confirmedAt)}}</span>
+          <span>本机最近接收 {{receiptTime(status.receivedAt)}}</span>
+          <span v-if="checkedNow">已请求更新 {{receiptTime(checkedNow)}}</span>
+        </p>
         <div v-if="status.paired" class="row rule request handoff">
           <div><b>自动切换主设备</b>
             <p v-if="status.waitSeconds">约 {{status.waitSeconds}} 秒后尝试接管后台任务。</p>
             <p v-else>{{status.allowTakeover?'首选 Mac 离线约 3 分钟后由备用 Mac 尝试接管，重新上线后自动交回。':'仅首选 Mac 执行后台任务。'}}{{status.side?'在首选 Mac 上设置。':''}}</p>
           </div>
           <button v-if="status.canSetTakeover" class="switch" role="switch" aria-label="自动切换主设备" :aria-checked="status.allowTakeover" :disabled="busy||status.paused" @click="run('handoff')"></button>
+        </div>
+        <div v-if="status.paired" class="row rule request model-sync">
+          <div><b>同步模型与密钥</b>
+            <p>{{status.side?'由首选 Mac 开启。':'加密发送到已配对的 Mac。'}}包含接口、API Key、模型和功能分配，不写入历史备份。</p>
+            <p v-if="!status.paused&&modelHints[status.modelState]" :class="{ok:status.modelState==='synced',warning:['error','conflict','remoteConflict'].includes(status.modelState)}">{{modelHints[status.modelState]}}</p>
+            <p v-if="status.modelSharing&&!status.side">关闭后，另一台 Mac 已接收的配置会保留。</p>
+          </div>
+          <button v-if="!status.side" class="switch" role="switch" aria-label="同步模型与密钥" :aria-checked="status.modelSharing" :disabled="busy||status.paused" @click="run('modelSync')"></button>
+          <div v-else-if="status.modelState==='conflict'&&!status.paused" class="row adopt">
+            <UiButton v-if="!adoptVersion" :disabled="busy" @click="adoptVersion=status.modelVersion">使用首选配置</UiButton>
+            <template v-else>
+              <UiButton :disabled="busy" @click="adoptVersion=0">取消</UiButton>
+              <UiButton variant="primary" :disabled="busy" @click="run('adoptModels')">确认替换本机配置</UiButton>
+            </template>
+          </div>
         </div>
         <details><summary>同步详情</summary>
           <p>最近检查 {{time(status.last)}} · 对端心跳 {{time(status.peerTime)}} · 已确认 {{status.confirmed}} / {{status.checked}} 批</p>
@@ -131,6 +169,10 @@ onUnmounted(()=>clearInterval(timer))
 .rule{padding-top:12px;border-top:1px solid var(--line)}
 .device svg,summary:hover,code{color:var(--focus)}
 .request>div{flex:1 1 180px}
+.model-sync{flex-wrap:nowrap;align-items:flex-start}
+.model-sync:has(.adopt){flex-wrap:wrap}
+.model-sync .adopt{flex:0 1 auto}
+.receipts{font-variant-numeric:tabular-nums;display:flex;flex-wrap:wrap;gap:2px 16px}
 .request p,details p{margin-top:5px}
 summary{cursor:pointer}
 pre{white-space:pre-wrap;max-height:240px;overflow:auto}

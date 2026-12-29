@@ -50,6 +50,7 @@ function desktopServices(options,shared){
     createHearingSummaryService(db,{clock,timeoutMs:68000,resolveTarget:hearingTarget,assist:(input,signal,{target,port})=>modelSettings.assistHearing(target,port,input,signal)});
   const library=options.acceptance?null:createICloudLibrary({db,local:workspaceDirectory,clock});
   const cloud=options.acceptance?null:createCloudWorkspace({db,local:workspaceDirectory,clock,models:modelSettings,
+    onModelChange(){invalidateReportAuthorization();automation.reset();},
     onRole(active){
       for(const channel of [personalWechat,personalDingtalk]){
         if(active)channel.boot();else channel.stop();

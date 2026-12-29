@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {join,dirname,basename} from 'node:path'
 import {mkdir,writeFile,rename,unlink} from 'node:fs/promises'
 import {createICloudLibrary} from '../../database/icloud-library.mjs'
+import {createWorkbenchModelSettings} from '../../database/workbench-model-settings.mjs'
 import {createCloudWorkspace} from '../../database/cloud-workspace.mjs'
 import {openDatabase} from '../../database/sqlite.mjs'
 import {createTaskService} from '../../database/task-service.mjs'
@@ -85,7 +86,7 @@ export async function checkLibrary({root,command,click,waitText,waitFor,textClic
   await waitText('.cloud-panel','等待另一台 Mac')
   const other=openDatabase(join(local,'workspace.sqlite'))
   try{
-    const peer=createCloudWorkspace({db:other,local,drive,deviceName:'Mac mini',verify:()=>true})
+    const peer=createCloudWorkspace({db:other,local,drive,models:createWorkbenchModelSettings(local),deviceName:'Mac mini',verify:()=>true})
     const {space}=peer.command({action:'inspect'})
     const joinRequest=peer.command({action:'enable',group:space.group})
     await textClick('立即同步','.cloud-panel button')
@@ -98,6 +99,13 @@ export async function checkLibrary({root,command,click,waitText,waitFor,textClic
     await textClick('立即同步','.cloud-panel button')
     await waitText('.cloud-panel','自动切换主设备')
     await waitText('.cloud-panel','Mac mini')
+    await click('.cloud-panel .model-sync .switch')
+    await waitText('.cloud-panel','等待另一台 Mac 接收配置')
+    peer.cycle()
+    assert.equal(peer.status().modelState,'synced')
+    await textClick('立即同步','.cloud-panel button')
+    await waitText('.cloud-panel','两端模型配置一致')
+    await waitText('.cloud-panel','已请求更新')
     for(const w of [320,390,1366])await view(w,'devices')
     await click('.cloud-panel .request .switch')
     await waitText('.cloud-panel','仅首选 Mac')

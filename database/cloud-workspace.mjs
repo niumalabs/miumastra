@@ -4,6 +4,8 @@ import {execFileSync} from 'node:child_process';
 import {join} from 'node:path';
 import {homedir} from 'node:os';
 import {atomic,cloudFiles,digest,directory,stat} from './cloud-files.mjs';
+import {cloudModels} from './cloud-models.mjs';
+import {cloudSchedule} from './cloud-schedule.mjs';
 import {deviceLink} from './cloud-devices.mjs';
 import {cloudMerge} from './cloud-merge.mjs';
 
@@ -48,13 +50,23 @@ export function canLead({side,now,proof,peer,started,paired,wasLeader}){
 }
 
 export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir(),'Library/Mobile Documents/com~apple~CloudDocs'),
-  deviceName,verify=uploaded,onRole=()=>{},models}){
+  deviceName,verify=uploaded,onRole=()=>{},models,onModelChange=()=>{}}){
+  const sharing=cloudModels(models,onModelChange);
   const configPath=join(local,'cloud-pair-v2.json');
   const link=deviceLink({drive,local,clock,deviceName});
   let pending,received=false;
-  let config,merge,timer,started=clock(),proof=0,leader=false,peer,last=0,error='',busy=false,broken=false;
-  let checked=0,confirmed=0;
+  let config,merge,started=clock(),proof=0,leader=false,peer,last=0,error='',busy=false,broken=false;
+  let checked=0,confirmed=0,confirmedAt=0,receivedAt=0,uploadedSeq=0,lastProbe=0,localRevision;
+  const schedule=cloudSchedule({clock,cycle,
+    changed:()=>!!(merge&&!broken&&!config.paused&&!error&&(merge.changed()||localRevision!==models?.revision?.())),
+    retrying:()=>!!(pending||config&&!config.paused&&(error||sharing.retrying()||!received||confirmed<checked||!proof))
+  });
   const persist=()=>atomic(configPath,JSON.stringify(config));
+  function updateConfig(patch){
+    const next={...config,...patch};
+    atomic(configPath,JSON.stringify(next));
+    Object.assign(config,patch);
+  }
   function init(){
     if(!keyPattern.test(config.secret)||![0,1].includes(config.side))throw Error('配对信息异常');
     merge=cloudMerge(db,digest(Buffer.from(config.secret,'base64url')).slice(0,32),config.side);
@@ -83,8 +95,10 @@ export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir
     db.prepare('INSERT OR REPLACE INTO cloud_preferences VALUES(?,?)').run(id,JSON.stringify(value));
   }
   function syncRoutes(incoming){
-    if(!models)return;
-    const {providers,defaultRoute,routes,readError}=models.status();
+    if(!models||config.shareModels||config.sentModels||config.receivedModels||peer?.models?.enabled)return;
+    let status;
+    try{status=models.status();}catch{return;} // An unsafe local model file must not stop task delivery.
+    const {providers,defaultRoute,routes,readError}=status;
     if(readError)return;
     const current={defaultRoute,routes};
     if(!incoming){
@@ -100,6 +114,7 @@ export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir
     const all=[wanted.defaultRoute,...Object.values(wanted.routes)].filter(Boolean);
     if(!all.every(r=>providers.some(p=>p.id===r.providerId&&p.models.includes(r.model))))return;
     models.save({...wanted,providers:providers.map(p=>({...p,apiKey:''}))});
+    onModelChange();
     config.modelStamp=JSON.stringify(wanted);persist();
   }
   function bind(side,secret,layout,automatic=false){
@@ -119,7 +134,7 @@ export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir
     init();
     if(layout&&!side)put('layout',layout);
   }
-  function cycle(closing=false){
+  function cycle(closing=false,manual=false,consent){
     if(broken||(!config&&!pending)||config?.paused||busy||closing&&pending)return;
     busy=true;
     try{
@@ -131,38 +146,63 @@ export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir
       const now=clock(),{side,secret,device}=config;
       if(last&&(now<last||now-last>75000)){role(false);started=now;proof=0;}
       const files=cloudFiles(drive,local,secret,false);
+      schedule.observe(files.dir,1-side);
       link.advertise(config,files);
       if(config.grant&&!config.peer){
         atomic(join(files.dir,'grant.json'),JSON.stringify(config.grant));
         delete config.grant;persist();
       }
       const mine='heartbeat-'+side,other='heartbeat-'+(1-side);
+      if(manual&&config.peer)files.download(other);
       const prior=files.read(mine);
       if(last&&!prior)throw Error('本机心跳文件缺失，请检查 iCloud 云盘');
       if(prior&&prior.time>now+15000)throw Error('本机时间回退，请校准系统时间');
       if(prior&&prior.device!==device)throw Error('该设备位置已被占用，已暂停');
       if(prior&&prior.time>=started&&prior.time>proof&&verify(files.path(mine)))proof=prior.time;
+      // Publish immutable local changes even when iCloud is still downloading the remote heartbeat.
+      syncRoutes(false);
+      let state=merge.publish(files,prior?.seq);
+      checked=state.seq;
+      receivedAt=state.receivedAt||0;
       peer=files.read(other);
       if(config.peer&&(!peer||peer.device!==config.peer))throw Error('对端心跳缺失或设备身份变化');
       if(peer&&!side&&config.automatic&&peer.device!==config.approved)throw Error('设备身份与授权不匹配');
       if(peer&&!config.peer){config.peer=peer.device;persist();link.advertise(config,files);}
       if(peer&&(!Number.isSafeInteger(peer.seq)||peer.seq<1||!Number.isSafeInteger(peer.time)||!Number.isSafeInteger(peer.seen)||peer.seen<0||peer.time>now+15000))throw Error('请校准两端时间并检查同步版本');
       if(side===1&&!peer)throw Error('等待首选设备发布同步数据');
-      syncRoutes(false);
-      let state=merge.publish(files);
-      if(prior&&prior.seq>state.seq||peer&&(peer.seq<state.seen||peer.seen>state.seq||peer.seen<confirmed))throw Error('版本回退，暂停同步以保护数据');
-      for(let i=0;peer&&state.seen<peer.seq&&i<25;i++){
-        const delta=files.read((1-side)+'-'+(state.seen+1));
-        if(!delta)throw Error('等待 iCloud 传输变更包');
-        state=merge.apply(delta,files);
+      if(peer&&now-peer.time>=90000&&!manual)files.download(other);
+      if(peer&&(peer.seq<(state.announced??state.seen)||peer.seen>state.seq||peer.seen<confirmed))
+        throw Error('版本回退，暂停同步以保护数据');
+      if(peer){
+        merge.acknowledge(state,peer.seq);
+        if(peer.seen>confirmed)confirmedAt=peer.receivedAt||peer.time;
+        confirmed=peer.seen;
       }
+      if(confirmed>=checked)uploadedSeq=checked;
+      else if(uploadedSeq<checked&&(manual||!lastProbe||now-lastProbe>=12000)){
+        lastProbe=now;
+        if(verify(files.path(side+'-'+checked)))uploadedSeq=checked;
+      }
+      for(let i=0;peer&&i<25;i++){
+        const name=(1-side)+'-'+(state.seen+1);
+        const delta=files.read(name);
+        if(!delta){
+          if(state.seen>=peer.seq)break;
+          files.download(name);
+          throw Error('等待 iCloud 下载第 '+(state.seen+1)+' 批变更，正在重试');
+        }
+        state=merge.apply(delta,files,peer.seq,now);
+        receivedAt=now;
+      }
+      const modelBeat=sharing.exchange(files,config,peer,updateConfig,consent);
       syncRoutes(true);
-      const next=!closing&&(!peer||state.seen===peer.seq)&&canLead({side,now,proof,peer,started,paired:!!config.peer,wasLeader:leader});
+      localRevision=models?.revision?.();
+      const next=!closing&&(!peer||state.seen>=peer.seq)&&canLead({side,now,proof,peer,started,paired:!!config.peer,wasLeader:leader});
       if(!next)role(false);
-      const beat={device,name:link.name,allowTakeover:config.allowTakeover!==false,time:now,seq:state.seq,seen:state.seen,leader:next,observed:peer?.time||0};
-      if(closing||!prior||now-prior.time>=30000||prior.seq!==beat.seq||prior.seen!==beat.seen||prior.leader!==next||prior.allowTakeover!==beat.allowTakeover||prior.name!==beat.name)
+      const beat={models:modelBeat,device,receivedAt,name:link.name,allowTakeover:config.allowTakeover!==false,time:now,seq:state.seq,seen:state.seen,leader:next,observed:peer?.time||0};
+      if(closing||!prior||prior.time<started||JSON.stringify(prior.models)!==JSON.stringify(beat.models)||now-prior.time>=30000||prior.seq!==beat.seq||prior.seen!==beat.seen||prior.leader!==next||prior.allowTakeover!==beat.allowTakeover||prior.name!==beat.name)
         files.write(mine,beat);
-      received=!!peer&&state.seen===peer.seq;
+      received=!!peer&&state.seen>=peer.seq;
       checked=state.seq;confirmed=peer?.seen||0;
       error='';last=now;
       role(next);
@@ -180,10 +220,10 @@ export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir
     const allowTakeover=(config.side?peer:config)?.allowTakeover!==false;
     const waitSeconds=allowTakeover&&config.side&&peer&&!online&&!active()&&verified?
       Math.max(0,Math.ceil((Math.max(peer.time+180000,started+30000)-now)/1000)):0;
-    return {enabled:true,name:link.name,peerName:peer?.name,approved:!!config.approved,allowTakeover,received,
+    return {...sharing.status(config),enabled:true,name:link.name,peerName:peer?.name,approved:!!config.approved,allowTakeover,received,
       canSetTakeover:!config.side&&(!config.peer||typeof peer?.allowTakeover==='boolean'),side:config.side,paused:config.paused,active:active(),peerActive:!!(online&&peer.leader),
       peerOnline:!!online,peerTime:peer?.time||0,paired:!!config.peer,last,error,backup:config.backup,
-      verified,waitSeconds,checked,confirmed,conflicts:merge.conflicts(),preferences:pref('layout')};
+      verified,waitSeconds,checked,confirmed,confirmedAt,receivedAt,uploadedSeq,conflicts:merge.conflicts(),preferences:pref('layout')};
   }
   function command(body){
     if(broken)return status();
@@ -236,6 +276,13 @@ export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir
     if(action==='handoff'&&status().canSetTakeover&&!config.paused&&typeof body.allowed==='boolean'){
       config.allowTakeover=body.allowed;persist();cycle();return status();
     }
+    if(action==='modelSync'&&!config.side&&config.peer&&!config.paused&&models?.snapshotForSync&&typeof body.allowed==='boolean'){
+      updateConfig({shareModels:body.allowed});
+      cycle();return status();
+    }
+    if(action==='adoptModels'&&config.side&&config.peer&&!config.paused){
+      cycle(false,false,sharing.adopt(body.version));return status();
+    }
     if(action==='versions')return {versions:merge.versions(body.id)};
     if(action==='show'&&!config.automatic&&!config.side&&!config.peer)return {code:config.secret};
     if(action==='layout'){
@@ -243,20 +290,19 @@ export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir
       put('layout',body.layout);
       return {ok:true};
     }
-    if(action==='pause'){config.paused=true;proof=0;role(false);persist();}
+    if(action==='pause'){schedule.unwatch();config.paused=true;proof=0;role(false);persist();}
     else if(action==='resume'){config.paused=false;started=clock();proof=0;persist();cycle();}
-    else if(action==='sync')cycle();
+    else if(action==='sync')cycle(false,true);
     else throw Error('操作不可用');
     return status();
   }
   function start(){
     if(!config&&!pending&&!broken)onRole(true);
-    cycle();
-    timer=setInterval(cycle,15000);timer.unref();
+    schedule.start();
   }
   function stop(){
-    clearInterval(timer);
     cycle(true);
+    schedule.stop();
     role(false);
   }
   return {active,command,status,start,stop,cycle};

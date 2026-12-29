@@ -40,6 +40,7 @@ export function createWorkbenchModelSettings(workspace,{fetcher=fetch,record,clo
     return invoke(kind,method,target,port,input,signal,automatic);
   }
   return {
+    snapshotForSync:()=>localConfig().snapshotForSync(),revision:()=>revision,
     status,reportTarget,automaticReportTarget,busy:gateway.busy,
     automationTarget:kind=>['im','project'].includes(kind)?localConfig().automaticTarget(kind):null,
     assistMessage:(target,port,input,signal)=>invoke('im','imTaskAssist',target,port,input,signal),

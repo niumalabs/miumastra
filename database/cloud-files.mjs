@@ -16,9 +16,12 @@ export function atomic(path,bytes){
   writeFileSync(temp,bytes,{flag:'wx',mode:0o600,flush:true});
   renameSync(temp,path);
 }
-const fetching=new Set();
+const fetching=new Set(),requested=new Map();
 export function requestCloudDownload(path){
-  if(process.platform==='darwin'&&!fetching.has(path)){
+  const now=Date.now();
+  if(process.platform==='darwin'&&!fetching.has(path)&&(requested.get(path)||0)<=now){
+    for(const [file,until] of requested)if(until<=now)requested.delete(file);
+    requested.set(path,now+15000);
     fetching.add(path);
     execFile('/usr/bin/brctl',['download',path],{timeout:15000},()=>fetching.delete(path));
   }
@@ -76,5 +79,9 @@ export function cloudFiles(drive,workspace,secret,create=true){
     }
     if(upload&&!exists(name))write(name,bytes,true);
   }
-  return {write,read,blob,path,group,dir};
+  function download(name){
+    const target=path(name),s=stat(target);
+    if(!s||s.isFile())requestCloudDownload(target);
+  }
+  return {write,read,blob,path,group,dir,download,present:exists};
 }

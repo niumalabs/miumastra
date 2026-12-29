@@ -8,6 +8,7 @@ import {createCatalogService} from '../database/catalog-service.mjs';
 import {exportWorkspaceBackup,restoreWorkspaceBackup} from '../database/workbench-json-backup.mjs';
 import {createTaskService} from '../database/task-service.mjs';
 import {createCloudWorkspace} from '../database/cloud-workspace.mjs';
+import {createWorkbenchModelSettings} from '../database/workbench-model-settings.mjs';
 import {createWorkspaceServices} from '../database/workspace-services.mjs';
 import {digest} from '../database/cloud-files.mjs';
 
@@ -161,7 +162,9 @@ test('两套桌面服务通过正式会话配对，工作区重启后继续同�
     assert.equal((await post('settings/cloud',{action:'show'})).status,401);
     const login=await post('desktop-session',{ticket:app.issueDesktopLaunch()});
     headers.cookie=login.headers.get('set-cookie').split(';')[0];
-    return {app,cloud:async body=>(await post('settings/cloud',body)).json(),
+    return {app,saveModels:payload=>post('settings/ai-models',payload),
+      modelStatus:async()=>(await fetch(origin+'/api/settings/ai-models',{headers})).json(),
+      cloud:async body=>(await post('settings/cloud',body)).json(),
       add:async title=>assert.equal((await post('tasks/create',{title})).status,201),
       tasks:async()=>(await (await fetch(origin+'/api/workspace',{headers})).json()).tasks};
   }
@@ -176,6 +179,13 @@ test('两套桌面服务通过正式会话配对，工作区重启后继续同�
   assert.equal((await again.cloud({action:'status'})).enabled,true);
   assert.equal((await a.cloud({action:'sync'})).error,'');
   assert.equal((await a.tasks()).length,2);
+  assert.equal((await a.saveModels(modelConfig('synthetic-key-http'))).status,200);
+  assert.equal((await a.cloud({action:'modelSync',allowed:true})).modelState,'sending');
+  assert.equal((await again.cloud({action:'sync'})).modelState,'synced');
+  const view=await again.modelStatus();
+  assert.equal(view.providers[0].hasKey,true);
+  assert.ok(!JSON.stringify(view).includes('synthetic-key-http'));
+  assert.equal((await a.cloud({action:'sync'})).modelState,'synced');
 });
 
 test('备用端显示剩余接管等待，暂停后旧心跳不再授权',t=>{
@@ -323,4 +333,105 @@ test('云盘授权延迟时取消不会自动接入，再次开启可使用已�
   restarted.command(enable);
   tick(restarted,a);
   assert.ok(restarted.status().paired&&a.status().paired);
+});
+
+const modelConfig=key=>({
+  providers:[{id:'demo',name:'测试接口',apiKey:key,format:'openai',noKey:false,baseUrl:'https://example.com/v1',models:['demo','extra']}],
+  defaultRoute:{providerId:'demo',model:'demo'},routes:{daily:{providerId:'demo',model:'extra'}}
+});
+function modelPair(t,existing=false){
+  const {a,b,drive,tick}=setup(t);
+  const source=createWorkbenchModelSettings(a.local),target=createWorkbenchModelSettings(b.local);
+  source.save(modelConfig('synthetic-key-first'));
+  if(existing)target.save(modelConfig('existing-key'));
+  let resets=0;
+  const first=createCloudWorkspace({...a.host,models:source});
+  const second=createCloudWorkspace({...b.host,models:target,onModelChange(){resets++;}});
+  const {code}=first.command({action:'create'});
+  second.command({action:'join',code});
+  tick(first,second,first);
+  return {first,second,source,target,drive,a,b,tick,resets:()=>resets};
+}
+test('个人配置仅在首选端开启后加密发送，接收、轮换、重启与停用不泄露密钥',t=>{
+  const {first,second,source,target,drive,a,b,tick,resets}=modelPair(t);
+  assert.equal(target.status().providers.length,0);
+  assert.throws(()=>second.command({action:'modelSync',allowed:true}));
+  assert.equal(first.command({action:'modelSync',allowed:true}).modelState,'sending');
+  tick(second,first);
+  assert.equal(first.status().modelState,'synced');
+  assert.deepEqual(target.snapshotForSync(),source.snapshotForSync());
+  assert.equal(resets(),1);
+  for(const host of [a,b]){
+    assert.ok(!JSON.stringify(exportWorkspaceBackup(host.db,host.local)).includes('synthetic-key'));
+    assert.ok(!JSON.stringify(host.rows('cloud_preferences')).includes('synthetic-key'));
+  }
+  for(const path of readdirSync(drive,{recursive:true}).filter(p=>p.endsWith('.nm2')))
+    assert.ok(!readFileSync(join(drive,path)).includes('synthetic-key'));
+  assert.ok(!JSON.stringify([first.status(),second.status(),target.status()]).includes('synthetic-key'));
+  const restarted=createCloudWorkspace({...b.host,models:createWorkbenchModelSettings(b.local)});
+  tick(restarted,first);
+  assert.equal(restarted.status().modelState,'synced');
+  source.save(modelConfig('synthetic-key-second'));
+  tick(first,restarted,first);
+  assert.equal(createWorkbenchModelSettings(b.local).snapshotForSync().providers[0].apiKey,'synthetic-key-second');
+  first.command({action:'modelSync',allowed:false});
+  source.save(modelConfig('synthetic-key-third'));
+  tick(first,restarted);
+  assert.equal(restarted.status().modelSharing,false);
+  assert.equal(first.status().modelState,'off');
+  assert.equal(createWorkbenchModelSettings(b.local).snapshotForSync().providers[0].apiKey,'synthetic-key-second');
+});
+test('模型冲突保留本机，确认受版本约束，损坏的独立配置不阻断任务',t=>{
+  const {first,second,source,target,drive,a,b,tick}=modelPair(t,true);
+  first.command({action:'modelSync',allowed:true});
+  tick(second,first);
+  assert.equal(second.status().modelState,'conflict');
+  assert.equal(first.status().modelState,'remoteConflict');
+  assert.equal(target.snapshotForSync().providers[0].apiKey,'existing-key');
+  assert.throws(()=>second.command({action:'adoptModels',version:0}));
+  second.command({action:'adoptModels',version:1});
+  assert.deepEqual(target.snapshotForSync(),source.snapshotForSync());
+  source.save(modelConfig('synthetic-key-new'));
+  a.tasks.create({title:'任务仍能送达'});
+  tick(first);
+  const path=join(drive,readdirSync(drive,{recursive:true}).find(p=>p.endsWith('models-0.nm2')));
+  const packet=readFileSync(path);
+  writeFileSync(path,'invalid');
+  tick(second);
+  assert.equal(second.status().modelState,'error');
+  assert.equal(b.rows('tasks')[0].title,'任务仍能送达');
+  assert.equal(target.snapshotForSync().providers[0].apiKey,'synthetic-key-first');
+  writeFileSync(path,packet);
+  tick(second);
+  assert.deepEqual(target.snapshotForSync(),source.snapshotForSync());
+  target.save(modelConfig('local-change'));
+  tick(second);
+  assert.equal(second.status().modelState,'conflict');
+});
+test('变更先于心跳到达时可按顺序接收，并在心跳追上后防止回退',t=>{
+  const {a,b,pair,drive,tick}=setup(t);
+  pair();tick(a,b);
+  const path=join(drive,readdirSync(drive,{recursive:true}).find(p=>p.endsWith('heartbeat-0.nm2')));
+  const before=readFileSync(path);
+  a.tasks.create({title:'先到达的批次'});tick(a);
+  const after=readFileSync(path);
+  writeFileSync(path,before);
+  tick(b,b);
+  assert.equal(b.rows('tasks').length,1);
+  writeFileSync(path,after);tick(b,a);
+  assert.equal(a.status().confirmedAt,b.status().receivedAt);
+  writeFileSync(path,before);b.cycle();
+  assert.match(b.status().error,/回退/);
+});
+test('服务运行时无需手工同步即可快速发送和确认新任务',async t=>{
+  const {a,b,pair,tick}=setup(t);
+  pair();tick(a,b);
+  try{
+    a.start();b.start();
+    a.tasks.create({title:'快速发送'});
+    const until=Date.now()+7000;
+    while(Date.now()<until&&a.status().confirmed<2)await new Promise(resolve=>setTimeout(resolve,100));
+    assert.equal(b.rows('tasks').length,1);
+    assert.equal(a.status().confirmed,2);
+  }finally{a.stop();b.stop();}
 });

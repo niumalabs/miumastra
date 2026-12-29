@@ -110,6 +110,10 @@ export function createModelSettings({dir,env,fetcher,base}) {
   }
   return {
     status,service,
+    snapshotForSync(){
+      if(readError)fail(409,'本机模型配置无法读取');
+      return structuredClone(config);
+    },
     explicit(feature,useDefault=false) {
       const resolved=resolveModelRoute(config,feature,useDefault);
       if(!resolved) return null;

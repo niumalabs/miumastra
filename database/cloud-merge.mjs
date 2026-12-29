@@ -84,8 +84,10 @@ export function cloudMerge(db,group,side){
       return s;
     });
   }
-  function publish(files){
-    if(cached&&lastStamp===stamp())return cached;
+  function publish(files,minimum=0){
+    const current=cached&&lastStamp===stamp()?cached:null;
+    if(minimum&&(current||load()).seq<minimum)throw Error('版本回退，暂停同步以保护数据');
+    if(current)return current;
     const s=capture();
     if(s.outbox){
       for(const [key,row] of s.outbox.changes)if(row&&JSON.parse(key)[0]==='attachments')files.blob(row,true);
@@ -97,7 +99,7 @@ export function cloudMerge(db,group,side){
     lastStamp=stamp();
     return s;
   }
-  function apply(packet,files){
+  function apply(packet,files,announced=packet?.seq,receivedAt=Date.now()){
     if(packet?.schema!==migrations.length||packet.side!==1-side||!Array.isArray(packet.changes))throw Error('请将两台 Mac 升级到相同版本');
     for(const [key,row] of packet.changes)if(row&&JSON.parse(key)[0]==='attachments')files.blob(row,false);
     return inTransaction(db,()=>{
@@ -165,6 +167,9 @@ export function cloudMerge(db,group,side){
       db.prepare('UPDATE task_number_sequence SET high_water=max(high_water,?) WHERE high_water<?').run(packet.high,packet.high);
       s.high=db.prepare('SELECT high_water FROM task_number_sequence').get().high_water;
       s.seen=packet.seq;
+      s.receivedAt=receivedAt;
+      // An authenticated immutable delta can arrive before the rotating heartbeat.
+      s.announced=Math.min(s.seen,announced);
       save(s);
       return s;
     });
@@ -175,5 +180,12 @@ export function cloudMerge(db,group,side){
   function versions(id){
     return JSON.parse(db.prepare('SELECT versions FROM cloud_conflicts WHERE group_id=? AND id=?').get(group,id)?.versions||'null');
   }
-  return {publish,apply,conflicts,versions,load};
+  function acknowledge(state,seq){
+    const announced=Math.min(state.seen,seq);
+    if(announced>(state.announced??state.seen)){
+      state.announced=announced;
+      save(state);
+    }
+  }
+  return {publish,apply,conflicts,versions,load,acknowledge,changed:()=>!cached||lastStamp!==stamp()};
 }
