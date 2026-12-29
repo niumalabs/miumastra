@@ -13,7 +13,6 @@
 .classic-brand strong{white-space:nowrap;font-size:17px;letter-spacing:.08em}
 .classic-brand .brand-mark{width:34px;height:34px;border-radius:9px;background:#ad9eff;color:#1b132f;border:0}
 .classic-brand .brand-mark svg{width:20px;height:20px}
-.brand-lockup img.brand-mark,.classic-brand img.brand-mark{border:0;background:none;border-radius:0}
 .classic-search{display:flex;align-items:center;gap:9px;width:100%;flex:none;height:var(--control-height);padding:0 9px;font-size:12px;text-align:left;color:var(--muted);border:1px solid var(--line);background:#19191f;border-radius:8px}
 .classic-search kbd{padding:2px 5px;border:1px solid var(--line);background:var(--surface-raised);border-radius:4px;margin-left:auto;color:var(--muted);font-size:11px}
 .classic-nav{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;margin:9px -5px 0;padding:0 5px}

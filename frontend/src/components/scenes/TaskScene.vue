@@ -131,7 +131,7 @@ const matrix = [
 
   <g v-else-if="scene==='templates'">
     <path d="M-260 0H265" stroke="currentColor" opacity=".35" stroke-dasharray="3 5"/>
-    <g v-for="(x,i) in [-130,-70,70,130]" :key="x" :transform="'translate('+x+' 0) scale('+(Math.abs(x) > 80 ? .76 : 1)+')'">
+    <g v-for="x in [-130,-70,70,130]" :key="x" :transform="'translate('+x+' 0) scale('+(Math.abs(x) > 80 ? .76 : 1)+')'">
       <rect x="-16" y="-20" width="32" height="40" rx="4" stroke="currentColor" stroke-dasharray="3 4" fill="#27283d"/>
       <path d="M-9-10H9M-9-2H6M-9 7H0" stroke="currentColor" stroke-width="3" opacity=".45"/>
     </g>

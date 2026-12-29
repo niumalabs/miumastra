@@ -5,13 +5,39 @@ func ink(_ rgb: UInt32) -> NSColor {
             green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
 }
 
-// The standard app uses the same SVG as the browser. Menu-bar glyphs need a
-// separate silhouette so that the OS can tint them in either appearance.
-func artwork(_ path: String) throws -> NSImage {
-    guard let image = NSImage(contentsOfFile: path), image.isValid else {
-        throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: path])
-    }
-    return image
+func compassMark(in rect: NSRect, monochrome: NSColor? = nil) {
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    let transform = NSAffineTransform()
+    transform.translateX(by: rect.minX, yBy: rect.minY)
+    transform.scaleX(by: rect.width / 100, yBy: rect.height / 100)
+    transform.concat()
+
+    // The open sheet lets the needle reach beyond the upper-right corner.
+    let sheet = NSBezierPath()
+    sheet.move(to: NSPoint(x: 48, y: 75))
+    sheet.line(to: NSPoint(x: 30, y: 75))
+    sheet.curve(to: NSPoint(x: 20, y: 65), controlPoint1: NSPoint(x: 24, y: 75), controlPoint2: NSPoint(x: 20, y: 71))
+    sheet.line(to: NSPoint(x: 20, y: 32))
+    sheet.curve(to: NSPoint(x: 30, y: 22), controlPoint1: NSPoint(x: 20, y: 26), controlPoint2: NSPoint(x: 24, y: 22))
+    sheet.line(to: NSPoint(x: 59, y: 22))
+    sheet.curve(to: NSPoint(x: 69, y: 32), controlPoint1: NSPoint(x: 65, y: 22), controlPoint2: NSPoint(x: 69, y: 26))
+    (monochrome ?? ink(0xF3F4FA)).setStroke()
+    sheet.lineWidth = 10
+    sheet.lineCapStyle = .round
+    sheet.stroke()
+
+    let needle = NSBezierPath()
+    needle.move(to: NSPoint(x: 81, y: 83))
+    needle.curve(to: NSPoint(x: 85, y: 80), controlPoint1: NSPoint(x: 83, y: 84), controlPoint2: NSPoint(x: 86, y: 83))
+    needle.line(to: NSPoint(x: 74, y: 44))
+    needle.curve(to: NSPoint(x: 69, y: 44), controlPoint1: NSPoint(x: 73, y: 41), controlPoint2: NSPoint(x: 70, y: 41))
+    needle.line(to: NSPoint(x: 61, y: 56))
+    needle.line(to: NSPoint(x: 47, y: 59))
+    needle.curve(to: NSPoint(x: 46, y: 64), controlPoint1: NSPoint(x: 44, y: 60), controlPoint2: NSPoint(x: 43, y: 62))
+    needle.close()
+    (monochrome ?? ink(0xC2B0FF)).setFill()
+    needle.fill()
 }
 
 func png(of image: NSImage) -> Data {
@@ -19,11 +45,6 @@ func png(of image: NSImage) -> Data {
 }
 
 let localBrand = CommandLine.arguments.count > 3
-guard !localBrand || CommandLine.arguments.count == 6 else {
-    fatalError("Expected MenuCompass.png, compass-mark.svg and MenuCompass.svg")
-}
-let source = localBrand ? try artwork(CommandLine.arguments[4]) : nil
-let menu = localBrand ? try artwork(CommandLine.arguments[5]) : nil
 
 let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
@@ -35,10 +56,9 @@ for size in [16, 32, 128, 256, 512] {
             guard let graph = NSGraphicsContext.current?.cgContext else { return false }
             graph.scaleBy(x: CGFloat(pixels) / 1024, y: CGFloat(pixels) / 1024)
             let tile = NSBezierPath(roundedRect: NSRect(x: 86, y: 86, width: 852, height: 852), xRadius: 194, yRadius: 194)
-            if let source {
-                NSGradient(starting: .white, ending: ink(0xEEEEF8))!.draw(in: tile, angle: -65)
-                let inset: CGFloat = pixels <= 32 ? 72 : 95
-                source.draw(in: tile.bounds.insetBy(dx: inset, dy: inset))
+            if localBrand {
+                NSGradient(starting: ink(0x434856), ending: ink(0x21232D))!.draw(in: tile, angle: -45)
+                compassMark(in: NSRect(x: 180, y: 182, width: 660, height: 660))
                 return true
             }
             let gradient = NSGradient(starting: NSColor(srgbRed: 0.71, green: 0.61, blue: 0.98, alpha: 1),
@@ -81,10 +101,10 @@ if CommandLine.arguments.count > 2 {
     try data.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
 }
 
-if let menu {
+if localBrand {
     let size = NSSize(width: 36, height: 36)
     let glyph = NSImage(size: size, flipped: false) { _ in
-        menu.draw(in: NSRect(origin: .zero, size: size))
+        compassMark(in: NSRect(x: -2, y: -2, width: 40, height: 40), monochrome: .black)
         return true
     }
     try png(of: glyph).write(to: URL(fileURLWithPath: CommandLine.arguments[3]))

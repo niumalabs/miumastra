@@ -174,7 +174,7 @@ try{
     console.log('更新提示、稍后、四档布局、服务重启、同页接续通过')
   }else if(process.env.NIUMA_LIBRARY_CHECK==='1'){
     const {checkLibrary}=await import('./library-browser.mjs')
-    await checkLibrary({root,command,click,waitText,waitFor,textClick,fill,evaluate,formal})
+    await checkLibrary({root,command,click,waitText,waitFor,textClick,evaluate,formal})
   }else if(process.env.NIUMA_HOME_CHECK==='1'){
     const {checkHome}=await import('./home-browser.mjs')
     await checkHome({evaluate,command,waitFor,click,waitText,workspaceDirectory,formal})

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {withAttachmentDraft,stageAttachment,attachmentDownloadPath,validateAttachmentUploads} from '../frontend/src/api/attachment-commands.ts'
+import {withAttachmentDraft,attachmentDownloadPath,validateAttachmentUploads} from '../frontend/src/api/attachment-commands.ts'
 import {taskCommands} from '../frontend/src/api/task-commands.ts'
 import {activityMessage,activityTime} from '../frontend/src/workbench/core/task-activity-model.ts'
 const file=(name='说明.txt')=>({name,type:'text/plain',size:3,blob:new Blob(['abc'])})

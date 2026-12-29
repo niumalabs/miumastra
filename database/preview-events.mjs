@@ -28,7 +28,7 @@ export function createPreviewEvents(db,{clock=Date.now,sessionActive,intervalMs=
       else if(beats%20===0) send(client,': heartbeat\n\n');
     }
   }
-  function subscribe(req,res,token,headers) {
+  function subscribe(res,token,headers) {
     if(clients.size>=30||[...clients].filter(client=>client.token===token).length>=6) {
       throw Object.assign(Error('实时连接数量已达上限'),{status:429});
     }

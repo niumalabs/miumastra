@@ -289,14 +289,17 @@ try {
   await poll(()=>evaluate(`Boolean(document.querySelector('main [data-task="${cross.id}"]'))`),'completed task projection');
   // Archive period is the same Vue-owned compact picker as the task toolbar.
   await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:850,deviceScaleFactor:1,mobile:false});
-  await clickVisible('#completed-period-value');
-  await poll(()=>evaluate("Boolean(document.querySelector('#completed-period-panel [role=option]'))"),'completed period picker');
+  async function openPeriodPicker() {
+    await clickVisible('#completed-period-value');
+    await poll(()=>evaluate("document.activeElement.matches('#completed-period-panel [role=option][aria-selected=true]')"),'completed period picker focus');
+  }
+  await openPeriodPicker();
   assert.ok(await evaluate("(()=>{const r=document.querySelector('#completed-period-panel').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight})()"),'compact picker stays inside viewport');
-  await evaluate("document.querySelector('#completed-period-panel [role=option][aria-selected=true]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));document.activeElement.click()");
+  await evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));document.activeElement.click()");
   assert.equal(await evaluate("completedState.period"),'week');
   assert.ok(await evaluate("document.activeElement.id==='completed-period-value'&&!document.querySelector('#completed-period-panel')"));
   assert.ok(await evaluate(`Boolean(document.querySelector('main [data-task="${cross.id}"]'))`));
-  await clickVisible('#completed-period-value');
+  await openPeriodPicker();
   await evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))");
   assert.ok(await evaluate("document.activeElement.id==='completed-period-value'&&!document.querySelector('#completed-period-panel')"));
   await cdp('Emulation.setDeviceMetricsOverride',{width:1360,height:850,deviceScaleFactor:1,mobile:false});

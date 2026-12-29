@@ -6,7 +6,6 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createServer} from 'node:net';
-import {migrateLegacy} from '../../database/legacy-import.mjs';
 import {openPreviewWorkspace} from '../../database/preview-mcp.mjs';
 import {snapshotPreviewWorkspace,restorePreviewWorkspace,comparePreviewRecovery} from '../../database/preview-recovery.mjs';
 import {createWorkspaceAdapters} from '../../database/workspace-adapters.mjs';

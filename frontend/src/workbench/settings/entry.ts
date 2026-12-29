@@ -15,4 +15,3 @@ export function mountWechatReminderSettings(target: HTMLElement, model: WechatRe
 export function mountReportModelSettings(target: HTMLElement, model: ReportModelSettingsModel) { render(h(ModelSettings, { model }), target) }
 export function mountImConnectionsSettings(target: HTMLElement, model: ImConnectionsSettingsModel) { render(h(ImConnectionsSettings, { model }), target) }
 export function unmountPersonalSettings(target: HTMLElement) { render(null, target) }
-export const unmountTaskTagSettings = unmountPersonalSettings

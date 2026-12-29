@@ -102,9 +102,7 @@ install -m 644 "$desktop/$guide" "$stage/distribution/使用说明.txt"
 /usr/bin/clang "${flags[@]}" -mmacosx-version-min=13.5 -fobjc-arc -Wall -fmodules-cache-path="$stage/clang-cache" \
   -framework AppKit -framework Security -framework ServiceManagement "$desktop/RCLauncher.m" -o "$bundle/MacOS/NiumaCompass"
 icon_args=("$stage/AppIcon.iconset" "$stage/Fallback.icns")
-if [[ "${NIUMA_LOCAL_RELEASE:-0}" == "1" ]]; then
-  icon_args+=("$bundle/Resources/MenuCompass.png" "$project/dist/compass-mark.svg" "$desktop/MenuCompass.svg")
-fi
+if [[ "${NIUMA_LOCAL_RELEASE:-0}" == "1" ]]; then icon_args+=("$bundle/Resources/MenuCompass.png");fi
 /usr/bin/swift -module-cache-path "$stage/swift-cache" -Xcc "-fmodules-cache-path=$stage/swift-cache" "$desktop/AppIcon.swift" "${icon_args[@]}"
 if /usr/bin/iconutil -c icns "$stage/AppIcon.iconset" -o "$stage/AppIcon.icns" 2>/dev/null; then
   install -m 644 "$stage/AppIcon.icns" "$bundle/Resources/AppIcon.icns"

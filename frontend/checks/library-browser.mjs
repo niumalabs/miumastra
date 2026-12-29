@@ -7,7 +7,7 @@ import {createCloudWorkspace} from '../../database/cloud-workspace.mjs'
 import {openDatabase} from '../../database/sqlite.mjs'
 import {createTaskService} from '../../database/task-service.mjs'
 
-export async function checkLibrary({root,command,click,waitText,waitFor,textClick,fill,evaluate,formal}){
+export async function checkLibrary({root,command,click,waitText,waitFor,textClick,evaluate,formal}){
   assert.ok(formal)
   const drive=join(root,'Library/Mobile Documents/com~apple~CloudDocs')
   const local=join(root,'old-mac'),shots=process.env.NIUMA_LIBRARY_SHOTS

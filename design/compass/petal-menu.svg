@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <path transform="rotate(0 32 32)" d="M32 1C30 1 29 3 27 6L18 20C23 20 28 22 32 28 36 22 41 20 46 20L37 6C35 3 34 1 32 1Z"/>
-  <path transform="rotate(90 32 32)" d="M32 1C30 1 29 3 27 6L18 20C23 20 28 22 32 28 36 22 41 20 46 20L37 6C35 3 34 1 32 1Z"/>
-  <path transform="rotate(180 32 32)" d="M32 1C30 1 29 3 27 6L18 20C23 20 28 22 32 28 36 22 41 20 46 20L37 6C35 3 34 1 32 1Z"/>
-  <path transform="rotate(270 32 32)" d="M32 1C30 1 29 3 27 6L18 20C23 20 28 22 32 28 36 22 41 20 46 20L37 6C35 3 34 1 32 1Z"/>
-</svg>

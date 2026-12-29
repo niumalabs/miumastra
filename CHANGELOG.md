@@ -2,7 +2,8 @@
 
 ## 尚未发布
 
-- [R18-37](docs/ENGINEERING-ROADMAP.md#r18-settings-identity) 个人设置统一导航、表单与操作区，分开显示模型连接测试和后台授权。可查看两台 Mac 的收发时间，并分别管理同步、历史备份和本地 JSON。新增牛马与任务图标候选，正式图标待选。
+- [R18-38](docs/ENGINEERING-ROADMAP.md#r18-cleanup) 沿用原应用图标，清理旧双机测试码接口和已停用的页面样式，更新标准版与源码试用说明。
+- [R18-37](docs/ENGINEERING-ROADMAP.md#r18-settings-identity) 个人设置统一导航、表单与操作区，分开显示模型连接测试和后台授权。可查看两台 Mac 的收发时间，并分别管理同步、历史备份和本地 JSON。
 - [R18-36](docs/ENGINEERING-ROADMAP.md#r18-release-notes) 更新提示和重启确认窗展示本次更新。推送和打标签不触发正式发布，发布前逐版确认。
 
 ## [v1.8.20 标准版](docs/ENGINEERING-ROADMAP.md#r18-standard-20)（构建号 18020，本地验收）

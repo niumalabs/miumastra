@@ -3,7 +3,7 @@ import {createHarnessGateway} from './harness-gateway.mjs';
 import {normalizeArchiveSearch,archiveSearchTerms,matchArchiveFields} from './archive-search.mjs';
 import {createServer} from 'node:http';
 import {createHash, randomBytes, randomUUID, timingSafeEqual} from 'node:crypto';
-import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {privateStorage, readBytes} from './private-sync.mjs';

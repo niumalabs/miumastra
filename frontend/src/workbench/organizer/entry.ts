@@ -18,9 +18,6 @@ export function renderNoteResults(target: HTMLElement, model: NoteResultsModel) 
 export function renderReminderOrganizer(target: HTMLElement, model: RemindersModel) {
   render(h(ReminderOrganizer, model), target)
 }
-export function unmountOrganizer(target: HTMLElement) {
-  render(null, target)
-}
 
 export function renderOrganizerDialog(target: HTMLElement, model: OrganizerDialogModel) {
   render(h(OrganizerDialog, {model}), target)

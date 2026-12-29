@@ -1,6 +1,5 @@
 import {registerSalesRoutes} from './sales-service.mjs';
 import {recentModelRuns} from './model-runs.mjs';
-import {cloudTrial} from './icloud-trial.mjs';
 import {registerReportRoutes} from './workspace-report-routes.mjs';
 import {registerChannelRoutes} from './workspace-channel-routes.mjs';
 import {registerTaskRoutes} from './workspace-task-routes.mjs';
@@ -190,14 +189,6 @@ export function createWorkspaceHttpServer(options,compose){
         try{return send(200,services.cloud.command(body));}
         catch(e){fail(409,/^[一-龥]/u.test(e.message)?e.message:'操作未完成，请检查目录权限、可用空间或配对信息。');}
       }
-      if(localRelease&&req.method==='POST'&&pathname==='/api/settings/icloud-trial'){
-        if(searchParams.size)fail(400,'测试码不能放在网址中');
-        const body=await readBody(req,1024);
-        if(!sessions.active(token))fail(401,'请重新打开工作台');
-        if(!['create','check'].includes(body?.action))fail(400,'无效的测试操作');
-        try{return send(200,cloudTrial(workspaceDirectory,body));}
-        catch{fail(409,'无法读写测试文件。请检查 iCloud 云盘是否已开启，并在访达中保留 Niuma-Sync-Test 的下载。');}
-      }
       if(services.agents&&pathname==='/api/settings/agents'){
         if(searchParams.size)fail(400,'授权管理不接受查询参数');
         const body=req.method==='POST'?await readBody(req,1024):undefined;
@@ -277,7 +268,7 @@ export function createWorkspaceHttpServer(options,compose){
         }
         catch(error){if(error.status)throw error;fail(422,'无法完整保存备份，本次没有导入数据。');}
       }
-      if(pathname==='/api/events'&&req.method==='GET') return events.subscribe(req,res,token,headers);
+      if(pathname==='/api/events'&&req.method==='GET') return events.subscribe(res,token,headers);
       if(pathname==='/api/attachments/stage'&&req.method==='POST') {
         if(!attachmentService)fail(501,'当前预览未启用附件文件服务');
         if(activeUploads>=2)fail(429,'有附件正在上传，请稍后重试');

@@ -1321,7 +1321,7 @@ function openWechatReminders(back) {
           }catch(error){if(active())reportStatus.textContent=error.message;}finally{button.disabled=false;}
         };
         const authorize=$("report-delivery-authorize"),revoke=$("report-delivery-revoke");
-        async function changeReportAuthorization(action,button){
+        async function changeReportAuthorization(action){
           if(action==="authorize"){
             const unsaved=reportForm.elements.daily.checked!==reports.daily||reportForm.elements.weekly.checked!==reports.weekly||reportForm.elements.dailyClock.value!==reports.dailyClock||reportForm.elements.dailyTemplate.value!==reports.dailyTemplate||reportForm.elements.weeklyTemplate.value!==reports.weeklyTemplate||Number(weeklyForm.elements.weeklyDay.value)!==reports.weeklyDay||weeklyForm.elements.weeklyClock.value!==reports.weeklyClock;
             if(unsaved){reportStatus.textContent="请先保存修改后的报告计划。";return;}
@@ -1337,7 +1337,7 @@ function openWechatReminders(back) {
         for(const [button,action] of [[authorize,"authorize"],[revoke,"revoke"]])if(button)button.onclick=async()=>{
           if(button.disabled)return;
           button.disabled=true;
-          try{await changeReportAuthorization(action,button);}catch(error){if(active())reportStatus.textContent=error.message;}finally{if(button.isConnected)button.disabled=false;}
+          try{await changeReportAuthorization(action);}catch(error){if(active())reportStatus.textContent=error.message;}finally{if(button.isConnected)button.disabled=false;}
         };
       }
       form.onsubmit=async event=>{

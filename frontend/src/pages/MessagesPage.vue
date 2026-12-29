@@ -11,7 +11,6 @@ import { archiveMonthLabel,groupIntakeRows } from '../composables/intake-archive
 import { formatDateTime } from '../composables/dates'
 import UiButton from '../components/UiButton.vue'
 import { useConfirm } from '../components/use-confirm'
-import UiField from '../components/UiField.vue'
 import UiSelect from '../components/UiSelect.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PaginationBar from '../components/PaginationBar.vue'

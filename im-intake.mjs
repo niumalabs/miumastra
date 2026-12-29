@@ -571,15 +571,17 @@ export function createImIntake({store,env,fetcher,Socket=globalThis.WebSocket,ai
     }
     const states=new Map(items.map(item=>[item.id,item]));
     const automatic=row=>row.status==='archived'&&['task-completed','task-deleted'].includes(row.archiveReason);
-    const target=(row,item)=>item.deleted?'task-deleted':item.done?'task-completed':'';
-    const pending=(store.read().imIntake??[]).filter(row=>{
+    const changes=new Map();
+    for(const row of store.read().imIntake??[]) {
       const item=states.get(row.id);
-      if(!item) return false;
-      const reason=target(row,item);
-      return automatic(row)?(row.archiveReason!==reason):row.status==='imported'&&Boolean(reason);
-    });
-    if(!pending.length) return {changed:0};
-    const changes=new Map(pending.map(row=>[row.id,target(row,states.get(row.id))]));
+      if(!item) continue;
+      const reason=item.deleted?'task-deleted':item.done?'task-completed':'';
+      const changed=automatic(row)
+        ? row.archiveReason!==reason
+        : row.status==='imported'&&Boolean(reason);
+      if(changed) changes.set(row.id,reason);
+    }
+    if(!changes.size) return {changed:0};
     return store.write(state=>{
       for(const row of state.imIntake) {
         if(!changes.has(row.id)) continue;

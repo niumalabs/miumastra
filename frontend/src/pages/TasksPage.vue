@@ -599,12 +599,9 @@ onMounted(()=>{
 
 .quadrant-card{min-width:0;margin:0;border:1px solid var(--line,#30303b);border-radius:10px;padding:4px 10px 10px}
 .quadrant-grid .quadrant-card + .quadrant-card{margin-top:0}
-.quadrant-card .task-row{display:flex;flex-wrap:wrap;min-width:0}
-.quadrant-card .task-main,.quadrant-card .task-actions{min-width:0;max-width:100%}
-.quadrant-card .task-title,.quadrant-card .task-actions{flex-wrap:wrap;overflow-wrap:anywhere}
+.quadrant-card .task-title{flex-wrap:wrap;overflow-wrap:anywhere}
 .quadrant-detail{padding-inline:3px;font-size:12px;margin:0 0 7px}
 @media(max-width:760px){.quadrant-grid{grid-template-columns:minmax(0,1fr)}}
-.task-layout.with-editor .quadrant-grid{grid-template-columns:minmax(0,1fr)}
 .legacy-task-dialog{width:min(720px,calc(100vw - 28px));padding:0}.legacy-task-dialog :deep(.editor-panel){position:static;border:0;background:none}
 .legacy-quick-task:focus-within{border-color:var(--accent);border-style:solid}
 @media(max-width:640px){

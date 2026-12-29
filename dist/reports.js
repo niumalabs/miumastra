@@ -871,7 +871,7 @@ function renderReportGroup(group) {
       '<div class="report-actions">'+pageButton(reportReviewPage-1,"上一页","left")+pageButton(reportReviewPage+1,"下一页","right")+'</div></footer>':"")+
     '</section>';
 }
-function renderReportReview({included,omitted,body}) {
+function renderReportReview({included,omitted}) {
   const groups=reportReviewGroups({included,omitted});
   const current=groups.find(group=>group.id===reportReviewGroup)??groups.find(group=>group.id==="issues")??groups[0];
   if(reportReviewGroup!==current?.id) {

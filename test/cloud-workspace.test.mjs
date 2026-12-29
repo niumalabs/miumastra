@@ -162,6 +162,8 @@ test('两套桌面服务通过正式会话配对，工作区重启后继续同�
     assert.equal((await post('settings/cloud',{action:'show'})).status,401);
     const login=await post('desktop-session',{ticket:app.issueDesktopLaunch()});
     headers.cookie=login.headers.get('set-cookie').split(';')[0];
+    // The retired test-code API must stay separate from real device pairing.
+    assert.equal((await post('settings/icloud-trial',{action:'check',code:'retired'})).status,404);
     return {app,saveModels:payload=>post('settings/ai-models',payload),
       modelStatus:async()=>(await fetch(origin+'/api/settings/ai-models',{headers})).json(),
       cloud:async body=>(await post('settings/cloud',body)).json(),

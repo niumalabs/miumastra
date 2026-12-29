@@ -15,7 +15,7 @@
 | 1.8.20 标准版 | 应用程序「牛马罗盘本地版」，端口 65432 | 日常任务、听记、客户跟进、协作、资料检索、周报和开物委派 |
 | 1.5.0-rc.1 独立验收版 | 验收包内「启动牛马罗盘验收版.command」，端口 64154 | 试用消息补判、后台归类、归类撤回与 AI 调用记录。首次启动为空库 |
 | 1.6.0-rc.1 联合验收版 | 双击包内「启动牛马罗盘验收版.command」，端口 64156 | 隔离测试自动化、Agent 与渠道。首次为空库，后续保留测试数据 |
-| 1.6 开发版 | 双击[试用牛马罗盘1.6.command](试用牛马罗盘1.6.command) · [使用说明](docs/V1.6-LOCAL-TRYOUT.md) | 个人设置 → Agent 接入。给 Harness 或其他 MCP 客户端单独授权 |
+| 1.6 开发版 | `node desktop/macos/tryout.mjs` · [源码试用说明](docs/V1.6-LOCAL-TRYOUT.md) | 个人设置 → Agent 接入。给 Harness 或其他 MCP 客户端单独授权 |
 
 想在 Harness 里说「帮我查今天到期的任务」时，可在当前桌面版的「个人设置 → Agent 接入」授权。历史 1.4 桌面入口和已打包的 1.5 验收版没有「Agent 接入」。各工作区独立，试用版不会自动带入日常任务。
 
@@ -37,9 +37,9 @@
 
 新增「AI 直接分类（清单与项目）」。授权后，新任务按标题与描述独立匹配清单、项目，跳过关键词归属判断。已有任务可在编辑时点「AI 分类」，核对建议后保存。
 
-构建号 `18016`。换机时可在「个人设置 → iCloud 与备份 → 历史备份」备份当前数据，确认上传后，在同一 iCloud 账户的新 Mac 上校验并恢复到空工作区。新版依赖云盘文件权限，请勿共享备份。详见[换机步骤](docs/QUICKSTART.md#icloud-library)。在「个人设置 → iCloud 与备份」可开启 iCloud 同步。先在日常使用的 Mac 开启，另一台发现首选 Mac 后再开启，核对标识并确认接入。首次使用请阅读[双机配置说明](docs/QUICKSTART.md)。仓库保存源码和构建步骤。
+换机时可在「个人设置 → iCloud 与备份 → 历史备份」备份当前数据，确认上传后，在同一 iCloud 账户的新 Mac 上校验并恢复到空工作区。新版依赖云盘文件权限，请勿共享备份。详见[换机步骤](docs/QUICKSTART.md#icloud-library)。在「个人设置 → iCloud 与备份」可开启 iCloud 同步。先在日常使用的 Mac 开启，另一台发现首选 Mac 后再开启，核对标识并确认接入。首次使用请阅读[双机配置说明](docs/QUICKSTART.md)。仓库保存源码和构建步骤。
 
-双击桌面「启动牛马罗盘.command」打开 65432 工作台。沿用原本地正式工作区，保留上一版程序用于回退。新入口只加载 Vue Router 构建产物。正式包使用本机签名，未经 Apple 公证。
+从「应用程序」打开「牛马罗盘本地版」，通过菜单栏进入工作台。沿用原本地正式工作区，保留上一版程序用于回退。新入口只加载 Vue Router 构建产物。正式包使用本机签名，未经 Apple 公证。
 
 以下为维护者构建步骤，日常使用无需执行。请从目标版本对应的源码构建，核对 database/desktop-local-release.mjs 中的版本号。真实渠道、模型和第三方客户端未完成实机验收。构建需 Node.js 24+ 和独立 ARM64 运行时目录（含 bin/node 和 LICENSE）。
 
@@ -53,7 +53,7 @@ node --test
 NIUMA_LOCAL_RELEASE=1 bash desktop/macos/build-rc.sh releases /path/to/NODE_RUNTIME
 ```
 
-本机已更新启动器，未保留本次安装包。使用本地规则时，消息收件箱在待确认详情显示建议项目，转成任务时可修改或留空。消息以「物联网」开头且只有「中移物联网」符合时，可识别该简称。
+使用本地规则时，消息收件箱在待确认详情显示建议项目，转成任务时可修改或留空。消息以「物联网」开头且只有「中移物联网」符合时，可识别该简称。
 
 ### 自动报告与提醒
 
@@ -76,11 +76,11 @@ bash desktop/macos/build-acceptance.sh releases /path/to/NODE_RUNTIME
 
 在 Mac 上准备上述验收 ZIP 和 1.4.0 正式 ZIP（均放在 `releases/`），并安装 Harness 目录的锁定依赖后，执行 `node integrations/deepseek-harness/check-acceptance.mjs`。脚本将两个包解压到临时目录，用虚构任务核对升级、回退、双向 JSON 恢复、MCP 与 Harness 授权和去重。运行结束会清理临时目录，不读取日常数据库。
 
-### Mac 固定启动文件
+### 旧终端模式（仅维护）
 
-已安装的桌面「启动牛马罗盘.command」会打开同一个 65432 工作区。更新工具只切换程序版本，不碰数据、备份或账号设置。首次从 App 换到启动文件时先退出原 App。以后有更新，点同一个文件即可：已经运行旧命令版时会先正常停下它并启动新版本。Terminal 服务运行时可关闭浏览器；退出服务请在启动终端按 Control-C。
+旧终端版与菜单栏标准版共用端口 65432 和同一个工作区，不能同时运行。旧版在启动终端按 Control-C 退出。切换到标准版请按[升级说明](docs/QUICKSTART.md#upgrade)操作。
 
-维护者从已验证的 ARM64 ZIP 安装：`bash desktop/macos/install-local-launcher.sh <本地版.zip> <SHA256>`。不需要重新安装 Mac App，也不需要另装 Node.js。
+仅维护旧终端版时使用 `bash desktop/macos/install-local-launcher.sh <本地版.zip> <SHA256>` 安装已验证的 ARM64 ZIP。
 
 ## 历史版本与开发联调
 
