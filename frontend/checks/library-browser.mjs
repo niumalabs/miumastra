@@ -30,6 +30,10 @@ export async function checkLibrary({root,command,click,waitText,waitFor,textClic
     await command('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false})
     await evaluate('new Promise(resolve=>setTimeout(()=>resolve(true),180))')
     assert.ok(await evaluate(`['.settings-pane','.library','.cloud-panel','.backup-advanced'].every(s=>{const el=document.querySelector(s);return el.scrollWidth<=el.clientWidth+1})`),'资料库横向布局 '+stage+' '+width)
+    assert.ok(await evaluate(`['.library header','.cloud-panel header'].every(s=>{
+      const header=document.querySelector(s)
+      return [...header.children].filter(e=>e.offsetWidth).every(e=>Math.abs(e.getBoundingClientRect().top+e.offsetHeight/2-header.getBoundingClientRect().top-header.offsetHeight/2)<2)
+    })`),'状态和开关对齐 '+stage+' '+width)
     if(shots){
       const {data}=await command('Page.captureScreenshot',{format:'png'})
       await writeFile(join(shots,stage+'-'+width+'.png'),Buffer.from(data,'base64'))

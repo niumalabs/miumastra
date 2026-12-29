@@ -93,7 +93,7 @@ onUnmounted(()=>clearInterval(timer))
         </div>
         <UiButton v-else-if="status.legacy" :disabled="busy" @click="run('advertise')">允许另一台 Mac 发现本机</UiButton>
         <p v-else-if="!status.paired">{{status.approved?'已同意接入，等待另一台 Mac 完成首次同步。':'在同一 iCloud 账户的另一台 Mac 上，看到本机名称后开启同步，再回到这里确认。'}}</p>
-        <div v-if="status.paired" class="row rule request">
+        <div v-if="status.paired" class="row rule request handoff">
           <div><b>自动切换主设备</b>
             <p v-if="status.waitSeconds">约 {{status.waitSeconds}} 秒后尝试接管后台任务。</p>
             <p v-else>{{status.allowTakeover?'首选 Mac 离线约 3 分钟后由备用 Mac 尝试接管，重新上线后自动交回。':'仅首选 Mac 执行后台任务。'}}{{status.side?'在首选 Mac 上设置。':''}}</p>
@@ -116,7 +116,7 @@ onUnmounted(()=>clearInterval(timer))
   </section>
 </template>
 <style scoped>
-.cloud-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;min-width:0;margin-bottom:12px;padding:16px 18px;border:1px solid #7fbaff45;border-radius:13px;background:linear-gradient(115deg,#538aff1c,transparent 70%),var(--surface);font-size:13px;overflow-wrap:anywhere}
+.cloud-panel{container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:9px;min-width:0;margin-bottom:12px;padding:16px 18px;border:1px solid #7fbaff45;border-radius:13px;background:linear-gradient(115deg,#538aff1c,transparent 70%),var(--surface);font-size:13px;overflow-wrap:anywhere}
 .cloud-panel :is(h2,h3,p){margin:0}
 .cloud-panel h2{font-size:17px}
 .cloud-panel h3{font-size:14px;margin-right:auto}
@@ -142,4 +142,11 @@ pre{white-space:pre-wrap;max-height:240px;overflow:auto}
 .switch:disabled{opacity:.55;cursor:default}
 .switch:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 @media(max-width:600px){.cloud-panel{padding:12px}.row{gap:6px}.cloud-panel h2{font-size:15px}.sync-state{font-size:11px}.device b{flex:1}}
+@container(max-width:275px){
+  .cloud-panel header svg{display:none}
+  .cloud-panel header{flex-wrap:nowrap}
+  .cloud-panel header h2{flex:none}
+  .handoff{flex-wrap:nowrap;align-items:baseline}
+  .handoff .switch{align-self:flex-start}
+}
 </style>

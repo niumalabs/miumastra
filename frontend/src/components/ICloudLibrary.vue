@@ -109,7 +109,7 @@ onUnmounted(()=>{alive=false;stopWaiting()})
       <Icon name="review"/><h2>历史备份</h2>
       <span v-if="versions.length" class="drive-state" :class="{ok:preview,warning:error}" role="status">{{preview?'校验通过':error?'待重试':downloading?'下载中…':'校验中…'}}</span>
       <span v-else class="drive-state" :class="{ok:state?.ready&&state.uploaded&&!state.missing,warning:state&&(!state.ready||state.missing)}" aria-live="polite">{{status}}</span>
-      <button v-if="!versions.length" class="refresh" :disabled="busy" title="刷新状态" aria-label="刷新状态" @click="run('status')"><Icon name="review"/></button>
+      <button v-if="!versions.length" class="refresh" :disabled="busy" title="刷新状态" aria-label="刷新状态" @click="run('status')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 6M20 5v5h-5"/></svg></button>
     </header>
     <template v-if="!versions.length">
       <div class="overview">
@@ -194,5 +194,13 @@ dl div{display:flex;justify-content:space-between;background:#ffffff09;padding:8
 @container(max-width:410px){
  .actions{width:100%}.actions .ui-button{flex:1 1 auto}
  .drive-state{margin-left:0}
+}
+@media(max-width:600px){.library{padding:12px}.library h2{font-size:15px}}
+@container(max-width:275px){
+ .library header>svg{display:none}
+ .library header{flex-wrap:nowrap;gap:6px}
+ .library h2{flex:none}
+ .library .drive-state{margin-left:auto;font-size:11px}
+ .library .refresh{margin-left:0;flex:none}
 }
 </style>
