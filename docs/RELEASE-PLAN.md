@@ -485,3 +485,4 @@ R17-00 至 R17-09 · Codex / feature/1.7 · 基于 1d893dc，代码 ce91e32，�
 | R18-34 | Codex · feature/1.8 | 隔离验证通过 | 标准菜单栏 App、登录启动、唤醒、独立 MCP 和签名在线升级 |
 | R18-35 | Codex · feature/1.8 | 标准版本机通过，待用户验收 | 更新回退与兼容、双机和恢复回归、布局与开物验收、标准版切换 |
 | R18-36 | Codex · chore/release-policy | 本地验证通过，未发版 | 正式发布逐版确认、签名更新说明、设置与重启弹窗、兼容验证 |
+| R18-37 | Codex · feature/settings-identity | 隔离预览通过，待选图标 | [个人设置、模型与备份回归](ENGINEERING-ROADMAP.md#r18-settings-identity)及[品牌图标试选](../design/compass/README.md)。未更新本机或发布。 |

@@ -73,6 +73,8 @@ bash preview/启动预览.command --ui vue
 
 ### 布局回归
 
+个人设置的共享样式位于 `src/pages/settings.css`，由 `SettingsPage.vue` 限定作用域。先在 frontend 下执行 `npm run build`，再用 `npm run test:settings` 检查桌面入口的 11 个设置页。可设置 `NIUMA_SETTINGS_SHOTS` 指向空目录以保留合成工作区截图。用 `npm run test:library` 单独验证双机状态、历史备份及空库恢复。检查脚本不需要真实模型密钥或 iCloud 数据。
+
 `npm run test:layout` 使用 Vue SSR 检验原界面 SQLite 报告空／非空状态、双栏结构、旧版报告控件和运行记录任务行的真实渲染；它不替代浏览器截图与交互验收。浏览器测试仍使用 `npm run test:sqlite-workbench`，需要可启动的 Chrome。
 
 ### 原工作台公共标题栏
