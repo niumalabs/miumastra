@@ -45,6 +45,7 @@ try{
     assert.equal(update.restartable,true);
     assert.equal(update.version,localDesktopRelease.version);
     assert.equal(update.enabled,false);
+    assert.equal(update.standard,true);
     if(!i)assert.equal((await post('tasks/create',{title:'标准版隔离测试'})).status,201);
     child.stdin.write('WAKE\nOPEN\n');
     assert.match(await line(),/^NIUMA_OPEN [A-Za-z0-9_-]{43}$/);

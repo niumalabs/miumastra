@@ -2,7 +2,7 @@ import {computed,ref} from 'vue'
 import {defineStore} from 'pinia'
 import {ApiError,requestWorkspaceJson} from '../api/transport'
 
-type Update={supported:boolean;version:string;restartable:boolean;enabled:boolean;phase:string;available:string;percent:number;checked:number}
+type Update={supported:boolean;standard?:boolean;version:string;restartable:boolean;enabled:boolean;phase:string;available:string;percent:number;checked:number}
 const endpoint='/api/settings/update'
 const pause=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms))
 
@@ -57,7 +57,7 @@ export const useOnlineUpdate=defineStore('online-update',()=>{
       }catch{/* The supervisor is starting the new service or rolling back. */}
     }
     restarting.value=false
-    if(!problem.value)problem.value='未能确认重启结果，请从桌面重新打开牛马罗盘。'
+    if(!problem.value)problem.value='未能确认重启结果，请重新打开牛马罗盘。'
     reconnect()
   }
   return {state,loading,error,ready,confirming,restarting,problem,prompt,run,restart}

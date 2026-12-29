@@ -15,7 +15,7 @@ async function main(){
   const support=praxisHome();
   let app,closing=false;
   const updates=createOnlineUpdate({
-    root:join(support,'standard'),generation,restartable:true,
+    root:join(support,'standard'),generation,standard:true,restartable:true,
     async activate(upgrade,resumeDigest){
       closing=true;
       await app.close();

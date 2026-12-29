@@ -31,7 +31,7 @@ if(formal){
   assert.equal(homedir(),root)
   const generation=localDesktopRelease.version+'-abcdef123456'
   if(process.env.NIUMA_UPDATE_CHECK==='1')await writeFile(join(root,'active-release'),generation+'\n')
-  const updates=process.env.NIUMA_UPDATE_CHECK==='1'?createOnlineUpdate({root,generation,restartable:true,
+  const updates=process.env.NIUMA_UPDATE_CHECK==='1'?createOnlineUpdate({root,generation,standard:true,restartable:true,
     feed:async()=>({version:offerUpdate?'9.1.0':localDesktopRelease.version,sha256:'abc123456789'.repeat(5)}),
     stage:async()=>'9.1.0-abc123456789',
     async activate(id,digest){
@@ -120,6 +120,7 @@ try{
     await click('#classic-setting-about')
     await waitText('.about h2','v'+localDesktopRelease.version)
     assert.ok(await evaluate("!document.querySelector('.about').textContent.match(/使用提示|下方的微信|GitHub Releases/)"))
+    await waitText('.updater .runtime','标准版')
     await waitText('.updater','检查更新')
     await textClick('检查更新','.updater button')
     await waitText('.updater','已是最新版本')
@@ -1005,7 +1006,7 @@ try{
     // Simulate an expired tab, then a fresh desktop launch in the same browser profile.
     await command('Network.deleteCookies',{name:'niuma_desktop_local',url:address+'/api/workspace'})
     await command('Page.navigate',{url:address+'/?wake-test'})
-    await waitText('.auth-card','重新打开工作台')
+    await waitText('.auth-card','从菜单栏选择「打开工作台」')
     assert.equal(await evaluate(`fetch('/api/desktop-session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket:'${desktop.issueDesktopLaunch()}'})}).then(r=>r.status)`),200)
     await evaluate("window.dispatchEvent(new Event('focus'))")
     await waitFor(()=>evaluate("!!document.querySelector('.classic-side')"),'resume authenticated desktop tab')

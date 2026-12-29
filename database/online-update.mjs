@@ -5,7 +5,7 @@ import {latest,newer,verifyManifest} from './update-feed.mjs';
 import {stageUpdate,currentRelease} from './update-install.mjs';
 
 const hour=3600000;
-export function createOnlineUpdate({root,generation,clock=Date.now,feed=latest,stage=stageUpdate,activate,verify=verifyManifest,restartable=false}){
+export function createOnlineUpdate({root,generation,clock=Date.now,feed=latest,stage=stageUpdate,activate,verify=verifyManifest,standard=false,restartable=false}){
   const config=join(root,'online-update.json');
   const archive=join(root,'pending-update.zip');
   let cached;
@@ -19,7 +19,7 @@ export function createOnlineUpdate({root,generation,clock=Date.now,feed=latest,s
     checked=Number.isSafeInteger(value.checked)?value.checked:0;
   }catch(e){if(e.code!=='ENOENT'){enabled=false;phase='settings';}}
   const save=()=>atomic(config,JSON.stringify({enabled,checked,...cached&&{source:generation,envelope:cached}}));
-  const status=()=>({supported:true,version,restartable,enabled,phase,available,percent,checked});
+  const status=()=>({supported:true,version,...standard&&{standard:true},restartable,enabled,phase,available,percent,checked});
   function failed(id){
     try{return readFileSync(join(root,'failed-update'),'utf8').trim()===id;}
     catch(e){if(e.code!=='ENOENT')throw e;return false;}
@@ -35,7 +35,7 @@ export function createOnlineUpdate({root,generation,clock=Date.now,feed=latest,s
       const m=verify(cached);
       const id=m.version+'-'+m.sha256.slice(0,12);
       if(!newer(m.version,version)||failed(id)||await currentRelease(root)!==generation)return;
-      const candidate=await stage(root,generation,m,{fetcher:async()=>new Response(createReadStream(archive))});
+      const candidate=await stage(root,generation,m,{standard,fetcher:async()=>new Response(createReadStream(archive))});
       if(candidate===id&&enabled&&!stopped&&await currentRelease(root)===generation)return id;
     }catch{console.warn('待安装更新未通过复检，将启动当前版本。');}
     finally{discard();try{save();}catch{/* keep the previous working release */}}
@@ -56,7 +56,7 @@ export function createOnlineUpdate({root,generation,clock=Date.now,feed=latest,s
       if(!enabled){phase='available';return;}
       if(!manual&&failed(m.version+'-'+m.sha256.slice(0,12))){phase='rollback';return;}
       phase='downloading';
-      const candidate=await stage(root,generation,m,{signal,cache:!!envelope,progress:n=>{percent=n;},verifying:()=>{phase='verifying';}});
+      const candidate=await stage(root,generation,m,{standard,signal,cache:!!envelope,progress:n=>{percent=n;},verifying:()=>{phase='verifying';}});
       signal.throwIfAborted();
       if(envelope){cached=envelope;save();}
       pending=candidate;phase='ready';failures=0;

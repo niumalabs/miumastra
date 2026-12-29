@@ -53,6 +53,14 @@ export async function stageUpdate(root,previous,manifest,options={}){
     if(!(await lstat(bootstrap)).isFile())throw Error('invalid');
     await run(join(dir,'node'),['--check',bootstrap],{timeout:10000});
     for(const name of await readdir(resources))if(name.endsWith('-LICENSE.txt'))await copyFile(join(resources,name),join(dir,name));
+    if(options.standard){
+      // A desktop package must also contain a usable menu service and a bridge.
+      for(const name of ['standard-backend.mjs','praxis-mcp.mjs']){
+        const file=join(dir,'workbench/database',name);
+        if(!(await lstat(file)).isFile())throw Error('invalid');
+        await run(join(dir,'node'),['--check',file],{timeout:10000});
+      }
+    }
     await unchangedSchema(join(releases,previous),dir);
     options.signal?.throwIfAborted();
     await run(join(dir,'node'),[join(dir,'workbench/database/local-command-entry.mjs'),'--self-test'],

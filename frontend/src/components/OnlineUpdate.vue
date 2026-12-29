@@ -40,7 +40,7 @@ onUnmounted(()=>clearInterval(timer))
 </script>
 <template>
   <section v-if="state?.supported!==false" class="updater" aria-label="软件更新">
-    <h3>软件更新</h3>
+    <h3>软件更新<span v-if="state?.standard" class="runtime">标准版</span></h3>
     <div class="update-row" :data-tone="tone">
       <div class="summary">
         <Icon :name="tone==='warning'?'alert':tone==='ok'?'checkcircle':'download'"/>
@@ -56,7 +56,7 @@ onUnmounted(()=>clearInterval(timer))
       <progress v-if="phase==='downloading'&&state" :value="state.percent" max="100" aria-label="下载进度"/>
     </div>
     <div v-if="state" class="auto">
-      <div><strong>自动更新</strong><p>{{state.enabled?'每 4 小时检查，空闲时安装。':'仅在手动检查时查询新版本。'}}</p></div>
+      <div><strong>自动更新</strong><p>{{state.enabled?'每 4 小时检查，关闭全部工作台页面并空闲 1 分钟后安装。':'仅在手动检查时查询新版本。'}}</p></div>
       <button class="toggle" role="switch" aria-label="自动更新" :disabled="loading||state.phase==='switching'||error"
         :aria-checked="state.enabled" @click="run('auto')"></button>
     </div>
@@ -64,7 +64,9 @@ onUnmounted(()=>clearInterval(timer))
 </template>
 <style scoped>
 .updater{font-size:14px;line-height:1.5}
-.updater h3{margin:0 0 10px;font-weight:600}
+.updater h3{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;font-weight:600}
+.runtime{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:8px;background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--accent);font-size:12px;font-weight:550;font-variant-numeric:tabular-nums}
+.runtime::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 .update-row,.auto,.summary{display:flex;align-items:center;gap:14px;min-width:0}
 .update-row,.auto{justify-content:space-between;padding:18px 20px}
 .update-row{--tone:var(--focus);flex-wrap:wrap;border-radius:12px;border:1px solid var(--line);background:var(--surface)}

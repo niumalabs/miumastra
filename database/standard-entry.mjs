@@ -85,7 +85,7 @@ async function main(){
   try{
     const contents=dirname(dirname(process.execPath));
     const {root,generation}=await prepareStandard(praxisHome(),contents);
-    const pending=await createOnlineUpdate({root,generation}).resume();
+    const pending=await createOnlineUpdate({root,generation,standard:true}).resume();
     return await supervise(root,45000,5000,{pending,signal:abort.signal,
       ready(child){
         current=child;
