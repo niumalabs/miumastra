@@ -5,7 +5,7 @@
 
 **牛马罗盘以工作规划与决策为核心。** 从消息、听记和手工记录得到可追溯的任务，按项目安排优先级和期限，由用户委派、审阅并决定如何使用成果。罗盘可独立运行。[牛马系列产品名录](../牛马系列产品名录.md)列出四款产品的正式名称、文化内涵及功能定位。
 
-**基线**　[桌面元数据](../database/desktop-local-release.mjs)为 2.1.11（20111），本次按 M-05 维护[客户端更新渠道](../desktop/macos/ONLINE-UPDATE.md)。本机 WB-01 验收版本为 2.1.10，保留 2.1.9 完整回退包。开发分支为 `feature/1.9-integrated`。本文顶部统一维护当前任务，编号用于交接，不占用版本号。
+**基线**　[桌面元数据](../database/desktop-local-release.mjs)为 2.1.12（20112），本次按 M-05 验证[客户端在线升级](../desktop/macos/ONLINE-UPDATE.md)。升级基线为 2.1.11，沿用原工作区及授权。开发分支为 `feature/1.9-integrated`。本文顶部统一维护当前任务，编号用于交接，不占用版本号。
 
 **验证顺序**　第一批已在隔离环境验证消息与听记转任务。下一批先核对退回重做时谁交了哪一版，再核对断网重连后是否重复写入或执行。先用隔离用例确认缺口，能通过的保留回归证据。数据丢失、越权和重复外发优先于体验改进。
 
@@ -141,7 +141,7 @@
 
 | 后续工作 | 隔离验证入口 | 仍需单独核实 |
 | --- | --- | --- |
-| M-05 · [客户端更新地址](../desktop/macos/ONLINE-UPDATE.md#访问条件与首次切换) | Codex · `feature/1.9-integrated` · `f10e7f6`。完整 Node 回归通过，`test/online-update.test.mjs` 验证新仓库清单、安装包、重定向与 404 处理。数据库与签名协议不变。 | [2.1.11 正式版](https://github.com/niumalabs/miumastra/releases/tag/2.1.11)已从公网匿名回读。仅新地址客户端能收到本仓库更新。实体双机及旧地址客户端的手动换装待单独验证。 |
+| M-05 · [客户端更新地址](../desktop/macos/ONLINE-UPDATE.md#访问条件与首次切换) | Codex · `feature/1.9-integrated` · `f10e7f6`。完整 Node 回归通过，`test/online-update.test.mjs` 验证新仓库清单、安装包、重定向与 404 处理。数据库与签名协议不变。 | [2.1.11 正式版](https://github.com/niumalabs/miumastra/releases/tag/2.1.11)已从公网匿名回读。仅新地址客户端能收到本仓库更新。旧地址客户端已在本机手动换装 2.1.11 并查新。实体双机待单独验证。 |
 | WB-01 | `test/intake-replay.test.mjs`、`trusted-channel-intake.test.mjs`、`workbench-weixin.test.mjs`、`workbench-dingtalk.test.mjs`、`hearing-manual-task.test.mjs`、`employee-dispatch.test.mjs` | 真实渠道收件、听记来源与授权范围，含实际跨日和多事项。 |
 | WB-02、M-01 至 M-04 | `fieldwork.test.mjs`、`sales.test.mjs`、`agent-tools.test.mjs`、`employee-protocol.test.mjs`、`hermes-local.test.mjs`。前端 `test:fieldwork`、`test:sales`、`test:settings` | 真实客户端撤权、迟到回传、模型输出质量和文件可用性分别核实。 |
 | WB-03、M-05、M-06 | `employee-pair.test.mjs`、`cloud-lan.test.mjs`、`cloud-workspace.test.mjs`、`offline-edits.test.mjs`、`icloud-library.test.mjs`、`standard-retention.test.mjs`。前端 `test:web`、`test:rollback-runtime` | 实体双机同网直连及断网切换，记录两端执行次数、协作单与成果版本数、写入到对端入库回执耗时。仅看一台机器不能证明另一端未执行。 |
@@ -151,7 +151,7 @@
 
 | 任务 | 状态与负责人 | 交付范围 | 下一步 |
 | --- | --- | --- | --- |
-| M-05 公开仓库更新 | 2.1.11 · `ef4a0c4` · Codex · `feature/1.9-integrated` | 629 项测试、原生自检、标准版临时工作区、正式路由和更新交互通过。用本机旧地址版本及新地址基线 `d40d1c7` 分别演练签名包升级。见[验收记录](V2.1-ARCHITECTURE.md#ota-2111)。 | 已验证公网下载、隔离重启、任务保留和再次检查。本机仍是旧地址 2.1.10，首次切换到新地址需手动安装。 |
+| M-05 公开仓库更新 | 2.1.11 · `ef4a0c4` · Codex · `feature/1.9-integrated` | 629 项测试、原生自检、标准版临时工作区、正式路由和更新交互通过。用本机旧地址版本及新地址基线 `d40d1c7` 分别演练签名包升级。见[验收记录](V2.1-ARCHITECTURE.md#ota-2111)。 | 已验证公网下载、隔离重启、任务保留和再次检查。本机从旧地址 2.1.10 手动换装 2.1.11 后，启动查新和手动查新通过。 |
 | R21-12 规划与静态盘点 | 文档完成 · Codex · `feature/1.9-integrated` | 仅更新三份文档。无业务代码、依赖、接口、数据库或版本变更，不换装、不发布。 | 从 WB-01 验证开始。删除候选待复核，INT-01 等待联调。 |
 | WB-01 消息与听记转任务 | 本机 2.1.10 · Codex · `feature/1.9-integrated` | 629 项自动化、正式路由、业务页面和大数据量浏览器检查通过。新旧程序交替读写通过，换装前后 29 张表一致。无数据库迁移，未发布。 | 保留真实收件待验项，下一批 WB-02 验证退回、补充与多版成果。 |
 
