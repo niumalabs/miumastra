@@ -6,7 +6,7 @@
 
 ## 从这里开始
 
-**macOS 标准版 · Apple Silicon**　打开「应用程序 → 牛马罗盘本地版」，从菜单栏进入工作台。在「个人设置 → 关于牛马罗盘」核对版本。当前仓库对应本机候选 **2.1.10（20110），未公开发布**。[版本依据](database/desktop-local-release.mjs) · [更新记录](CHANGELOG.md)
+**macOS 标准版 2.1.11（20111）**　适用于 Apple 芯片 Mac，要求 macOS 13.5 或更高版本。首次切换更新地址需退出旧版，手动安装[正式发布页](https://github.com/niumalabs/miumastra/releases)提供的 Apple Silicon ZIP 中的应用。打开「应用程序 → 牛马罗盘本地版」，在「个人设置 → 关于牛马罗盘」核对版本并检查更新。[版本依据](database/desktop-local-release.mjs) · [更新记录](CHANGELOG.md)
 
 第一次从旧终端版切换，先退出旧服务，保留原工作区。两者使用同一个本机地址 `127.0.0.1:65432`，不能同时运行。关闭浏览器页面后，运行中的桌面服务仍可处理已授权的后台任务。退出服务后，本机接收和调度也会停止。
 

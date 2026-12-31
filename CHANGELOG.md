@@ -1,10 +1,11 @@
 # 更新记录
 
-## 尚未发布
-
-### 客户端更新地址
+## 2.1.11 标准版（20111）· 客户端更新地址
 
 - 标准版和旧终端版统一从 [niumalabs/miumastra](https://github.com/niumalabs/miumastra/releases) 检查更新和下载安装包，无需登录 GitHub。已安装旧版的用户请先查看[首次切换说明](desktop/macos/ONLINE-UPDATE.md#访问条件与首次切换)。
+- 清单和安装包只允许在本仓库的发行路径及 GitHub 发行资源域名之间跳转。保留签名校验、完整性检查和启动失败回退。相较 2.1.10 无数据库迁移、双机协议或授权变更。[本版更新说明](desktop/macos/release-notes/2.1.11.md)
+
+## 前期本机版本记录
 
 ### 2.1.10 消息与听记转任务（20110，本机候选）
 
