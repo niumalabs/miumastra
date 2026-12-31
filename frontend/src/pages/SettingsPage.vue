@@ -127,7 +127,7 @@ function moveTab(event:KeyboardEvent){
             <label class="settings-row"><span>侧边栏显示任务数量</span><input class="settings-switch" v-model="counts" type="checkbox"></label>
           </form>
         </template>
-        <ChannelConnectionsSettings v-else-if="current==='connections'" @dirty="channelDirty=$event"/>
+        <ChannelConnectionsSettings v-else-if="current==='connections'" @dirty="channelDirty=$event" @devices="select('backup')"/>
         <NotificationPlanSettings v-else-if="current==='notify'||current==='reports'" :reports="current==='reports'" @connect="select('connections')" @model="select('routes')" @dirty="planDirty=$event"/>
         <ModelSettings v-else-if="modelTab" :view="modelTab" @dirty="modelDirty=$event"/>
         <section v-else-if="current==='about'" class="about">

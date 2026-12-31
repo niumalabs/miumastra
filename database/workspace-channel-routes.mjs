@@ -16,11 +16,27 @@ function connections(mode,channels){
   return result;
 }
 
-export function registerChannelRoutes(routes,{personalWechat:wechat,personalDingtalk:dingtalk,
+// Use the same live decision as the receivers. Only expose the reason, never pairing data.
+function receiverState(cloud){
+  try{
+    if(!cloud||cloud.active())return 'local';
+    const status=cloud.status();
+    if(status.broken||status.error)return 'error';
+    if(status.pending)return 'pending';
+    if(status.paused)return 'paused';
+    if(status.peerActive)return 'peer';
+    if(status.side===1&&status.allowTakeover===false)return 'standby';
+    return 'waiting';
+  }catch{return 'error';}
+}
+
+export function registerChannelRoutes(routes,{cloud,personalWechat:wechat,personalDingtalk:dingtalk,
   hearingReceiver:hearing,invalidateReportAuthorization},{localRelease}){
   routes.set('/api/settings/connections',({req,searchParams,send})=>{
     if(req.method!=='GET'||searchParams.size)fail(400,'接入状态只支持读取');
-    return send(200,connections(localRelease?'local':'preview',{wechat,dingtalk,hearing}));
+    const result=connections(localRelease?'local':'preview',{wechat,dingtalk,hearing});
+    if(localRelease&&(wechat||dingtalk))result.receiver=receiverState(cloud);
+    return send(200,result);
   });
   if(hearing)routes.set('/api/settings/hearing-receiver',async({req,searchParams,send})=>{
     if(searchParams.size)fail(400,'听记接收设置不接受查询参数');

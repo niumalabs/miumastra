@@ -10,7 +10,8 @@ export interface DingtalkDraft {clientId:string;corpId:string;userId:string;clie
 export interface HearingConnection {enabled:boolean;changedAt:number|null;automaticSync:false
   source?:'external-agent';receipts?:{meetings:number;tasks:number;lastReceiptAt:number|null}
 }
-export interface ChannelConnections {mode:'local'|'preview';wechat:WechatConnection|null;dingtalk:DingtalkConnection|null;hearing:HearingConnection|null;unavailable:string[]}
+export type ReceiverState='local'|'pending'|'paused'|'peer'|'standby'|'waiting'|'error'
+export interface ChannelConnections {mode:'local'|'preview';receiver?:ReceiverState;wechat:WechatConnection|null;dingtalk:DingtalkConnection|null;hearing:HearingConnection|null;unavailable:string[]}
 export interface WechatBinding {id:string;image:string}
 export type WechatPollStatus='wait'|'scanned'|'pin'|'confirmed'|'expired'|'verify_code_blocked'|'binded_redirect'
 export interface WechatReceipt {status:string;providerCode?:number|string}
@@ -41,7 +42,7 @@ export function createChannelApi(options:RequestOptions={}){
   const ask=<T>(path:string,body?:object)=>requestWorkspaceJson<T>(path,body,options)
   const wx='/api/channels/weixin/',ding='/api/channels/dingtalk/',hearing='/api/settings/hearing-receiver'
   return {
-    read:()=>ask<ChannelConnections>('/api/settings/connections'),
+    read:(signal=options.signal)=>requestWorkspaceJson<ChannelConnections>('/api/settings/connections',undefined,{...options,signal}),
     begin:(confirmed:boolean)=>confirmed?ask<WechatBinding>(wx+'begin',{handoffConfirmed:true}):Promise.reject(Error('请确认单端接入。')),
     poll:(id:string,pin?:string)=>ask<{status:WechatPollStatus}>(wx+'poll',{id,...(pin!==undefined?{pin}:{} )}),
     cancel:(id:string)=>ask<{ok:boolean}>(wx+'cancel',{id}),

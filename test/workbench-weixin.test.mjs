@@ -1,8 +1,41 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+
+test('申请二维码或手机确认期间失去主设备资格，不再返回二维码或保存绑定',async t=>{
+  const {createWorkbenchWeixin}=await import('../database/workbench-weixin.mjs');
+  const {openDatabase}=await import('../database/sqlite.mjs');
+  const workspace=await mkdtemp(join(tmpdir(),'niuma-weixin-role-'));
+  const db=openDatabase(':memory:');
+  let primary=false,loseAt='get_bot_qrcode';
+  const calls=[];
+  const runtime=createWorkbenchWeixin(db,{workspace,primary:()=>primary,fetcher:async url=>{
+    const endpoint=new URL(url).pathname.split('/').at(-1);
+    calls.push(endpoint);
+    if(loseAt===endpoint)primary=false;
+    if(endpoint==='get_bot_qrcode')return Response.json({qrcode:'synthetic-qr',qrcode_img_content:'https://example.invalid/qr'});
+    if(endpoint==='get_qrcode_status')return Response.json({status:'confirmed',bot_token:'fixture-key',ilink_bot_id:'fixture-bot',ilink_user_id:'fixture-owner'});
+    assert.fail('unexpected channel request');
+  }});
+  t.after(async()=>{runtime.stop();db.close();await rm(workspace,{recursive:true,force:true});});
+  const begin=()=>runtime.begin({handoffConfirmed:true});
+  await assert.rejects(begin(),{status:409});
+  assert.deepEqual(calls,[]);
+  primary=true;
+  await assert.rejects(begin(),{status:409});
+  primary=true;loseAt='get_qrcode_status';
+  const {id}=await begin();
+  assert.equal((await runtime.poll({id})).status,'expired');
+  assert.equal(runtime.status().state,'unbound');
+  assert.deepEqual(calls,['get_bot_qrcode','get_bot_qrcode','get_qrcode_status']);
+  await assert.rejects(stat(join(workspace,'bound-channel','weixin.json')),{code:'ENOENT'});
+  primary=true;
+  const next=await begin();
+  assert.notEqual(next.id,id);
+  runtime.cancel({id:next.id});
+});
 
 test('实际微信适配只受手动接管门控制，验证模拟扫码、入库、单发、暂停与重启', {skip:Number(process.versions.node.split('.')[0])<24},async t=>{
   const [{createWorkbenchWeixin},{openDatabase},{createIntakeService}]=await Promise.all([
@@ -26,7 +59,8 @@ test('实际微信适配只受手动接管门控制，验证模拟扫码、入�
     if(key==='sendmessage')throw Error('fixture ambiguous send');
     assert.fail('unexpected transport request');
   };
-  runtime=createWorkbenchWeixin(db,{workspace,clock,fetcher:fake});
+  let primary=true;
+  runtime=createWorkbenchWeixin(db,{workspace,clock,fetcher:fake,primary:()=>primary});
   assert.deepEqual(requests,[]);
   await assert.rejects(runtime.begin({handoffConfirmed:false}),{status:409});
   assert.deepEqual(requests,[]);
@@ -38,6 +72,10 @@ test('实际微信适配只受手动接管门控制，验证模拟扫码、入�
   const intake=createIntakeService(db);
   assert.equal(intake.listMessages({group:'task'}).total,1);
   const message={id:'single-fixture-send-1',test:true};
+  primary=false;
+  await assert.rejects(runtime.send(message),{status:409});
+  assert.equal(requests.some(r=>r.key==='sendmessage'),false);
+  primary=true;
   assert.equal((await runtime.send(message)).status,'unknown');
   assert.equal((await runtime.send(message)).status,'unknown');
   assert.deepEqual(requests.filter(r=>r.key==='sendmessage').map(r=>r.body.msg.to_user_id),['fixture-owner']);

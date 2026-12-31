@@ -7,6 +7,29 @@ import {once} from 'node:events';
 import {openDatabase} from '../database/sqlite.mjs';
 import {createPreviewServer} from '../database/preview-server.mjs';
 import {startDesktopCandidate} from '../database/rc-desktop-entry.mjs';
+import {registerChannelRoutes} from '../database/workspace-channel-routes.mjs';
+
+test('消息接入按接收服务的实时主设备判断返回原因，配对和异常详情不出现在响应中',()=>{
+  const routes=new Map();
+  let primary=false,status={};
+  const cloud={active:()=>primary,status:()=>({...status,peerName:'private-peer'})};
+  registerChannelRoutes(routes,{cloud,personalWechat:{status:()=>({state:'unbound'})}},{localRelease:true});
+  const read=()=>routes.get('/api/settings/connections')({req:{method:'GET'},searchParams:new URLSearchParams(),send:(code,result)=>result});
+  for(const [flags,expected] of [
+    [{},'waiting'],[{pending:true},'pending'],[{paused:true,peerActive:true},'paused'],
+    [{peerActive:true},'peer'],[{side:1,allowTakeover:false},'standby'],
+    [{broken:true},'error'],[{error:'private-error'},'error']
+  ]){
+    status=flags;
+    const result=read();
+    assert.equal(result.receiver,expected);
+    assert.doesNotMatch(JSON.stringify(result),/private-/);
+  }
+  cloud.status=()=>{throw Error('private-error')};
+  assert.equal(read().receiver,'error');
+  primary=true;
+  assert.equal(read().receiver,'local');
+});
 
 test('独立 Router 接入状态区分未启用与未绑定；未授权及预览均不可发起真实绑定',async t=>{
   const root=await mkdtemp(join(tmpdir(),'niuma-connection-preview-'));
@@ -40,6 +63,7 @@ test('独立正式服务状态不暴露密钥、听记授权一次性显示与�
   const path='/api/settings/connections';
   const base=await (await ask(path)).json();
   assert.equal(base.mode,'local');
+  assert.equal(base.receiver,'local');
   // Browser snapshot sync has a different version model. Never alias it to
   // workspace import or Agent tools, even for a signed-in desktop user.
   for(const [route,body] of [['head'],['devices'],['pair/create',{}],['commit',{baseVersion:null}]]){

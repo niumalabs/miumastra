@@ -24,6 +24,11 @@ export function createWorkbenchWeixin(db,{workspace,receiver,primary=()=>true,cl
     catch{fail(409,'无法读取独立渠道配置，未启动接收');}
   }
   const owner=createChannelOwner();
+  function requirePrimary(){
+    if(primary())return;
+    if(pairing)stop();
+    fail(409,'请在主设备设置微信接收');
+  }
   const identity=account=>({channel:'weixin',account:account.user,bot:account.bot});
   const store={
     read:()=>structuredClone(current),
@@ -31,7 +36,11 @@ export function createWorkbenchWeixin(db,{workspace,receiver,primary=()=>true,cl
       verify(true);
       const next=structuredClone(current);
       fn(next);
-      if(next.weixin&&!current.weixin){next.enabledFrom=activeFrom;next.receiveEnabled=true;}
+      if(next.weixin&&!current.weixin){
+        // The device may have lost its role while waiting for phone confirmation.
+        requirePrimary();
+        next.enabledFrom=activeFrom;next.receiveEnabled=true;
+      }
       if(!next.weixin){delete next.enabledFrom;delete next.receiveEnabled;}
       const persist=()=>{
         writePrivateJson(file,next);
@@ -84,7 +93,7 @@ export function createWorkbenchWeixin(db,{workspace,receiver,primary=()=>true,cl
   function sendQueued(body,expected,signal,requireReady=true){
     const promise=outgoing.then(()=>{
       const live=deliveryBinding();
-      if(signal?.aborted||!activeFrom||!live||live.ref!==expected||requireReady&&!live.ready)fail(409,'微信回复连接未就绪');
+      if(signal?.aborted||!primary()||!activeFrom||!live||live.ref!==expected||requireReady&&!live.ready)fail(409,'微信回复连接未就绪');
       return provider.sendToSelf(body);
     });
     outgoing=promise.catch(()=>{});
@@ -125,7 +134,7 @@ export function createWorkbenchWeixin(db,{workspace,receiver,primary=()=>true,cl
       return sendQueued(body,expected,signal);
     },
     async begin(body){
-      if(!primary())fail(409,'请在主设备设置微信接收');
+      requirePrimary();
       confirm(body);
       if(current.weixin)fail(409,'已有绑定，请继续接收或先在本工作台断开');
       if(pairing?.starting)fail(409,'正在申请二维码，请稍后再试');
@@ -134,12 +143,13 @@ export function createWorkbenchWeixin(db,{workspace,receiver,primary=()=>true,cl
       try{
         const result=await provider.begin();
         if(pairing!==attempt)fail(409,'扫码请求已取消');
+        requirePrimary();
         attempt.starting=false;attempt.id=result.id;
         return result;
       }catch(e){if(pairing===attempt)stop();throw e;}
     },
     async resume(body){
-      if(!primary())fail(409,'请在主设备设置微信接收');
+      requirePrimary();
       confirm(body);
       if(!current.weixin)fail(409,'请先扫码绑定');
       if(!Number.isSafeInteger(current.enabledFrom)||current.enabledFrom<=0)fail(409,'无法证明此绑定的启用时间，请重新确认独立绑定');
@@ -147,7 +157,7 @@ export function createWorkbenchWeixin(db,{workspace,receiver,primary=()=>true,cl
       return status();
     },
     async poll(body){
-      if(!primary())fail(409,'请在主设备设置微信接收');
+      requirePrimary();
       if(!activeFrom)fail(409,'尚未确认单端接入');
       if(!body||Object.keys(body).some(key=>!['id','pin'].includes(key)))fail(400,'无效扫码状态请求');
       const attempt=pairing;
@@ -155,6 +165,7 @@ export function createWorkbenchWeixin(db,{workspace,receiver,primary=()=>true,cl
       let result;
       try{result=await provider.poll(body);}
       catch(error){if(error.channelIssue&&pairing===attempt)stop();throw error;}
+      if(pairing===attempt)requirePrimary();
       if(pairing===attempt&& !['wait','scanned','pin'].includes(result.status)){
         pairing=null;
         if(result.status!=='confirmed'&&!current.weixin)stop();

@@ -253,6 +253,102 @@ export async function checkSettings({command,click,waitText,waitFor,textClick,fi
       await bounds('报告模板')
     }
   }
+  // Exercise device changes without pairing, authorizing or contacting a real account.
+  await evaluate(`(()=>{
+    const original=window.fetch
+    const fixture=window.receiverFixture={role:'waiting',state:'unbound',begins:0,cancels:0}
+    fixture.restore=()=>{window.fetch=original;delete window.receiverFixture}
+    window.fetch=async(url,options)=>{
+      const path=new URL(url,location.href).pathname
+      if(path==='/api/settings/connections'){
+        if(fixture.role==='offline')return Response.json({error:'offline'},{status:503})
+        return Response.json({mode:'local',receiver:fixture.role,unavailable:[],
+          wechat:{state:fixture.state,outbound:'unbound'},dingtalk:{dingtalk:'unconfigured'},hearing:{enabled:false}})
+      }
+      if(path.startsWith('/api/channels/')){
+        if(path.endsWith('/begin')){
+          fixture.begins++
+          if(fixture.begins===1){
+            fixture.role='peer'
+            return Response.json({error:'请在主设备设置微信接收'},{status:409})
+          }
+          if(fixture.begins===2)return Response.json({error:'二维码获取失败，请重试。'},{status:502})
+          return Response.json({id:'fixture',image:'data:image/svg+xml;base64,'+btoa('<svg xmlns="http://www.w3.org/2000/svg"/>')})
+        }
+        if(path.endsWith('/poll'))return Response.json({status:'pin'})
+        if(path.endsWith('/cancel')){fixture.cancels++;return Response.json({ok:true})}
+        throw Error('Unexpected channel operation')
+      }
+      return original(url,options)
+    }
+    return true
+  })()`)
+  try{
+    const change=role=>evaluate('window.receiverFixture.role='+JSON.stringify(role))
+    const refresh=()=>textClick('刷新状态','.connection-settings button')
+    const blocked=async()=>{
+      assert.doesNotMatch(await evaluate("[...document.querySelectorAll('.connection-settings button')].map(b=>b.textContent).join()"),/扫码连接|重新获取二维码|取消扫码|继续接收|发送测试/)
+      assert.equal(await evaluate("!!document.querySelector('.ui-confirm[open],.binding-panel,.binding-error')"),false)
+    }
+    const scan=async(label='扫码连接')=>{
+      await textClick(label,'.connection-settings button')
+      await waitText('.ui-confirm','其他工作台已停止接收')
+    }
+    const confirm=()=>textClick('确认','.ui-confirm button')
+    await select('connections')
+    await waitText('.receiver-state','正在等待主设备确认')
+    await blocked()
+    for(const width of [1280,390,320]){
+      await resize(width)
+      await bounds('等待主设备 '+width)
+      if(width!==320)await capture('wechat-waiting-'+width)
+    }
+    await textClick('查看设备','.receiver-state button')
+    await waitFor(()=>evaluate("document.querySelector('.settings-pane')?.dataset.area==='backup'"),'查看设备')
+    await resize(1280)
+    await select('connections')
+    await waitText('.receiver-state','正在等待主设备确认')
+    await change('local')
+    await waitText('.receiver-state','本机负责自动接收')
+    await change('peer')
+    await textClick('扫码连接','.connection-settings button')
+    await waitText('.receiver-state','另一台 Mac')
+    await blocked()
+    await change('local');await refresh();await scan()
+    await change('paused');await confirm()
+    await waitText('.receiver-state','同步已暂停')
+    await blocked()
+    assert.equal(await evaluate('window.receiverFixture.begins'),0)
+    await change('local');await refresh();await scan();await confirm()
+    await waitText('.receiver-state','另一台 Mac')
+    await blocked()
+    await change('local');await refresh();await scan();await confirm()
+    await waitText('.binding-error [role=alert]','二维码获取失败')
+    assert.doesNotMatch(await evaluate("document.querySelector('.connection-settings').textContent"),/取消扫码/)
+    await resize(390);await bounds('扫码失败');await capture('wechat-retry-390')
+    await scan('重新获取二维码');await confirm()
+    await waitText('.binding-panel','微信验证码')
+    await change('peer')
+    await waitText('.receiver-state','另一台 Mac')
+    await blocked()
+    assert.equal(await evaluate('window.receiverFixture.cancels'),1)
+    await evaluate("window.receiverFixture.state='paused'")
+    await refresh()
+    await waitText('.connection-card','无需断开连接')
+    await blocked()
+    await textClick('断开连接','.connection-card button')
+    await waitText('.ui-confirm','再次连接需要扫码')
+    await textClick('取消','.ui-confirm button')
+    await textClick('配置机器人','.connection-card button')
+    await waitText('.ding-form','保存配置')
+    await textClick('取消','.ding-form button')
+    await change('offline');await refresh()
+    await waitText('.connection-settings [role=alert]','无法读取接入状态')
+    await change('local');await refresh()
+    await waitText('.connection-card','继续接收')
+    await resize(1280)
+    await select('about')
+  }finally{await evaluate('window.receiverFixture.restore();true')}
   // A bound channel and a saved weekly plan, without a real WeChat connection.
   await evaluate(`(()=>{
     const original=window.fetch
