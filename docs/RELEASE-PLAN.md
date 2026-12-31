@@ -139,7 +139,7 @@
 
 | 后续工作 | 隔离验证入口 | 仍需单独核实 |
 | --- | --- | --- |
-| M-05 · [客户端更新地址](../desktop/macos/ONLINE-UPDATE.md#访问条件与首次切换) | Codex · `feature/1.9-integrated` · `f10e7f6`。完整 Node 回归通过，`test/online-update.test.mjs` 验证新仓库清单、安装包、重定向与 404 处理。数据库与签名协议不变。 | 新仓库私有，尚无正式版本，匿名清单请求返回 404。未换装或发布，实际在线升级待验。 |
+| M-05 · [客户端更新地址](../desktop/macos/ONLINE-UPDATE.md#访问条件与首次切换) | Codex · `feature/1.9-integrated` · `f10e7f6`。完整 Node 回归通过，`test/online-update.test.mjs` 验证新仓库清单、安装包、重定向与 404 处理。数据库与签名协议不变。 | 已确认仓库公开且可匿名访问。复核时发布列表为空，清单返回 404，客户端判定为尚未发布。首次正式发布后需验证清单、安装包下载和实际升级。 |
 | WB-01 | `test/intake-replay.test.mjs`、`trusted-channel-intake.test.mjs`、`workbench-weixin.test.mjs`、`workbench-dingtalk.test.mjs`、`hearing-manual-task.test.mjs`、`employee-dispatch.test.mjs` | 真实渠道收件、听记来源与授权范围，含实际跨日和多事项。 |
 | WB-02、M-01 至 M-04 | `fieldwork.test.mjs`、`sales.test.mjs`、`agent-tools.test.mjs`、`employee-protocol.test.mjs`、`hermes-local.test.mjs`。前端 `test:fieldwork`、`test:sales`、`test:settings` | 真实客户端撤权、迟到回传、模型输出质量和文件可用性分别核实。 |
 | WB-03、M-05、M-06 | `employee-pair.test.mjs`、`cloud-lan.test.mjs`、`cloud-workspace.test.mjs`、`offline-edits.test.mjs`、`icloud-library.test.mjs`、`standard-retention.test.mjs`。前端 `test:web`、`test:rollback-runtime` | 实体双机同网直连及断网切换，记录两端执行次数、协作单与成果版本数、写入到对端入库回执耗时。仅看一台机器不能证明另一端未执行。 |

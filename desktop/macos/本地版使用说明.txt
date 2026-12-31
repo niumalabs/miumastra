@@ -57,7 +57,7 @@ Harness 参数为 Contents/Resources/workbench/integrations/deepseek-harness/ser
 在线自动更新
 打开「个人设置 → 关于牛马罗盘 → 软件更新」查看进度、检查更新或关闭自动更新。在线升级更新工作台和后台服务。菜单栏和系统登录项由 App 管理，不随服务更新替换。
 
-默认在启动后及每 4 小时检查 https://github.com/niumalabs/miumastra/releases 的正式清单。更新器匿名访问，仓库为私有时无法直接下载。旧版首次切换更新地址需手动安装包含新地址的更高版本。
+默认在启动后及每 4 小时检查 https://github.com/niumalabs/miumastra/releases 的正式清单，无需登录 GitHub。旧版首次切换更新地址需手动安装包含新地址的更高版本。
 
 有可访问的新版本时，后台下载安装包，校验发布签名、文件摘要和程序签名，并用临时工作区自检。关闭自动更新后，「检查更新」只查询版本。
 

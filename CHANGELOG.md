@@ -4,7 +4,7 @@
 
 ### 客户端更新地址
 
-- 标准版和旧终端版统一从 [niumalabs/miumastra](https://github.com/niumalabs/miumastra/releases) 检查更新和下载安装包。旧版首次切换与私有仓库的访问限制见[在线更新说明](desktop/macos/ONLINE-UPDATE.md#访问条件与首次切换)。
+- 标准版和旧终端版统一从 [niumalabs/miumastra](https://github.com/niumalabs/miumastra/releases) 检查更新和下载安装包，无需登录 GitHub。已安装旧版的用户请先查看[首次切换说明](desktop/macos/ONLINE-UPDATE.md#访问条件与首次切换)。
 
 ### 2.1.10 消息与听记转任务（20110，本机候选）
 
