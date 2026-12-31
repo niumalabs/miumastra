@@ -1,4 +1,6 @@
-# 牛马罗盘工程化路线
+# 牛马罗盘（NiuMastra）工程化路线
+
+罗盘聚焦工作规划与决策。新增需求按[牛马系列产品名录](../牛马系列产品名录.md)和[当前产品分工](RELEASE-PLAN.md#interop)确定归属。下文保留各时期的任务编号和验收记录。
 
 v1.2.3 是历史稳定基线。v1.3.0 独立预览的第一轮集成验收见[历史分支工程路线](https://github.com/niumalabs/miumastra/blob/refactor/v1.3.0/docs/ENGINEERING-ROADMAP.md)，当前开发约定见[协作指南](../AGENTS.md)。
 

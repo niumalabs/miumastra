@@ -1,4 +1,6 @@
-# 发布标准版与旧终端版的服务更新
+# 牛马罗盘（NiuMastra）标准版与旧终端版的服务更新
+
+对外名称见[牛马系列产品名录](../../牛马系列产品名录.md)。英文品牌为 NiuMastra。仓库地址沿用 `niumalabs/miumastra`，安装包文件名前缀沿用 `Niuma-Compass-Local-`，确保已安装客户端能识别更新。
 
 源码、标签、[正式发行和客户端更新](https://github.com/niumalabs/miumastra/releases)统一使用 `niumalabs/miumastra`。标准版和旧终端版共用 [更新模块](../../database/update-feed.mjs)，无旧仓库回退路径。
 
