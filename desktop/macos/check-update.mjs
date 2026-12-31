@@ -7,6 +7,7 @@ import {pathToFileURL,fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 import {releaseNotes} from './release-notes.mjs';
 import {localDesktopRelease} from '../../database/desktop-local-release.mjs';
+import {isUpdateSource} from '../../database/update-feed.mjs';
 
 // Optional read-only baseline: exercise the previous release's downloader and server.
 const baseline=process.argv[3]||fileURLToPath(new URL('../../database/',import.meta.url));
@@ -22,7 +23,11 @@ if(!dir)throw Error('请提供含签名清单的构建目录');
 const root=mkdtempSync(join(tmpdir(),'niuma-update-check-')),workspace=join(root,'workspace');
 const generation=from+'-0123456789ab';
 process.env.HOME=root;
-const fetcher=dir==='--online'?fetch:async url=>new Response(Readable.toWeb(createReadStream(join(dir,url.pathname.split('/').at(-1)))));
+// A previous release can still point at a retired repository. Keep that rehearsal offline.
+const fetcher=dir==='--online'?(url,options)=>{
+  if(!isUpdateSource(url))throw Error('基准版本使用其他更新地址，请用本地签名包演练');
+  return fetch(url,options);
+}:async url=>new Response(Readable.toWeb(createReadStream(join(dir,url.pathname.split('/').at(-1)))));
 async function open(start){
   const app=await start({workspace,key:'isolated-ota-smoke',localRelease:true,routed:true,port:0});
   const headers={origin:app.origin,'content-type':'application/json'};

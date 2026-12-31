@@ -5,8 +5,12 @@ import {open} from 'node:fs/promises';
 export const updateKey=`-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEA/TBukfuTpm1f5rHrBG9wQfSogMheNO19V+I9UVKOFz0=
 -----END PUBLIC KEY-----`;
-const base='https://github.com/rockpanda/niuma/releases/';
-const hosts=new Set(['github.com','release-assets.githubusercontent.com','objects.githubusercontent.com','github-releases.githubusercontent.com']);
+const base='https://github.com/niumalabs/miumastra/releases/';
+const assetHosts=new Set(['release-assets.githubusercontent.com','objects.githubusercontent.com','github-releases.githubusercontent.com']);
+export function isUpdateSource(url){
+  return url.protocol==='https:'&&!url.username&&!url.password&&
+    (url.href.startsWith(base)||assetHosts.has(url.host));
+}
 const versionPattern=/^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/;
 export function newer(candidate,current){
   if(!versionPattern.test(candidate)||!versionPattern.test(current))throw Error('version');
@@ -34,7 +38,7 @@ export function verifyManifest({payload,signature},key=updateKey){
 async function request(url,fetcher,signal){
   for(let count=0;count<5;count++){
     const target=new URL(url);
-    if(target.protocol!=='https:'||!hosts.has(target.host)||target.username||target.password)throw Error('origin');
+    if(!isUpdateSource(target))throw Error('origin');
     const response=await fetcher(target,{redirect:'manual',signal,headers:{'Cache-Control':'no-cache'}});
     if(response.status===200)return response;
     await response.body?.cancel();

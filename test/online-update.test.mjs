@@ -36,24 +36,31 @@ test('稳定更新只接受正确签名、产品、平台和正式版本，忽�
   assert.equal(newer('1.8.14','1.8.15'),false);
   assert.equal(newer('1.8.15','1.8.15'),false);
 });
-test('固定地址下载，限制重定向、大小、截断和篡改',async t=>{
+test('从 niumalabs/miumastra 读取清单和版本包，限制重定向、大小、截断和篡改',async t=>{
   const root=setup(t),seen=[];
-  const fetcher=async url=>{
+  const base='https://github.com/niumalabs/miumastra/releases/';
+  const fetcher=async (url,options)=>{
+    assert.equal(options.redirect,'manual');
     seen.push(url.href);
-    return seen.length===1?Response.redirect('https://release-assets.githubusercontent.com/demo'):Response.json(envelope(m));
+    if(seen.length===1)return Response.redirect(base+'download/'+m.version+'/niuma-stable.json');
+    if(seen.length===2)return Response.redirect('https://release-assets.githubusercontent.com/demo');
+    return Response.json(envelope(m));
   };
   assert.deepEqual(await latest({key:publicKey,fetcher}),m);
-  assert.equal(seen[0],'https://github.com/rockpanda/niuma/releases/latest/download/niuma-stable.json');
-  for(const url of ['https://example.com/','http://github.com/x','https://github.com:444/']){
+  assert.deepEqual(seen,[base+'latest/download/niuma-stable.json',base+'download/1.8.15/niuma-stable.json','https://release-assets.githubusercontent.com/demo']);
+  for(const url of ['https://example.com/','http://github.com/x','https://github.com:444/',
+    'https://github.com/other/repo/releases/download/1.8.15/niuma-stable.json','https://github.com/login']){
     await assert.rejects(latest({fetcher:async()=>Response.redirect(url)}),/origin/);
   }
   await assert.rejects(latest({fetcher:async()=>new Response('x'.repeat(8193))}),/size/);
-  await assert.rejects(latest({fetcher:async()=>new Response(null,{status:404})}),/unpublished/);
+  const missing=[];
+  await assert.rejects(latest({fetcher:async url=>{missing.push(url.href);return new Response(null,{status:404});}}),/unpublished/);
+  assert.deepEqual(missing,[base+'latest/download/niuma-stable.json']);
   for(const data of ['tamper!','trunc','too-long']){
     await assert.rejects(download(m,join(root,data),{fetcher:async()=>new Response(data)}),/size|integrity/);
   }
   await download(m,join(root,'zip'),{fetcher:async url=>{
-    assert.equal(url.pathname,'/rockpanda/niuma/releases/download/1.8.15/'+m.asset);
+    assert.equal(url.href,base+'download/1.8.15/'+m.asset);
     return new Response(bytes);
   }});
   assert.deepEqual(readFileSync(join(root,'zip')),bytes);
