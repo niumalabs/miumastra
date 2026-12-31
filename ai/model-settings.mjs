@@ -1,26 +1,25 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {existsSync,readFileSync,renameSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {aiModelEndpoint,defaultAiBase} from './model-protocol.mjs';
+import {aiModelEndpoint,defaultAiBase,isLocalModelHost} from './model-protocol.mjs';
 import {integrations} from '../integrations.mjs';
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const okString=(x,n)=>typeof x==='string'&&x.trim().length>0&&x.trim().length<=n;
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
 
 // The legacy settings format and routing contract are also the migration contract.
-export const aiModelFeatures=['im','project','daily','weekly','hearing'];
+export const aiModelFeatures=['im','project','daily','weekly','hearing','employee'];
 const dict=value=>value&&typeof value==='object'&&!Array.isArray(value);
 const single=(value,max)=>okString(value,max)&&!/[\r\n\u0000]/.test(value);
 function address(input,format="openai") {
-  if(!single(input,2048)) fail(400,'请填写有效的接口地址，支持 HTTPS 和本机模型地址');
+  if(!single(input,2048)) fail(400,'请填写有效的接口地址，支持 HTTPS、本机和局域网 HTTP');
   const suffix=format==='anthropic'?'/messages':'/chat/completions';
   try {
     const endpoint=aiModelEndpoint(input.trim(),format).href;
     return format==='anthropic'&&!endpoint.endsWith('/v1/messages')?endpoint:endpoint.slice(0,-suffix.length);
   }
-  catch {fail(400,'接口地址与所选协议不匹配，或不是 HTTPS / 本机地址');}
+  catch {fail(400,'请核对接口协议和地址。HTTP 仅支持本机或局域网私有 IPv4 地址');}
 }
-const isLocal=url=>['127.0.0.1','localhost','[::1]'].includes(new URL(url).hostname);
 const modelList=models=>{
   if(!Array.isArray(models)||!models.length||models.length>30||models.some(v=>!single(v,160))) fail(400,'每个接口请至少填写一个模型（最多 30 个）');
   return [...new Set(models.map(v=>v.trim()))];
@@ -54,7 +53,7 @@ export function validateModelSettings(payload,previous=[],fromDisk=false) {
     if(!['openai','anthropic'].includes(format)) fail(400,'请选择有效的接口协议');
     const baseUrl=address(row.baseUrl,format),old=previous.find(x=>x.id===row.id);
     const apiKey=row.noKey?'':row.apiKey.trim()||(!fromDisk&&old?.baseUrl===baseUrl&&old.format===format&&!old.noKey?old.apiKey:'');
-    if(row.noKey&&!isLocal(baseUrl)) fail(400,'只有本机模型可以不使用 API Key');
+    if(row.noKey&&!isLocalModelHost(new URL(baseUrl).hostname)) fail(400,'仅本机和局域网私有 IPv4 地址可以不使用 API Key');
     if(!row.noKey&&!apiKey) fail(400,'请为「'+name+'」填写该地址的 API Key');
     return {id:row.id,name,format,baseUrl,apiKey,noKey:row.noKey,models:modelList(row.models)};
   });
@@ -97,7 +96,14 @@ export function createModelSettings({dir,env,fetcher,base}) {
       readError=false;
     } catch {readError=true;config={providers:[],defaultRoute:null,routes:{}};}
   }
-  const service=feature=>serviceFor(resolveModelRoute(config,feature)?.route,config);
+  const keyOf=(p,model)=>digest(JSON.stringify([p.id,p.format,p.baseUrl,model]));
+  const candidates=()=>config.providers.flatMap(provider=>provider.models.map(model=>({
+    provider,route:{model,providerId:provider.id},key:keyOf(provider,model)
+  })));
+  // A pinned employee route must never follow a renamed endpoint or a removed model.
+  const selectionFor=(feature,useDefault,key)=>feature==='employee'&&key?
+    candidates().find(c=>c.key===key):resolveModelRoute(config,feature,useDefault);
+  const service=(feature,key)=>serviceFor(selectionFor(feature,true,key)?.route,config);
   function status(v2=false) {
     const route=config.defaultRoute;
     const provider=config.providers.find(p=>p.id===route?.providerId);
@@ -114,15 +120,16 @@ export function createModelSettings({dir,env,fetcher,base}) {
       if(readError)fail(409,'本机模型配置无法读取');
       return structuredClone(config);
     },
-    explicit(feature,useDefault=false) {
-      const resolved=resolveModelRoute(config,feature,useDefault);
+    employeeChoices:()=>candidates().map(({provider:p,route,key})=>({key,label:p.name+' · '+route.model,host:new URL(p.baseUrl).host})),
+    explicit(feature,useDefault=false,key) {
+      const resolved=selectionFor(feature,useDefault,key);
       if(!resolved) return null;
       const {route:selection,provider:p}=resolved;
       return {label:p.name+' · '+selection.model,host:new URL(p.baseUrl).host,
-        target:digest(JSON.stringify([p.id,p.format,p.baseUrl,selection.model]))};
+        target:keyOf(p,selection.model)};
     },
-    automaticTarget(feature) {
-      const resolved=resolveModelRoute(config,feature);
+    automaticTarget(feature,key) {
+      const resolved=selectionFor(feature,true,key);
       if(!resolved)return null;
       const {route,provider}=resolved;
       // A credential change is also a new authorization boundary. No credential is exposed.

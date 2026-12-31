@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PagedRows from '../components/PagedRows.vue'
+import TaskLink from '../components/TaskLink.vue'
 import {requestWorkspaceJson} from '../api/transport'
 import {projectLink,type Digest} from '../api/fieldwork'
 import {salesApi,type SalesFocus} from '../api/sales'
@@ -175,9 +177,9 @@ const facts=computed(()=>{
   <div class="vista">
     <NightCompass :done="doneToday" :total="doneToday+today.length"/>
     <PageHeading :title="greeting" glyph="sun" tone="warm" :date="date"/>
-    <RouterLink v-if="nextTask" class="next-up" :aria-label="'下一项 '+time(nextTask)+' '+nextTask.title" :to="taskLink(nextTask)" :title="nextTask.title">
+    <TaskLink v-if="nextTask" class="next-up" :aria-label="'下一项 '+time(nextTask)+' '+nextTask.title" :to="taskLink(nextTask)" :title="nextTask.title">
       <Icon name="clock"/><time>下一项 {{time(nextTask)}}</time><span>{{nextTask.title}}</span><Icon name="right"/>
-    </RouterLink>
+    </TaskLink>
     <p v-else>{{today.length?'今日还有 '+today.length+' 项待办':doneToday?'今天的任务都完成了':'今天暂无待办'}}<strong v-if="metrics[1].rows.length">，其中 {{metrics[1].rows.length}} 项逾期</strong></p>
     <RouterLink class="add" :to="{name:'today',state:{homeTask:'new'}}"><Icon name="plus"/>新建任务</RouterLink>
   </div>
@@ -232,8 +234,10 @@ const facts=computed(()=>{
           </template>
         </WorkPlan>
         <template v-else>
-        <HomeTaskRow v-for="t in focus.slice(0,more?focus.length:5)" :key="t.id"
+        <PagedRows :rows="more?focus:focus.slice(0,5)" :size="8" :reset="current" v-slot="{items}">
+        <HomeTaskRow v-for="t in items" :key="t.id"
           :task="t" :to="taskLink(t)" :list="listOf(t)" :project="projectOf(t)" :late="late(t)"/>
+        </PagedRows>
         <p v-if="!focus.length" class="empty">{{current<0?'当前没有需要优先处理的任务':'暂无相关任务'}}</p>
         <button class="expand" v-if="focus.length>5" @click="more=!more">{{more?'收起':'展开其余 '+(focus.length-5)+' 项'}}</button>
         </template>
@@ -263,7 +267,9 @@ const facts=computed(()=>{
     <div class="stack" v-show="layout.groups[1].some(visible)">
       <article v-show="visible('今日安排')" :style="order(1,'今日安排')">
         <h2><Icon name="calendar"/>今日安排<RouterLink to="/calendar">日历 ›</RouterLink></h2>
-        <RouterLink class="scheduled" :class="{next:t===nextTask}" v-for="t in schedule" :key="t.id" :to="taskLink(t)"><time>{{time(t)}}</time><b>{{t.title}}</b></RouterLink>
+        <PagedRows :rows="schedule" :size="6" :reset="store.minute.slice(0,10)" v-slot="{items}">
+        <TaskLink class="scheduled" :class="{next:t===nextTask}" v-for="t in items" :key="t.id" :to="taskLink(t)"><time>{{time(t)}}</time><b>{{t.title}}</b></TaskLink>
+        </PagedRows>
         <p v-if="!schedule.length" class="empty">今天没有定时安排</p>
       </article>
       <article v-show="visible('待整理')" :style="order(1,'待整理')" v-if="messages!==0||unfiled">
@@ -366,8 +372,7 @@ const facts=computed(()=>{
 .extras .brief{min-width:0;flex:1}
 .extras:has(.brief[open]){flex-wrap:wrap}
 .extras .brief[open]{flex-basis:100%}
-.layout:only-child{margin-left:auto}
-.extras .sales-launch{margin-left:auto}
+.layout:only-child, .extras .sales-launch{margin-left:auto}
 .sales-launch :deep(.ui-button),.layout summary{display:flex;align-items:center;gap:6px;min-height:30px;font-size:12px;color:#c9cce2;border:0;background:transparent;border-radius:7px;padding:4px 8px;cursor:pointer;white-space:nowrap}
 .sales-launch :deep(.ui-button){background:#a699ff18;color:#cec5ff}
 .layout{position:relative}

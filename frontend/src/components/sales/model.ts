@@ -45,7 +45,7 @@ export function defaults(kind:SalesKind):Data{
   return Object.fromEntries(fields[kind].map(f=>[f.key,f.options?.[0]?.value??(f.key==='when'?today():'')]))
 }
 export function display(f:Field,value:string){return f.options?.find(o=>o.value===value)?.label||value}
-export const canEdit=(r:SalesItem)=>!r.archived&&['active','open','offered','planned','recorded','draft'].includes(r.phase)
+export const canEdit=(r:SalesItem)=>!r.archived&&(['active','open','offered','planned','recorded','draft'].includes(r.phase)||r.kind==='assignment'&&['accepted','declined','rework'].includes(r.phase))
 export const actions:Record<string,string>={
   align:'复核依据',deliver:'记录交付',confirm:'确认验收',return:'退回补充',reschedule:'改期',cancel:'取消事项',archive:'归档',restore:'恢复',
   accept:'记录接单',decline:'记录婉拒',submit:'登记成果',approve:'采纳成果',test:'提交实测',pass:'确认通过',fail:'未通过',review:'完成复核',handover:'确认交接',

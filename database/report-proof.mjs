@@ -1,6 +1,7 @@
+import {jsonDigest} from './workspace-values.mjs';
 // Only the explicit report editor reads these corrections. Raw tasks, automatic
 // dispatch and existing legacy snapshots stay independent.
-import {createHash,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 
 export const sections=[
   ['presales','售前项目支撑','flag',/客户|投标|招标|标书|\bPOC\b|测试|验收|项目跟进|项目支撑/i],
@@ -32,7 +33,7 @@ export function proofSheet(reports,material,draft){
     for(const [modern,field,category] of [['summary','wins',null],['risks','issues','risk'],['nextSteps','next','next']]){
       const values=[typeof review.body==='string'&&field==='wins'?review.body:review.body?.[modern]??review.body?.[field]].flat().filter(v=>typeof v==='string');
       for(const text of new Set(values.flatMap(v=>v.split(/\n+/)).map(v=>v.replace(/^\s*[-•]\s*/,'').trim()).filter(Boolean))){
-        const id=createHash('sha256').update(JSON.stringify([review.id,field,text])).digest('hex');
+        const id=jsonDigest([review.id,field,text]);
         rows.push({id:'review:'+id,date:review.occurredOn,source:'每日复盘',text,category:category??classify(text)??'other'});
       }
     }

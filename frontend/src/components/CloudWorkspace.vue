@@ -9,7 +9,8 @@ import Icon from './WorkspaceIcon.vue'
 type Status={
   enabled?:boolean;side:number;paused:boolean;active:boolean;peerOnline:boolean;peerActive:boolean
   waitSeconds?:number;verified:boolean;last:number;peerTime:number;paired:boolean;checked:number;confirmed:number
-  confirmedAt:number;receivedAt:number;uploadedSeq:number
+  confirmedAt:number;receivedAt:number;uploadedSeq:number;cloudConfirmed?:number
+  lan?:{connected:boolean;fallback:boolean;ms?:number}
   modelState:string;modelSharing:boolean;modelVersion:number
   error?:string;issue?:string;broken?:boolean;backup:string;conflicts:{id:string;kind:string;created:number}[]
   name:string;peerName?:string;space?:{group:string;name:string};pending?:boolean;fingerprint?:string
@@ -39,11 +40,13 @@ const state=computed(()=>{
   if(!s.enabled)return s.space?'可接入':'未开启'
   if(s.paused)return '已暂停'
   if(!s.paired)return s.approved?'等待接入':'等待另一台 Mac'
+  if(s.checked>s.confirmed&&s.lan?.connected&&!s.lan.fallback)return '直连发送中'
   if(s.checked>s.confirmed)return s.uploadedSeq>=s.checked?'等待接收':'等待上传'
   if(!s.peerOnline)return '另一台 Mac 离线'
   if(!s.verified)return '确认连接中'
   return s.received?'已同步':'同步中'
 })
+const direct=computed(()=>status.value?.lan?.connected&&!status.value.lan.fallback)
 const api='/api/settings/cloud'
 async function run(action='inspect',id=''){
   if(busy.value)return
@@ -108,9 +111,17 @@ onUnmounted(()=>clearInterval(timer))
             <SyncDevice :name="status.peerName||'另一台 Mac'" :laptop="/book/i.test(status.peerName||'')" :preferred="!!status.side"
               :active="status.peerActive&&!status.paused&&!status.error" :state="status.paused||status.error?'状态未知':status.peerActive?'主设备':status.peerOnline?'在线待命':'暂未连接'"/>
           </template>
+          <div v-if="status.paired&&!status.paused" class="route row">
+            <strong :class="{ok:direct}"><Icon :name="direct?'transfer':'cloud'"/>{{direct?'局域网直连':'iCloud 中转'}}</strong>
+            <span v-if="direct&&status.lan?.ms!=null">最近一批直连确认用时 {{status.lan.ms}} 毫秒</span>
+            <span v-else-if="direct">有变更时直接传给另一台 Mac</span>
+            <span v-else-if="status.lan?.fallback">这批数据通过 iCloud 传输</span>
+            <span v-else>两台 Mac 使用新版并在同一局域网时优先直连</span>
+          </div>
           <p v-if="status.paired&&!status.paused" aria-live="polite" class="receipts">
             <span>本机最近接收 {{receiptTime(status.receivedAt)}}</span>
-            <span v-if="status.checked>status.confirmed" class="warning">{{status.uploadedSeq>=status.checked?'已上传，等待对方接收':'等待 iCloud 上传'}}</span>
+            <span v-if="status.checked>status.confirmed&&direct">等待直连回执</span>
+            <span v-else-if="status.checked>status.confirmed" class="warning">{{status.uploadedSeq>=status.checked?'已上传，等待对方接收':'等待 iCloud 上传'}}</span>
             <span v-else>对方已接收 {{receiptTime(status.confirmedAt)}}</span>
           </p>
         </div>
@@ -144,7 +155,9 @@ onUnmounted(()=>clearInterval(timer))
           </div>
         </div>
         <details><summary>同步详情</summary>
-          <p>最近检查 {{time(status.last)}} · 对方最近在线 {{time(status.peerTime)}} · 已确认 {{status.confirmed}} / {{status.checked}} 批</p>
+          <p>最近检查 {{time(status.last)}} · 对方 iCloud 心跳 {{time(status.peerTime)}}</p>
+          <p>对方已确认 {{status.confirmed}} / {{status.checked}} 批<span v-if="status.cloudConfirmed!=null">，iCloud 回执已到第 {{status.cloudConfirmed}} 批</span>。</p>
+          <p>有变更时同步，空闲时约每 30 秒检查主备状态。直连中断后自动使用 iCloud。点「立即同步」可马上检查两端进度。</p>
           <p v-if="status.modelSharing&&!status.side">关闭模型同步后，另一台 Mac 已接收的配置会保留。</p>
           <p>关闭同步会暂停本机后台任务。两端需分别配置渠道和授权，云盘延迟会影响交接。同步前副本保存在本机工作区 {{status.backup}}。</p>
         </details>
@@ -165,6 +178,10 @@ onUnmounted(()=>clearInterval(timer))
 .devices-head h3{margin-right:auto}
 .devices{display:grid;align-items:center;gap:9px 18px;grid-template-columns:minmax(0,1fr);padding:13px 15px;border-radius:10px;background:#13152188;border:1px solid #bbc6ff1d}
 .transfer{display:none;color:#979bbd}
+.route{grid-column:1/-1;border-top:1px solid var(--setting-divider);padding-top:10px;gap:4px 12px;color:var(--muted);font-size:12px;line-height:1.5}
+.route strong{display:inline-flex;align-items:center;gap:6px;color:#b9d9ff}
+.route svg{width:15px;height:15px}
+.route span{overflow-wrap:anywhere}
 .cloud-panel .receipts{display:grid;gap:4px;font-size:12px;font-variant-numeric:tabular-nums}
 .receipts{grid-column:1/-1}
 .rule{border-top:1px solid var(--setting-divider);padding-top:12px}
@@ -183,7 +200,7 @@ pre{white-space:pre-wrap;max-height:240px;overflow:auto}
 }
 @container (max-width:504px){
   .devices{padding:11px}
-  .devices .device+.transfer+.device,.cloud-panel .receipts{border-top:1px solid var(--setting-divider);padding-top:9px}
+  .devices .device+.transfer+.device{border-top:1px solid var(--setting-divider);padding-top:9px}
   .devices-head .muted{order:3;width:100%}
 }
 </style>

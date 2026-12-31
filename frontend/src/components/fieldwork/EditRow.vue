@@ -2,7 +2,7 @@
 import {computed,reactive,ref} from 'vue'
 import {edit,field,errorMessage,options,type Desk,type Row} from '../../api/fieldwork'
 import UiField from '../UiField.vue'
-import UiDate from '../UiDate.vue'
+import UiSchedulePicker from '../UiSchedulePicker.vue'
 import UiSelect from '../UiSelect.vue'
 import SalesDialog from '../sales/SalesDialog.vue'
 const labels={client:'客户',deal:'项目跟进',role:'岗位',channel:'渠道',card:'知识卡'}
@@ -42,7 +42,7 @@ async function save(){
         <UiField v-if="!d.clientId" label="客户名称"><input data-focus v-model="d.name" required maxlength="80"></UiField>
         <UiSelect label="项目阶段" v-model="d.stage" :options="stages"/>
         <UiField label="下一步"><input maxlength="1000" v-model="d.next"></UiField>
-        <UiDate label="下次跟进" v-model="d.due"/>
+        <UiSchedulePicker kind="date" label="下次跟进" v-model="d.due"/>
       </template>
       <template v-if="kind==='channel'">
         <UiSelect label="交接方式" :options="modes" v-model="d.mode"/>
@@ -57,7 +57,7 @@ async function save(){
         <UiSelect label="类别" v-model="d.category" :options="categories"/>
         <UiField label="关键词"><input v-model="d.tags" maxlength="180"></UiField>
         <UiField label="可复用内容 *"><textarea required v-model="d.body" rows="6" maxlength="6000"/></UiField>
-        <UiDate label="有效期至" v-model="d.expiry"/>
+        <UiSchedulePicker kind="date" label="有效期至" v-model="d.expiry"/>
         <label><input type="checkbox" v-model="d.reviewed"> 已移除客户名称、联系人、凭证和敏感业务信息</label>
       </template>
     </div>

@@ -5,11 +5,11 @@ import {fail,readBody} from './workspace-request.mjs';
 const sha=s=>createHash('sha256').update(s).digest();
 const same=(a,b)=>timingSafeEqual(sha(a),sha(b));
 
-export function createWorkspaceSessions({key,clock,localRelease,acceptance,tryout}){
+export function createWorkspaceSessions({key,clock,localRelease,acceptance,tryout,web}){
   const desktop=localRelease&&!acceptance&&!tryout;
   const hour=3600000, ttl=(desktop?7*24:12)*hour;
   const sessions=new Map(), maxSessions=10;
-  const sessionCookie=tryout?'niuma_tryout_160':acceptance?acceptanceRelease.sessionCookie:localRelease?'niuma_desktop_local':'niuma_preview';
+  const sessionCookie=tryout?'niuma_tryout_160':acceptance?acceptanceRelease.sessionCookie:localRelease?'niuma_desktop_local':web?'niuma_workspace':'niuma_preview';
   const sessionPattern=new RegExp('(?:^|;\\s*)'+sessionCookie+'=([A-Za-z0-9_-]{43})(?:;|$)');
   const launchTickets=new Map(), ticketLifetime=60_000;
   const pruneTickets=now=>{for(const [id,expires] of launchTickets)if(expires<=now)launchTickets.delete(id);};
@@ -20,7 +20,7 @@ export function createWorkspaceSessions({key,clock,localRelease,acceptance,tryou
   };
   function renewSession(res,id,now){
     sessions.set(id,now+ttl);
-    res.setHeader('Set-Cookie',sessionCookie+'='+id+'; Path=/api/; HttpOnly; SameSite=Strict; Max-Age='+ttl/1000);
+    res.appendHeader('Set-Cookie',sessionCookie+'='+id+'; Path=/api/; HttpOnly; SameSite=Strict; Max-Age='+ttl/1000+(web?.base.protocol==='https:'?'; Secure':''));
   }
   // A supervised restart can resume only the initiating browser's existing
   // HttpOnly cookie. No cookie value is sent over IPC or written to disk.
@@ -49,8 +49,9 @@ export function createWorkspaceSessions({key,clock,localRelease,acceptance,tryou
       failures=failures.filter(t=>t>now-60000);
       if(failures.length>=8) fail(429,'尝试过多，请稍后再试');
       const {key:supplied}=await readBody(req);
-      if(typeof supplied!=='string'||supplied.length>256||!same(key,supplied)) {failures.push(now);fail(401,'口令错误');}
+      if(typeof supplied!=='string'||supplied.length>(web?2048:256)||!same(key,supplied)) {failures.push(now);fail(401,'口令错误');}
       failures=[];
+      web?.authorizeOwner(res);
       establishSession(res,now);
       return send(200,{ok:true});
     }
@@ -60,7 +61,7 @@ export function createWorkspaceSessions({key,clock,localRelease,acceptance,tryou
       resume=undefined;
       renewSession(res,token,now);
     }
-    if(!sessions.has(token)) fail(401,'请先解锁预览');
+    if(!sessions.has(token)) fail(401,web?'请先登录工作台':'请先解锁预览');
     // Only authenticated snapshot reads extend desktop access. Event heartbeats never renew it.
     if(desktop&&req.method==='GET'&&pathname==='/api/workspace'&&sessions.get(token)<=now+ttl-hour){
       renewSession(res,token,now);

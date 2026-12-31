@@ -1,5 +1,6 @@
+import {historicalClient} from '../frontend/checks/legacy-client.mjs'
 import {createWorkspaceRefreshQueue,subscribeWorkspaceEvents} from '../frontend/src/api/workspace-live.ts';
-import {projectClassicWorkspace,classicLegacyPreferences} from '../frontend/src/workbench/workspace-projection.ts';
+import {projectClassicWorkspace,classicLegacyPreferences} from '../frontend/checks/legacy-adapters.ts';
 import {requestWorkspaceJson} from '../frontend/src/api/transport.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,7 +24,7 @@ test('SQLite SSE refreshes task views without interrupting open forms, focus or 
       return {ok:true,json:async()=>({lists:[],projects:[],tasks:[{id:'one',number:1,title:'测试任务 '+version,status:'todo'}]})};
     }};
   ctx.NiumaBoardUI={createWorkspaceRefreshQueue,subscribeWorkspaceEvents,projectClassicWorkspace,classicLegacyPreferences,requestWorkspaceJson:(path,body)=>requestWorkspaceJson(path,body,{origin:ctx.location.origin,fetchImpl:ctx.fetch})};
-  runInNewContext(readFileSync(new URL('../dist/workbench-sqlite.js',import.meta.url),'utf8')+'\nglobalThis.refresh=refreshWorkbenchSqlite;globalThis.mutate=runWorkbenchSqliteMutation;globalThis.state=workbenchSqliteState;',ctx);
+  runInNewContext(historicalClient('workbench-sqlite.js')+'\nglobalThis.refresh=refreshWorkbenchSqlite;globalThis.mutate=runWorkbenchSqliteMutation;globalThis.state=workbenchSqliteState;',ctx);
   await ctx.refresh();
   version=1;callbacks.changed();callbacks.changed();
   assert.equal(timers.length,1);

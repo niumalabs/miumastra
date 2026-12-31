@@ -51,7 +51,7 @@ test('桌面打包模块不含模拟入口，独立加载并完成启动自检',
   mkdirSync(database);
   execFileSync('bash',[join(project,'desktop/macos/copy-runtime-modules.sh'),database]);
   assert.deepEqual(readdirSync(database).filter(name=>name==='preview-server.mjs'||name.endsWith('-fixture.mjs')),[]);
-  for(const name of ['database/migrations','dist','ai','vendor','im-intake.mjs','archive-search.mjs','weixin.mjs','integrations.mjs']){
+  for(const name of ['database/migrations','frontend','dist','ai','vendor','im-intake.mjs','archive-search.mjs','weixin.mjs','integrations.mjs']){
     symlinkSync(join(project,name),join(root,name));
   }
   const result=execFileSync(process.execPath,[join(database,'rc-desktop-entry.mjs'),'--self-test'],{

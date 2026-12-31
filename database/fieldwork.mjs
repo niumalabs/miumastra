@@ -1,3 +1,4 @@
+import {employeeWork} from './employee-work.mjs';
 import {currentActivity} from './sales-records.mjs';
 import {fieldStore,rankCards} from './fieldwork-store.mjs';
 import {fieldViews} from './fieldwork-view.mjs';
@@ -8,6 +9,7 @@ import {fail,readBody,whileConnected} from './workspace-request.mjs';
 export function createFieldwork(db,shared,{live=false}={}){
   const {catalog,tasks,intake,sales,assistant,modelSettings:models,clock=Date.now}=shared;
   const store=fieldStore(db,shared),views=fieldViews(shared,store,db);
+  const employees=employeeWork(db,shared,live);
   const today=()=>beijing(clock());
   const target=()=>live&&models?.reportTarget('daily')?.target||'';
   function readSource(source){
@@ -63,6 +65,7 @@ export function createFieldwork(db,shared,{live=false}={}){
     });
   }
   async function infer(input,port,signal){
+    if(input.mode==='run')return employees.run(input,port,signal);
     if(input.confirmed!==true||!input.target||target()!==input.target)fail(409,'请核对工作助理模型并确认本次处理');
     const invoke=data=>models.assistFieldwork(input.target,port,data,signal);
     if(input.mode==='task'){
@@ -84,15 +87,6 @@ export function createFieldwork(db,shared,{live=false}={}){
       if(!Array.isArray(out?.ids))fail(422,'模型未返回有效资料');
       const current=new Map(store.activeCards(today()).map(r=>[r.id,r]));
       return {cards:[...new Set(out.ids)].filter(id=>pool.includes(id)&&current.get(id)?.version===map.get(id).version).map(id=>current.get(id))};
-    }
-    if(input.mode==='run'){
-      const r=sales.records.view(sales.records.get(input.id));
-      sales.records.project(r.projectId);
-      if(r.archived||r.kind!=='assignment'||r.data.target!=='agent'||r.data.mode!=='model'||!['offered','accepted','rework'].includes(r.phase)||r.version!==input.version||r.taskLost||r.refs.some(x=>x.stale))fail(409,'委派状态或资料已变化');
-      const out=await invoke({mode:'run',role:r.data.role,title:r.title,output:r.data.output,instruction:r.data.instruction,feedback:r.review,quotes:r.refs.map(x=>x.quote)});
-      const current=sales.records.view(sales.records.get(r.id));
-      if(current.version!==r.version||current.taskLost||current.refs.some(x=>x.stale))fail(409,'委派或摘录已变化');
-      return {result:str(out?.result,6000,true)};
     }
     if(input.mode!=='capture')fail(400,'未知处理方式');
     const text=str(input.text,12000,true),source=readSource(input.source);
@@ -119,8 +113,16 @@ export function createFieldwork(db,shared,{live=false}={}){
       return store.edit({...input,kind:'deal',archive:false,data:{...input.data,clientId}});
     });
   }
-  return {...views,prepare,capture,infer,follow,edit:store.edit,route:store.route,
-    options:()=>({roles:store.roleList(),channels:store.channelList(),target:target()}),
+  return {...views,file:sales.records.file,saveReportRules:store.saveReportRules,prepare,capture,infer,context:employees.context,follow,edit:store.edit,route:store.route,
+    delegate:(input,port)=>{
+      if(!live||!shared.employeeDispatch?.delegate)fail(409,'请在首选 Mac 的标准版派工');
+      return shared.employeeDispatch.delegate(input,port);
+    },
+    dispatch:input=>{
+      if(!live||!shared.employeeDispatch)fail(409,'当前版本仅支持手动委派');
+      return shared.employeeDispatch.configure(input);
+    },
+    options:()=>({dispatch:shared.employeeDispatch?.view(),roles:store.roleList(),channels:store.channelList(),target:target(),...employees.routes()}),
     saved:({id})=>({report:store.get('report',str(id,64,true))})};
 }
 export function registerFieldwork(routes,db,shared,sessions,options){
@@ -129,7 +131,7 @@ export function registerFieldwork(routes,db,shared,sessions,options){
     if(req.method!=='POST'||searchParams.size)fail(400,'请从工作台操作');
     const data=await readBody(req,name==='edit'?1024*1024:128*1024);
     if(!sessions.active(token))fail(401,'请重新连接工作台');
-    const result=name==='infer'?await whileConnected(res,signal=>fn(data,port,signal)):fn(data);
+    const result=name==='infer'?await whileConnected(res,signal=>fn(data,port,signal)):name==='delegate'?fn(data,port):fn(data);
     if(!sessions.active(token))fail(401,'请重新连接工作台');
     send(200,result);
   });

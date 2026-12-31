@@ -1,5 +1,5 @@
+import {fail} from './workspace-values.mjs';
 import {createIntakeService} from './intake-service.mjs';
-const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
 const labels=['关键结论','待办','待确认'];
 const clean=value=>typeof value==='string'?value.normalize('NFKC').replace(/\s+/g,' ').trim():'';
 

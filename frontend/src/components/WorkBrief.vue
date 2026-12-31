@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TaskLink from './TaskLink.vue'
 import {ref,watch,computed} from 'vue'
 import type {RouteLocationRaw} from 'vue-router'
 import {requestWorkspaceJson as post} from '../api/transport'
@@ -36,8 +37,8 @@ async function generate(){
  <RouterLink v-if="evening&&expanded" class="end-day" :to="{name:'reviews'}">整理今天的复盘 ›</RouterLink>
  <p v-if="!facts.length">当前没有需要跟进的事项。</p>
  <template v-else-if="expanded">
-  <div v-for="a in advice" :key="a.ref" class="advice"><RouterLink :to="facts[Number(a.ref)-1].to">依据 {{a.ref}} ›</RouterLink> {{a.advice}}</div>
-  <div class="facts"><RouterLink v-for="(f,i) in facts" :key="i" :to="f.to">{{i+1}} · {{f.text}}</RouterLink></div>
+  <div v-for="a in advice" :key="a.ref" class="advice"><TaskLink :to="facts[Number(a.ref)-1].to">依据 {{a.ref}} ›</TaskLink> {{a.advice}}</div>
+  <div class="facts"><TaskLink v-for="(f,i) in facts" :key="i" :to="f.to">{{i+1}} · {{f.text}}</TaskLink></div>
   <p v-if="target">将上方前 {{items.length}} 条线索发给 {{label}}，每条最多 400 字，不发送任务描述和消息原文。</p>
   <UiButton :loading="pending" @click="generate">{{pending?'处理中…':target?'确认发送并生成':'生成 AI 工作简报'}}</UiButton>
   <UiButton v-if="target&&!pending" @click="target=''">取消</UiButton>

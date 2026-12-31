@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import PagedRows from '../components/PagedRows.vue'
+import TaskLink from '../components/TaskLink.vue'
 import TodayBrief from '../components/fieldwork/TodayBrief.vue'
 import CoreIcon from '../workbench/core/CoreIcon.vue'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
-import { computed,onBeforeUnmount,ref,watch } from 'vue'
-import { RouterLink,useRoute,useRouter } from 'vue-router'
+import { computed,onBeforeUnmount,reactive,ref,watch } from 'vue'
+import { useRoute,useRouter } from 'vue-router'
 import { api } from '../api/client'
 import type { Page,Review } from '../api/types'
 import { useWorkspace } from '../stores/workspace'
@@ -11,7 +13,7 @@ import { today,parseDay,shiftDay,validDay } from '../composables/dates'
 import { queryString } from '../composables/useIntakePage'
 import UiButton from '../components/UiButton.vue'
 import UiSelect from '../components/UiSelect.vue'
-import UiDate from '../components/UiDate.vue'
+import UiSchedulePicker from '../components/UiSchedulePicker.vue'
 import UiField from '../components/UiField.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PaginationBar from '../components/PaginationBar.vue'
@@ -26,17 +28,21 @@ const reviewKind=ref<'daily'|'project'>('daily'),reviewProject=ref(''),reviewDat
 const weekday=computed(()=>validDay(reviewDate.value)?new Intl.DateTimeFormat('zh-CN',{weekday:'long',timeZone:'UTC'}).format(parseDay(reviewDate.value)):'')
 const savedReview=ref<Review|null>(null),dirty=ref(false)
 const dateLocked=computed(()=>dirty.value||store.busy||Boolean(savedReview.value&&reviewKind.value==='project'))
-const summary=ref(''),risks=ref(''),nextSteps=ref('')
+const draft=reactive({summary:'',risks:'',nextSteps:''})
 const projectOptions=computed(()=>(store.data?.projects??[]).filter(p=>!p.deletedAt).map(p=>({value:p.id,label:p.name})))
 const reviewTypes=[{value:'',label:'全部记录'},{value:'daily',label:'每日复盘'},{value:'project',label:'项目复盘'}]
 const sortOptions=[{value:'recent',label:'日期从新到旧'},{value:'oldest',label:'日期从旧到新'}]
-const textEntered=computed(()=>[summary.value,risks.value,nextSteps.value].some(v=>v.trim()))
+const textEntered=computed(()=>Object.values(draft).some(v=>v.trim()))
 const bodyObject=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{}
-const keys=[['summary','wins','成果与收获'],['risks','issues','卡点与改进'],['nextSteps','next','下一步']] as const
+const fields=[
+  ['summary','wins','成果与收获','spark','哪些事有了进展？记下具体的结果。'],
+  ['risks','issues','卡点与改进','bolt','哪里遇到了阻力？下次可以怎么做？'],
+  ['nextSteps','next','下一步','target','接下来最值得先做的一件事是什么？'],
+] as const
 function sections(body:unknown) {
   const raw=bodyObject(body)
-  return keys.map(([modern,legacy,label],i)=>({
-    label,text: typeof body==='string'&&i===0?body
+  return fields.map(([modern,legacy,label,icon],i)=>({
+    key:modern,label,icon,text: typeof body==='string'&&i===0?body
       : typeof raw[modern]==='string'?raw[modern] as string
       : typeof raw[legacy]==='string'?raw[legacy] as string : '',
   }))
@@ -55,6 +61,9 @@ const taskRefs=computed(()=>{
   return tasks.filter(task=>task.status==='done'&&task.completedDate===reviewDate.value)
     .map(task=>({id:task.id,title:task.title,number:task.number}))
 })
+const history=computed(()=>(result.value?.items??[]).map(review=>({
+  review, parts:sections(review.body).filter(part=>part.text.trim())
+})))
 let listSeq=0, editorSeq=0
 async function load(){
   const ticket=++listSeq
@@ -65,8 +74,7 @@ async function load(){
 }
 function fill(review:Review|null) {
   savedReview.value=review
-  const values=sections(review?.body).map(section=>section.text)
-  summary.value=values[0]??'';risks.value=values[1]??'';nextSteps.value=values[2]??''
+  for(const {key,text} of sections(review?.body))draft[key]=text
 }
 async function loadDay(day:string) {
   if(!day||dirty.value)return
@@ -94,6 +102,12 @@ function clearDirty(){dirty.value=false;store.editing=false}
 onBeforeUnmount(()=>{listSeq++;editorSeq++;if(dirty.value)clearDirty()})
 function filter(){void router.replace({query:{q:query.value.trim()||undefined,kind:kind.value||undefined,sort:sort.value==='recent'?undefined:sort.value,projectId:project.value||undefined,from:from.value||undefined,to:to.value||undefined}})}
 function markDirty(){if(!dirty.value){dirty.value=true;store.editing=true}}
+function turnHistory(page:number){
+  void router.replace({query:{...route.query,page:String(page)}})
+  historyTop.value?.focus({preventScroll:true})
+  historyTop.value?.scrollIntoView({block:'start'})
+}
+const historyTop=ref<HTMLElement>()
 function selectPane(next:'write'|'history') {
   if(store.editing||store.busy)return
   if(next==='write'&&pane.value!=='write')startDaily()
@@ -125,9 +139,9 @@ function discard(){
 }
 async function save(){
   if(editorLoading.value||editorError.value||!textEntered.value)return
-  const body={...bodyObject(savedReview.value?.body),summary:summary.value,risks:risks.value,nextSteps:nextSteps.value}
+  const body={...bodyObject(savedReview.value?.body),...draft}
   const merged:Record<string,unknown>=body
-  for(const [modern,legacy] of keys)if(Object.hasOwn(merged,legacy))merged[legacy]=merged[modern]
+  for(const [modern,legacy] of fields)if(Object.hasOwn(merged,legacy))merged[legacy]=merged[modern]
   if(reviewKind.value==='daily'&&!Object.hasOwn(merged,'snapshot'))merged.snapshot={completed:taskRefs.value.map(({id,title})=>({id,title}))}
   await store.write(async()=>{
     const {review}=await api.createReview({id:savedReview.value?.id,kind:reviewKind.value,projectId:reviewKind.value==='project'?reviewProject.value:null,occurredOn:reviewDate.value,body})
@@ -137,7 +151,7 @@ async function save(){
 async function copyReview(){
   const blocks=[reviewDate.value+' '+(reviewKind.value==='daily'?'每日复盘':'项目复盘')]
   if(reviewKind.value==='daily')blocks.push('完成事项\n'+(taskRefs.value.map(item=>'- '+item.title).join('\n')||'暂无'))
-  blocks.push(...sections({summary:summary.value,risks:risks.value,nextSteps:nextSteps.value}).map(({label,text})=>label+'\n'+text))
+  blocks.push(...sections(draft).map(({label,text})=>label+'\n'+text))
   try{await navigator.clipboard.writeText(blocks.join('\n\n'));store.tell('复盘已复制。')}
   catch{store.tell('复制失败，请选中正文后手动复制。',true)}
 }
@@ -146,10 +160,11 @@ function collect(wins:string[],issues:string[],next:string[]){
    const existing=new Set(text.split('\n').map(v=>v.trim()))
    return [text,...new Set(items.filter(t=>!existing.has(t.trim())))].filter(Boolean).join('\n')
  }
- const values=[merge(summary.value,wins),merge(risks.value,issues),merge(nextSteps.value,next)]
+ const additions={wins,issues,next}
+ const values=fields.map(([key,legacy])=>merge(draft[key],additions[legacy]))
  if(values.some(v=>v.length>40000)){store.tell('素材过长，请分段整理',true);return}
- if(values[0]===summary.value&&values[1]===risks.value&&values[2]===nextSteps.value){store.tell('没有需要补充的内容');return}
- ;[summary.value,risks.value,nextSteps.value]=values
+ if(fields.every(([key],i)=>values[i]===draft[key])){store.tell('没有需要补充的内容');return}
+ fields.forEach(([key],i)=>{draft[key]=values[i]})
  markDirty()
 }
 </script>
@@ -185,7 +200,7 @@ function collect(wins:string[],issues:string[],next:string[]){
           </div>
           <div class="day-controls">
             <button type="button" aria-label="前一天" :disabled="dateLocked" @click="changeDate(shiftDay(reviewDate,-1))"><CoreIcon name="left"/></button>
-            <UiDate label="复盘日期" :model-value="reviewDate" :clearable="false" :disabled="dateLocked" @update:model-value="changeDate"/>
+            <UiSchedulePicker kind="date" label="复盘日期" :model-value="reviewDate" :clearable="false" :disabled="dateLocked" @update:model-value="changeDate"/>
             <button type="button" aria-label="后一天" :disabled="dateLocked" @click="changeDate(shiftDay(reviewDate,1))"><CoreIcon name="right"/></button>
           </div>
         </div>
@@ -196,24 +211,20 @@ function collect(wins:string[],issues:string[],next:string[]){
           <p v-if="editorLoading" class="muted">读取中…</p>
           <p v-else-if="!taskRefs.length" class="muted">这天没有已完成的任务。</p>
           <ul v-else>
-            <li v-for="task in taskRefs.slice(0,4)" :key="task.id"><RouterLink v-if="task.number" :to="{name:'tasks',query:{q:'#'+task.number}}">{{ task.title }}</RouterLink><span v-else>{{ task.title }}</span></li>
+            <li v-for="task in taskRefs.slice(0,4)" :key="task.id"><TaskLink v-if="task.number" :to="{name:'tasks',query:{q:'#'+task.number}}">{{ task.title }}</TaskLink><span v-else>{{ task.title }}</span></li>
           </ul>
-          <details v-if="taskRefs.length>4"><summary>其余 {{ taskRefs.length-4 }} 项</summary><ul><li v-for="task in taskRefs.slice(4)" :key="task.id"><RouterLink v-if="task.number" :to="{name:'tasks',query:{q:'#'+task.number}}">{{ task.title }}</RouterLink><span v-else>{{ task.title }}</span></li></ul></details>
+          <details v-if="taskRefs.length>4" :key="reviewDate"><summary>其余 {{ taskRefs.length-4 }} 项</summary>
+            <PagedRows :rows="taskRefs.slice(4)" :size="8" v-slot="{items}">
+            <ul><li v-for="task in items" :key="task.id"><TaskLink v-if="task.number" :to="{name:'tasks',query:{q:'#'+task.number}}">{{ task.title }}</TaskLink><span v-else>{{ task.title }}</span></li></ul>
+            </PagedRows>
+          </details>
         </section>
       </aside>
       <form class="content-panel review-notes" @submit.prevent="save">
         <TodayBrief v-if="reviewKind==='daily'&&reviewDate===store.minute.slice(0,10)" :disabled="store.busy||editorLoading||!!editorError" @apply="collect"/>
-        <label class="review-entry wins">
-          <span><CoreIcon name="spark"/>成果与收获</span>
-          <textarea v-model="summary" rows="3" placeholder="哪些事有了进展？记下具体的结果。" :disabled="store.busy||editorLoading||Boolean(editorError)" maxlength="40000" @input="markDirty"></textarea>
-        </label>
-        <label class="review-entry issues">
-          <span><CoreIcon name="bolt"/>卡点与改进</span>
-          <textarea v-model="risks" rows="3" placeholder="哪里遇到了阻力？下次可以怎么做？" :disabled="store.busy||editorLoading||Boolean(editorError)" maxlength="40000" @input="markDirty"></textarea>
-        </label>
-        <label class="review-entry next">
-          <span><CoreIcon name="target"/>下一步</span>
-          <textarea v-model="nextSteps" rows="3" placeholder="接下来最值得先做的一件事是什么？" :disabled="store.busy||editorLoading||Boolean(editorError)" maxlength="40000" @input="markDirty"></textarea>
+        <label v-for="[key,tone,label,icon,hint] in fields" :key="key" class="review-entry" :class="tone">
+          <span><CoreIcon :name="icon"/>{{label}}</span>
+          <textarea v-model="draft[key]" rows="3" :placeholder="hint" :disabled="store.busy||editorLoading||Boolean(editorError)" maxlength="40000" @input="markDirty"></textarea>
         </label>
         <div class="review-actions">
           <small role="status" :class="{dirty,saved:!dirty&&savedReview}">{{ editorLoading?'读取中…':editorError?'读取失败':dirty?'未保存':savedReview?'已保存':'尚未填写' }}</small>
@@ -223,7 +234,7 @@ function collect(wins:string[],issues:string[],next:string[]){
         </div>
       </form>
     </section>
-    <section v-show="pane==='history'" id="review-history" class="content-panel">
+    <section v-show="pane==='history'" ref="historyTop" tabindex="-1" id="review-history" class="content-panel">
       <div class="section-heading"><h2>所有复盘 <small>{{ result?.total??0 }} 条</small></h2><UiButton :disabled="store.editing||store.busy" @click="startProject">新建项目复盘</UiButton></div>
       <div class="review-history-controls">
         <UiField label="搜索记录"><input v-model="query" type="search" maxlength="200" placeholder="日期、项目或关键词" @change="filter" @keyup.enter="filter"></UiField>
@@ -236,17 +247,19 @@ function collect(wins:string[],issues:string[],next:string[]){
       </div>
       <p v-if="error" role="alert" class="workspace-notice is-error">{{ error }}</p>
       <EmptyState v-if="result&&!result.items.length" title="暂无符合条件的复盘" />
-      <details v-for="review in result?.items??[]" :key="review.id" class="legacy-review-record">
+      <PaginationBar jump v-if="result&&result.pages>1" :page="result.page" :pages="result.pages" :total="result.total" :disabled="store.editing||store.busy" @change="router.replace({query:{...route.query,page:String($event)}})" />
+      <details v-for="{review,parts} in history" :key="review.id" class="legacy-review-record">
         <summary>
-          <span class="review-record-head"><strong>{{ review.projectName||(review.kind==='daily'?'每日复盘':'项目复盘') }}</strong><time class="muted" :datetime="review.occurredOn">{{ review.occurredOn }}</time></span>
-          <small v-if="sections(review.body).find(part=>part.text.trim())" class="muted review-clip">{{ sections(review.body).find(part=>part.text.trim())?.text }}</small>
+          <time v-if="kind==='daily'&&review.kind==='daily'&&!review.projectName" :datetime="review.occurredOn">{{ review.occurredOn }}</time>
+          <span v-else class="review-record-head"><strong>{{ review.projectName||(review.kind==='daily'?'每日复盘':'项目复盘') }}</strong><time class="muted" :datetime="review.occurredOn">{{ review.occurredOn }}</time></span>
+          <small v-if="parts[0]" class="muted review-clip">{{ parts[0]?.text }}</small>
         </summary>
         <div class="review-record-body">
-          <section v-for="part in sections(review.body).filter(part=>part.text.trim())" :key="part.label"><h3><CoreIcon :name="part.label==='成果与收获'?'spark':part.label==='卡点与改进'?'bolt':'target'"/>{{ part.label }}</h3><p>{{ part.text }}</p></section>
+          <section v-for="part in parts" :key="part.label"><h3><CoreIcon :name="part.icon"/>{{ part.label }}</h3><p>{{ part.text }}</p></section>
           <UiButton :disabled="store.editing||store.busy" @click="openSaved(review)">{{ review.kind==='daily'?'打开当日复盘':'编辑项目复盘' }}</UiButton>
         </div>
       </details>
-      <PaginationBar v-if="result" :page="result.page" :pages="result.pages" :total="result.total" :disabled="store.editing||store.busy" @change="router.replace({query:{...route.query,page:String($event)}})" />
+      <PaginationBar jump v-if="result" :page="result.page" :pages="result.pages" :total="result.total" :disabled="store.editing||store.busy" @change="turnHistory" />
     </section>
   </section>
 </template>
@@ -275,6 +288,9 @@ function collect(wins:string[],issues:string[],next:string[]){
 .review-context h3{margin:0;font-size:14px}
 .review-context h3 svg{width:18px;height:18px;color:var(--green)}
 .review-context h3 small{margin-left:auto;color:var(--green);background:#75daba1a;padding:2px 7px;border-radius:6px}
+.review-context :deep(.rows-start){padding-top:9px}
+.review-context summary{cursor:pointer}
+#review-history{scroll-margin-top:10px}
 .review-context ul{margin:12px 0 0;padding:0;list-style:none}
 .review-context li{border-top:1px solid var(--line);padding:11px 0 11px 18px;position:relative;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
 .review-context li:last-child{padding-bottom:0}
@@ -306,7 +322,9 @@ function collect(wins:string[],issues:string[],next:string[]){
 .review-history-controls { display:grid; grid-template-columns:minmax(180px,2fr) repeat(2,minmax(125px,1fr)); gap:10px; margin-bottom:12px; }
 .legacy-review-record { border-top:1px solid var(--line); padding:9px 0; }
 .legacy-review-record summary { cursor:pointer; }
-.review-record-head { display:inline-flex; gap:10px; align-items:baseline; flex-wrap:wrap; }
+.legacy-review-record summary>time { font-weight:600; font-variant-numeric:tabular-nums; }
+.legacy-review-record summary:is(:hover,:focus-visible) { color:var(--focus); }
+.review-record-head { min-width:0; max-width:100%; overflow-wrap:anywhere; display:inline-flex; gap:10px; align-items:baseline; flex-wrap:wrap; }
 .review-clip { display:block; margin:3px 0 0 14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .review-record-body { display:grid; gap:10px; padding:10px 0 4px 14px; align-items:start; justify-items:start; }
 .review-record-body p { white-space:pre-wrap; overflow-wrap:anywhere; }

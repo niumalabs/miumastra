@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import AgendaRows from '../components/AgendaRows.vue'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { computed,onMounted,onUnmounted,ref } from 'vue'
 import { RouterLink,useRoute,useRouter } from 'vue-router'
 import { useWorkspace } from '../stores/workspace'
 import { today,validDay,parseDay,shiftDay } from '../composables/dates'
 import PeriodNavigation from '../components/PeriodNavigation.vue'
-import StatusBadge from '../components/StatusBadge.vue'
+import AgendaTask from '../components/AgendaTask.vue'
 import { taskViewFields } from '../composables/task-views'
 import { taskOnCalendarDay } from '../composables/task-scope'
 import EmptyState from '../components/EmptyState.vue'
@@ -57,20 +58,25 @@ function reset(){void router.replace({query:{...route.query,week:undefined,day:u
       <header class="section-heading week-agenda-head"><div><h2 id="week-agenda-title">{{ selectedLabel }}<span v-if="selected===localDay" class="week-today">今天</span></h2><p v-if="entries.length" class="muted">{{ entries.length }} 项任务 · {{ entries.filter(t=>t.status==='done').length }} 项已完成</p></div>
         <RouterLink class="ui-button ui-button--primary" :to="{name:'tasks',query:{create:'1',day:selected}}">＋ 新建任务</RouterLink></header>
       <EmptyState v-if="!entries.length" title="当天暂无任务" />
-      <article v-for="task in entries" :key="task.id" class="source-task-row">
-        <div><RouterLink :to="{name:'tasks',query:{q:'#'+task.number,edit:'1'}}"><strong>{{ task.title }}</strong></RouterLink><div class="task-meta"><StatusBadge :status="task.status" /><span v-if="task.startDate===selected&&task.startTime">开始 {{ task.startTime }}</span><span v-if="task.dueDate===selected&&task.dueTime">截止 {{ task.dueTime }}</span><span v-if="task.startDate!==selected && task.dueDate!==selected">跨日任务</span><span v-else-if="!(task.startDate===selected&&task.startTime||task.dueDate===selected&&task.dueTime)">{{ task.dueDate===selected?'当天截止':'当天开始' }}</span></div></div>
-        <RouterLink class="text-link" :to="{name:'tasks',query:{q:'#'+task.number,edit:'1'}}">查看 ›</RouterLink>
-      </article>
+      <AgendaRows :rows="entries" :key="selected" v-slot="{items}">
+        <AgendaTask v-for="task in items" :key="task.id" :task="task">
+          <span v-if="task.startDate===selected&&task.startTime">开始 {{ task.startTime }}</span>
+          <span v-if="task.dueDate===selected&&task.dueTime">截止 {{ task.dueTime }}</span>
+          <span v-if="task.startDate!==selected && task.dueDate!==selected">跨日任务</span>
+          <span v-else-if="!(task.startDate===selected&&task.startTime||task.dueDate===selected&&task.dueTime)">{{ task.dueDate===selected?'当天截止':'当天开始' }}</span>
+        </AgendaTask>
+      </AgendaRows>
     </section>
   </section>
 </template>
 <style scoped>
-.week-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;padding:8px;background:#19191f;border:1px solid var(--line);border-radius:13px}.week-days button{display:grid;gap:3px;min-width:0;justify-items:center;padding:10px 3px;border:1px solid transparent;border-radius:9px;background:transparent;color:inherit;font:inherit}.week-days button:hover{background:#242230}.week-days button[aria-pressed=true]{border-color:#6c5a99;background:#302747}.week-days time{font-size:clamp(17px,2.4vw,26px);font-weight:650;font-variant-numeric:tabular-nums}.week-days small,.week-days button>span{color:var(--muted);font-size:12px;white-space:nowrap}.week-days small{min-height:1.5em}.week-days button[aria-current=date] time,.week-days button[aria-pressed=true] small{color:#ccbcff}.week-agenda{border:1px solid var(--line);border-radius:13px;background:var(--surface);padding:0}.week-agenda-head{padding:18px 22px;margin:0;border-bottom:1px solid var(--line)}.week-agenda-head h2{display:flex;align-items:center;gap:8px;font-size:19px}.week-agenda-head p{margin-top:6px}.week-today{padding:2px 7px;border-radius:5px;background:#302747;color:#d6c7ff;font-size:11px}.week-agenda .source-task-row{margin:0;padding:13px 22px;min-height:62px}.week-agenda :deep(.empty-state){min-height:166px}@media(max-width:600px){.week-days{gap:3px;padding:4px}.week-days button{padding:6px 1px}.week-days small{font-size:10px}}
+.week-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;padding:8px;background:#19191f;border:1px solid var(--line);border-radius:13px}.week-days button{display:grid;gap:3px;min-width:0;justify-items:center;padding:10px 3px;border:1px solid transparent;border-radius:9px;background:transparent;color:inherit;font:inherit}.week-days button:hover{background:#242230}.week-days button[aria-pressed=true]{border-color:#6c5a99;background:#302747}.week-days time{font-size:clamp(17px,2.4vw,26px);font-weight:650;font-variant-numeric:tabular-nums}.week-days small,.week-days button>span{color:var(--muted);font-size:12px;white-space:nowrap}.week-days small{min-height:1.5em}.week-days button[aria-current=date] time,.week-days button[aria-pressed=true] small{color:#ccbcff}.week-agenda{--agenda-inset:clamp(12px,3vw,22px);border:1px solid var(--line);border-radius:13px;background:var(--surface);padding:0}.week-agenda-head{padding:18px 22px;margin:0;border-bottom:1px solid var(--line)}.week-agenda-head h2{display:flex;align-items:center;gap:8px;font-size:19px}.week-agenda-head p{margin-top:6px}.week-today{padding:2px 7px;border-radius:5px;background:#302747;color:#d6c7ff;font-size:11px}.week-agenda :deep(.empty-state){min-height:166px}@media(max-width:600px){.week-days{gap:3px;padding:4px}.week-days button{padding:6px 1px}.week-days small{font-size:10px}}
 .week-today{white-space:nowrap}
 @media(max-width:370px){
   .week-agenda-head{padding:14px 12px;gap:6px}
   .week-agenda-head h2{gap:5px;font-size:15px}
   .week-agenda-head .ui-button{font-size:12px;padding-inline:7px}
-  .week-agenda .source-task-row{padding:12px}
 }
+.week-agenda :deep(:is(.finished,.rows-start,.rows-end)){padding-inline:var(--agenda-inset)}
+.week-agenda :deep(.rows-start),.week-agenda :deep(.rows-end){padding-block:10px}
 </style>

@@ -6,14 +6,14 @@ import PageHeading from '../workbench/core/PageHeading.vue'
 import lists from '../assets/catalog-lists.svg?inline'
 import summit from '../assets/catalog-summit.svg?inline'
 
-defineProps<{ kind: CatalogKind; count: number }>()
+defineProps<{ kind: CatalogKind }>()
 const id = useId()
 </script>
 
 <template>
   <div class="catalog-hero" :class="kind">
     <img class="scene" :src="kind==='lists'?lists:summit" alt="" draggable="false">
-    <PageHeading :title="kind==='lists'?'清单管理':'项目总览'" :summary="'共 '+count+(kind==='lists'?' 个清单':' 个项目')">
+    <PageHeading :title="kind==='lists'?'清单管理':'项目总览'">
       <template #mark>
         <svg class="emblem" viewBox="0 0 64 64" fill="none" aria-hidden="true" focusable="false">
           <defs>

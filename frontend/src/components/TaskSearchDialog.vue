@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,nextTick,ref,watch} from 'vue'
+import {computed,inject,nextTick,ref,watch} from 'vue'
 import {useRouter} from 'vue-router'
 import {useWorkspace} from '../stores/workspace'
 import {matchesTaskSearch,normalizeSearch} from '../composables/task-search'
@@ -7,7 +7,9 @@ import {scopeTask} from '../composables/task-views'
 import {today} from '../composables/dates'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import StatusBadge from './StatusBadge.vue'
+import {showTaskKey} from '../composables/task-details'
 
+const showTask=inject(showTaskKey,null)
 const store=useWorkspace(),router=useRouter()
 const dialog=ref<HTMLDialogElement>(),field=ref<HTMLInputElement>(),results=ref<HTMLElement>()
 const text=ref(''),query=computed(()=>normalizeSearch(text.value))
@@ -39,6 +41,7 @@ function resetClosedSearch(){
 function go(number?:number){
   if(!query.value||store.busy||store.editing)return
   dialog.value?.close()
+  if(number&&showTask){showTask(number);return}
   void router.push({name:'tasks',query:{q:number?'#'+number:text.value.trim()}})
 }
 async function move(event:KeyboardEvent){

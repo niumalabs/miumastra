@@ -1,16 +1,15 @@
+import {jsonDigest as hash} from './workspace-values.mjs';
 // Trusted receiver entry: run deterministic admission first, then bounded,
 // evidence-checked model assistance. No credentials or external transport here.
-import {createHash} from 'node:crypto';
-import {aiCandidate,classifyMessage,datedWorkLog,verifyAutomaticImSuggestion} from '../im-intake.mjs';
+import {planIncomingMessage,verifyAutomaticImSuggestion} from '../im-intake.mjs';
 import {createWorkspaceAdapters} from './workspace-adapters.mjs';
 import {createIntakeService} from './intake-service.mjs';
 import {createJobService} from './job-service.mjs';
 import {inTransaction} from './sqlite.mjs';
 
-const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const invalid=()=>Object.assign(Error('消息自动处理来源无效'),{status:400});
 
-export function createIntakeAutomation(db,{clock=Date.now,assist,authorization,onLinked,enabled=()=>true,timeoutMs=10000,leaseMs=60000,retryMs=30000}={}){
+export function createIntakeAutomation(db,{clock=Date.now,assist,authorization,onLinked,dispatch,enabled=()=>true,timeoutMs=10000,leaseMs=60000,retryMs=30000}={}){
   if(assist!==undefined&&typeof assist!=='function'||typeof enabled!=='function'||!Number.isSafeInteger(timeoutMs)||timeoutMs<=0||timeoutMs>=leaseMs)throw invalid();
   const adapters=createWorkspaceAdapters(db,{clock}),intake=createIntakeService(db,{clock});
   const jobs=createJobService(db,{clock,leaseMs,retryMs,maxAttempts:2}),jobKind='im-assist';
@@ -27,39 +26,37 @@ export function createIntakeAutomation(db,{clock=Date.now,assist,authorization,o
       return {state:'review',reason:'AMBIGUOUS_TASK'};
     }
   }
-  async function receive(event){
+  async function receive(event,retry=false){
     if(!['weixin','dingtalk','feishu'].includes(event?.kind)||typeof event.scope!=='string'||event.scope==='legacy-v1.2.3'||
       typeof event.id!=='string'||typeof event.body!=='string'||!event.body.trim()||event.body.length>4000||
       event.forwarded!==undefined&&typeof event.forwarded!=='boolean')throw invalid();
     const {kind,scope,id,body,forwarded=false}=event;
-    const ref={kind,scope,id,body};
-    if(kind==='weixin'&&!forwarded){
-      const command=adapters.applyWechatCommand({scope,id,body,receivedAt:new Date(clock()).toISOString()});
+    // A trusted provider timestamp keeps relative dates stable across sleep and retries.
+    const receivedAt=Number.isSafeInteger(event.receivedAt)&&event.receivedAt>0&&event.receivedAt<=clock()+30000?event.receivedAt:clock();
+    const ref={kind,scope,id,body,receivedAt};
+    const known=get(ref);
+    // A source already admitted as a message must never be reinterpreted as a command.
+    if(!known&&kind==='weixin'&&!forwarded){
+      const command=adapters.applyWechatCommand({scope,id,body,receivedAt:new Date(receivedAt).toISOString()});
       if(command)return {state:'command',command};
     }
-    const known=authorization&&get(ref);
     const initial=adapters.acceptDraft(ref);
     if(initial.state!=='review')return initial;
+    // Only the persisted job queue can resume an undecided delivery.
+    if(known&&!retry)return {state:'review'};
     const row=get(ref);
     if(!row||row.body!==body||row.deleted_at!==null||row.state!=='review'||forwarded||!enabled())return {state:'review'};
     const current=intake.getMessage(row.id);
     if(current.group!=='pending')return {state:current.group};
-    const reference=new Date(row.received_at);
-    // Dated compound work logs use the stable parser; all items must pass.
-    const normalized=body.replace(/^昨日(?:进展)?[：:]?/u,'昨天').replace(/([，,；;。\n])\s*今日(?:计划)?[：:]?/gu,'$1今天');
-    const compound=datedWorkLog(normalized,reference);
-    const progress=normalized.match(/^昨天([^，,；;。\n]{2,100})[：:]([^，,；;。\n]{1,160})[，,；;。\n]\s*今天(.+)$/u);
-    if(progress){
-      const plan=classifyMessage('今天'+progress[3],{reference});
-      if(!plan.eligible)return {state:'review'};
-      const yesterday=new Date(reference.getTime()+8*3600000-86400000).toISOString().slice(0,10);
-      return createParts(ref,[{draft:{title:progress[1].trim(),progressDate:yesterday,progressText:progress[2].trim()},itemKey:'original'},
-        {draft:plan.draft,itemKey:'worklog:1'}]);
+    if(!known&&kind==='weixin'&&dispatch&&/^[@＠]/u.test(body)){
+      const result=dispatch({...ref,messageId:row.id,receivedAt:row.received_at},createParts,
+        taskId=>intake.linkProgress({kind:'message',id:row.id},taskId));
+      if(result)return result;
     }
-    if(compound?.length)return createParts(ref,compound.map(({draft,index,taskText})=>({draft:{...draft,progressText:taskText},itemKey:index===0?'original':'worklog:'+index})));
-    const rule=classifyMessage(body,{reference});
-    if(rule.eligible)return createParts(ref,[{draft:rule.draft,itemKey:'original'}]);
-    if(!assist||!aiCandidate(body))return {state:'review'};
+    const reference=new Date(row.received_at);
+    const plan=planIncomingMessage(body,reference);
+    if(plan.parts)return createParts(ref,plan.parts);
+    if(!assist||plan.state!=='assist')return {state:'review'};
     const grant=authorization?.();
     if(authorization&&!grant)return {state:'review'};
     const key=hash([kind,scope,id]);
@@ -126,8 +123,8 @@ export function createIntakeAutomation(db,{clock=Date.now,assist,authorization,o
         jobs.cancel(row.jobId,'AUTHORIZATION_CHANGED');continue;
       }
       if(row.deleted_at!==null||row.state!=='review'){jobs.cancel(row.jobId,'SOURCE_CHANGED');continue;}
-      await receive({kind:row.channel,scope:row.source_scope,id:row.source_id,body:row.body});
+      await receive({kind:row.channel,scope:row.source_scope,id:row.source_id,body:row.body},true);
     }
   }
-  return {receive,tick};
+  return {receive:event=>receive(event),tick};
 }

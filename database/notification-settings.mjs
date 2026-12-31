@@ -1,9 +1,8 @@
+import {validSettingsPatch,fail,isTime} from './workspace-values.mjs';
 import {inTransaction} from './sqlite.mjs';
 
 export const notificationDefaults=Object.freeze({enabled:true,deadline:true,first:24,second:2,brief:true,clock:'22:00'});
 const keys=Object.keys(notificationDefaults);
-const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
-const isTime=value=>typeof value==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 const hour=value=>Number.isInteger(value)&&value>=1&&value<=168;
 
 export function createNotificationSettings(db,{clock=Date.now}={}) {
@@ -18,10 +17,8 @@ export function createNotificationSettings(db,{clock=Date.now}={}) {
   }
   function read() {return view(select.get());}
   function save(input) {
-    if(!input||typeof input!=='object'||Array.isArray(input)||
-       Object.keys(input).length!==keys.length+1||!keys.every(key=>Object.hasOwn(input,key))||
-       !Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<0||
-       !['enabled','deadline','brief'].every(key=>typeof input[key]==='boolean')||
+    if(!validSettingsPatch(input,keys)||
+      !['enabled','deadline','brief'].every(key=>typeof input[key]==='boolean')||
        !hour(input.first)||!hour(input.second)||input.first<input.second||!isTime(input.clock)) {
       fail(400,'请选择有效时间：提前量为 1–168 小时，第一次不能晚于第二次。');
     }

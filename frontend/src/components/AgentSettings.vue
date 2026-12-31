@@ -76,7 +76,7 @@ onUnmounted(()=>{controller.abort();window.clearInterval(timer);token.value=''})
             :options="[{id:'temp-workspace',icon:'layers',text:'工作区'},{id:'temp-delegate',icon:'transfer',text:'仅限委派'}]"/>
         </div>
         <p id="agent-id-hint" class="muted">标识以小写字母开头，可用小写字母、数字、下划线和短横线，共 2 至 40 个字符。</p>
-        <p v-if="delegationOnly" class="muted">仅接收本渠道的委派和摘录，可交回成果。请在「岗位与执行渠道」添加同标识的 MCP 渠道。</p>
+        <p v-if="delegationOnly" class="muted">仅接收本渠道的委派和摘录，可交回成果。请在「执行渠道」添加同标识的 MCP 渠道。</p>
         <template v-else>
           <p class="muted">默认可读取全部任务、项目和清单。按需增加权限。</p>
           <div class="temp-permissions" role="group" aria-label="附加权限">

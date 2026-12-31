@@ -1,21 +1,37 @@
 # 牛马罗盘开发协作指南
 
-适用于本仓库中的人类开发者和所有开发 Agent。开始任务前先阅读本文件、[版本开发计划与任务清单](docs/RELEASE-PLAN.md)、[工程路线及历史交接](docs/ENGINEERING-ROADMAP.md)、[版本记录](CHANGELOG.md)，查看当前分支和变更，结合用户最新要求确认本次范围。
+牛马罗盘是本地优先的**个人智能工作台**。用户在这里收集工作、管理任务与项目、选择材料并委派、审阅成果和整理汇报。独立项目 **NiuMaBot** 建设数字员工平台。未部署、未配置或暂时连不上 NiuMaBot 时，用户仍能使用罗盘和原已配置的渠道。
 
-**后续版本以 `docs/RELEASE-PLAN.md` 为主清单**（2026-12-21 确认）：v1.3.x 正式测试及业务闭环 → v1.4.0 前端工程化 → v1.5.0 统一 AI/调度/服务架构 → v1.6.0 MCP/Agent 与渠道扩展。旧工程路线保留历史证据，不再以其中旧版本排序认领新任务。
+## 开工先核对范围
 
-**当前开发阶段以 [版本计划末尾](docs/RELEASE-PLAN.md) 及最新 [CHANGELOG](CHANGELOG.md) 为准。** 1.9.10 本机候选沿用 1.8.20 的 macOS 菜单栏标准版，真实业务验收与公开发布单独跟踪。桌面入口走 `database/desktop-server.mjs`，联调模拟仅在 `database/preview-server.mjs` 组装。两者共用 `workspace-http.mjs`、`workspace-services.mjs`、`workspace-sessions.mjs` 和 `workspace-snapshot.mjs`。桌面打包模块由 `desktop/macos/copy-runtime-modules.sh` 选择。新增业务按领域拆分，保持模拟依赖与桌面启动隔离。多栏界面优化已随 1.6.1 交付。
+1. 阅读[主清单顶部](docs/RELEASE-PLAN.md#current)、[更新记录](CHANGELOG.md)和[工程路线及历史交接](docs/ENGINEERING-ROADMAP.md)。按用户最新要求确认工作范围。旧编号供追溯，归档中的优先级不再驱动排期。
+2. 在实际仓库执行 `git status -sb`、`git log -5 --oneline`。核对未提交、未跟踪的实现和测试，保留用户及其他开发者的工作。应用版本以 [desktop-local-release.mjs](database/desktop-local-release.mjs) 和更新记录为准。不要从分支名、前端包号或历史标签推断当前版本。
+3. 先复现现有行为。已有能力先补证据，存在缺口再改实现。区分已实现、隔离验证、真机验收和公开发布。每项任务只在主清单维护一次状态。
 
-**v1.4.0 前端维护约定**。先读 [正式前端迁移清册](docs/V1.4.0-FRONTEND-MIGRATION.md)。本地正式命令和 App 已改用 Vue Router，经典入口仅供历史版、验收和隔离回归。新的设计变量改动从 `frontend/src/design-tokens.css` 开始，构建同步旧 CSS，勿手改生成区；新 SQLite JSON 请求复用 `frontend/src/api/transport.ts`，不再新增手写 fetch 包装。任务写入请求统一使用 `frontend/src/api/task-commands.ts`，正式旧壳与 Vue 路由共享命令构造、刷新和弹层定位；不可混淆自动归类（省略字段）与人工留空（null）。任务展示范围统一用 `frontend/src/composables/task-scope.ts`，完成档案用 `workbench/core/completed-model.ts`；共用 `UiSelect/UiPopover`，正式 `CoreSelect` 的 `data-vue-control` 仅兼容 change，不允许旧原生控件增强器二次包装。归档清单历史可查询，但新建任务/模板选择不引入归档清单。
+| 需求 | 在罗盘如何处理 |
+| --- | --- |
+| 个人业务 | 正常开发消息与听记、任务、项目跟进、资料、汇报复盘、个人 AI、派工与人工验收、离线编辑、同步备份。先查[当前优先级](docs/RELEASE-PLAN.md#work)。 |
+| 现有执行渠道 | 维护岗位及模型、手动交接、内置模型、本机 Hermes、Hermes Agent、DeepSeek Harness、开物与自定义 MCP。继续修复权限、防重、兼容和故障恢复。暂停新增执行引擎。 |
+| 平台能力 | 新引擎、自主拆解和多智能体协作、组织、共享技能、长期记忆、分布式调度、运行成本归 NiuMaBot。保留罗盘内用户主导的接力和本机作业。运维执行框架负责生产巡检、审批、变更、恢复与独立核验。 |
+| 远程接入 | [联调条件](docs/RELEASE-PLAN.md#interop)尚待双方验证。复用协作单和现有服务，不预建远程菜单、常驻服务、第二套任务库或通用插件框架。不向外开放本机端口。 |
 
-**1.8 售前工作流**　项目页复用 `SalesHub.vue`，业务入口在 `database/sales-service.mjs`。变更简报、协作、文档索引或开物权限时，先核对 [R18 使用说明](docs/V1.8-SALES.md)。变更后执行 `npm --prefix frontend run build` 和 `npm --prefix frontend run test:sales`，正式版浏览器验证只用临时工作区。个人备忘、跨项目材料和已替代的记录不可进入新项目的摘要或报告。文档索引是可重建的本机缓存，开物旧授权不得自动扩大。
+## 代码入口与约束
 
-**1.9 工作记录与协作**　沿用项目、任务、消息、听记、资料库、汇报与个人设置等原入口，不增加独立售前导航。修改相关代码时核对 [R19 开发与验证](docs/V1.9-INTEGRATED.md)，运行 `npm --prefix frontend run test:fieldwork`。岗位、渠道和授权独立，禁止按固定渠道决定业务流程。
+- 桌面、独立 Web 与 Docker 共用 `frontend/src/main.ts`、`router.ts` 和同一套 Vue 页面。先看 [2.0 工作台](docs/V2.0-UNIFIED.md)、[2.1 模块分工](docs/V2.1-ARCHITECTURE.md)及[前端说明](frontend/README.md)。沿用现有动线和公共组件，勿重建经典工作台或平行的数字员工后台。
+- 桌面由 `database/desktop-server.mjs` 装配，独立 Web 经 `server.mjs` 和 `database/web-workbench.mjs`，模拟入口为 `database/preview-server.mjs`。共用 `workspace-http.mjs`、`workspace-services.mjs`、`workspace-sessions.mjs`、`workspace-snapshot.mjs`。独立 Web 不接管 Mac 的派工、消息轮询、授权或云盘。
+- 遵循 Vue 页面 → 同源 API → 领域服务 → SQLite 与附件。前端在 `frontend/src/` 下复用 `api/transport.ts`、`api/task-commands.ts`、`composables/task-details.ts`、`task-scope.ts`、`workbench/core/completed-model.ts`。共用 `UiSelect`、`UiPopover`、`UiSchedulePicker`，样式优先使用 `design-tokens.css`，不直接改生成文件。新契约只共享无平台依赖的规则，服务端独立校验。
+- 改派工时先查 `employee-contract.mjs`、`fieldwork-store.mjs`、`sales-records.mjs`、`employee-queue.mjs`。业务单和执行尝试分开。岗位默认值只影响新委派，渠道停用与授权撤销独立。未配置或失败要说明原因并允许本人另选，禁止静默改派、扩大授权或重复发送。执行结果不明先查回执。
+- 任务、项目与协作单共用同一成果和版本记录。本人决定采纳、退回或改派。采纳不自动完成任务、向外发送或授权生产操作。不得把同步到的协作单当作执行授权。保留历史单、文件、退回意见及回执，停用渠道后仍须可查。
+- [删除候选表](docs/RELEASE-PLAN.md#cleanup)只供评估。删除前查静态与动态调用、外部脚本、打包清单、旧数据和回退依赖，说明替代路径、影响、回归与恢复办法。缺证据先保留。业务功能、实际数据和兼容入口不得随文档整理或平台分工调整一起删除。
+
+**项目与售前工作流**　项目页复用 `SalesHub.vue`，业务入口在 `database/sales-service.mjs`。变更简报、协作、文档索引或开物权限时，先核对 [R18 使用说明](docs/V1.8-SALES.md)。变更后执行 `npm --prefix frontend run build` 和 `npm --prefix frontend run test:sales`，正式版浏览器验证只用临时工作区。个人备忘、跨项目材料和已替代的记录不可进入新项目的摘要或报告。文档索引是可重建的本机缓存，开物旧授权不得自动扩大。
+
+**工作记录与协作**　沿用项目、任务、消息、听记、资料库、汇报与个人设置等原入口，不增加独立售前导航。修改相关代码时核对 [R19 开发与验证](docs/V1.9-INTEGRATED.md)，运行 `npm --prefix frontend run test:fieldwork`。岗位、渠道和授权独立，禁止按固定渠道决定业务流程。
 
 ## 界面交付前自查
 
-- 调整功能时一并走查入口、设置、弹窗、保存后的详情与历史，核对相关页面的搜索词、指引和实际操作路径。主动清理失效入口、过期说明和重复操作。
-- 用隔离数据检查桌面和窄屏实际截图。覆盖默认、展开、长名称、空数据、加载失败和重试，核对信息层次、对齐、控件状态、键盘焦点、滚动和内容溢出。授权页面还要区分未授权、已授权、已过期和异常，检查当前授权与待保存的范围是否容易区分。不得为验收改动真实授权。
+- 调整功能时一并走查入口、设置、弹窗、保存后的详情与历史，核对相关页面的搜索词、指引和实际操作路径。过期说明及时更新，疑似失效入口和重复操作先按删除候选流程核对。
+- 用隔离数据检查桌面、窄屏和深色主题实际截图。覆盖默认、展开、长名称、空数据、加载失败和重试，核对信息层次、对齐、控件状态、键盘焦点、滚动和内容溢出。授权页面还要区分未授权、已授权、已过期和异常，检查当前授权与待保存的范围是否容易区分。不得为验收改动真实授权。
 - 把本次发现的同类问题补进相应浏览器回归。涉及设置时运行 `npm --prefix frontend run test:settings`，按改动补跑对应业务流程。
 
 ## 发布规则（所有版本适用）
@@ -26,62 +42,44 @@
 
 ## 产品与版本
 
-- 牛马罗盘是本地优先的个人智能工作台，核心流程是 AI 听记、微信/钉钉消息 → 任务与项目 → 日报、周报、复盘 → 提醒。
-- 稳定基线为 v1.2.3（标签 `1.2.3`）。v1.3.0 重构基础位于 `refactor/v1.3.0`，原界面 SQLite 联调接续分支为 `integration/workbench-sqlite`；在该分支继续原位迁移时，以 [原界面联调说明](preview/WORKBENCH-SQLITE.md) 和工程路线的最新交接记录为准。可从 [预览说明](preview/README.md) 启动，正式迁移和真实通道联调待完成。
-- macOS 独立本地正式版的默认地址固定为 `http://127.0.0.1:65432/`，由 `database/desktop-local-release.mjs` 统一定义。测试版 64146、旧版 64034 和现有数据目录不随本地正式版变更。
-- 用户首选「应用程序」中的牛马罗盘本地版，使用菜单栏标准模式。后续更新核对 App 和 standard 实际运行版本，保留原 workspace。仅在维护旧终端模式时使用 `desktop/macos/install-local-launcher.sh`。不要擅自启动、重启进程或修改工作区。
-- v1.3.0 当前使用 Node.js 24+ 自带 `node:sqlite`。新业务服务位于 `database/`，经典预览界面位于 `preview/`，Vue 工程位于 `frontend/`；旧版启动入口仍由 `server.mjs` 和 `dist/` 提供。切换前以 [迁移与对账](docs/V1.3.0-MIGRATION.md) 和工程路线为接续依据。
-- 现有 Mac 本机入口 127.0.0.1:64034、桌面启动方式、原有数据与备份恢复能力都属于兼容性范围。私网同步、设备身份和协作权限边界见 [COLLABORATION-ROADMAP.md](COLLABORATION-ROADMAP.md)。
+- 桌面日常入口为菜单栏标准版，固定 `127.0.0.1:65432`。旧终端版共用端口和工作区，禁止同时启动。旧版 64034、测试版 64146、验收包与各自数据目录按原用途维护。浏览器旧数据迁移参考[迁移与对账](docs/V1.3.0-MIGRATION.md)和[统一工作台](docs/V2.0-UNIFIED.md)。私网同步和设备身份见[协作记录](COLLABORATION-ROADMAP.md)。
+- 从「应用程序 → 牛马罗盘本地版」启动。后续更新核对 App 和 standard 实际运行版本，保留原 workspace。仅在维护旧终端模式时使用 `desktop/macos/install-local-launcher.sh`。不要擅自启动、重启进程或修改工作区。
+- 本机标准版今后只留当前运行版本和上一版完整回退包。换装前保存应用、原版本指针、数据库快照及对应源码包。换装后先对账并复验开物连接，最后按 [本机版本保留](desktop/macos/ONLINE-UPDATE.md#本机版本保留) 运行 `desktop/macos/retain-standard.mjs`。保护手动备份、开物两个脚本、配对和工作区，禁止按目录名批量删除。
 - 版本变更同步网页版本、服务版本、离线缓存、macOS Info.plist 和 CHANGELOG.md，检查安装包自检。
 
 ## 业务约定
 
-- 除非用户明确要求改版，重构固定沿用稳定版的入口分区、操作位置、表单与详情布局。先对照 `dist/index.html` 及相关页面，然后改实现和修复已知问题，不主动调整界面。
-- 前端工程化从原工作台入口渐进替换渲染和交互实现；禁止重建平行产品页面、以 SQLite 演示替代原入口，或用原生 HTML 字符串包装冒充组件化。每一段用同一组测试数据对照旧行为，记录已迁移和未迁移边界。
+- 沿用用户已验收的入口与操作位置。重构按当前 Vue 页面和同一组隔离数据核对行为，包含跨页打开任务后返回原筛选、页码与位置。
 
 1. 任务是核心业务实体。任务编号稳定，任务 ID、来源 ID、活动历史、完成结果、关闭结果及删除回执必须保留。归类、重试和重新导入不得重复创建任务或复用编号。
 2. 项目归属与清单分类独立。唯一明确匹配时自动归类，有歧义时留在未分配项目或收集箱。手工归类优先。
-3. 微信、钉钉、听记及 Harness/MCP 要逐步接到统一任务服务。原文作为来源可追溯，AI 判断结果经过事实、日期、状态和权限校验。复合消息中的独立事项逐项处理，失败或未通过的工作保持待跟进状态。
+3. 微信、钉钉、听记及 Harness/MCP 共用任务服务。原文作为来源可追溯，AI 判断结果经过事实、日期、状态和权限校验。复合消息中的独立事项逐项处理，失败或未通过的工作保持待跟进状态。
 4. 任务完成、关闭、删除、重新打开各自有明确的业务状态及历史。完成日期按北京时间和实际发生日期确定。历史补记属于实际发生的报告周期。
 5. 日报、周报使用真实工作素材及已保存的进展，报告编辑只影响对应稿件。风险和下一步有业务依据。通知依据已绑定账号与用户设置发送，明确失败有界重试，送达未确认的回执需要保留并防止重复发送。
-6. Web 页面只承担界面交互和业务服务的数据访问。v1.3.0 将逐步移出浏览器中的业务事实来源，做到 Mac 服务运行时自动化可独立执行。
+6. Web 只通过业务接口提交。离线副本保留未同步编辑、冲突依据和回执，重连时对账。只有运行中的桌面服务按授权承接本机后台作业。
 
-## 多 Agent 协作
+## 开发任务认领与交接
 
-- 开工时查看 `git status -sb`、`git log -5 --oneline`，保留其他 Agent 或用户的未提交修改。不要覆盖未知的工作。
-- 按 [版本任务清单](docs/RELEASE-PLAN.md) 的任务 ID（R13/R14/R15/R16）查依赖与验收标准，先认领当前版本未完成 P0 项，登记负责人、分支和状态。已有实现先核对，不重复开发；已完成但未真实验收的保留待验收状态。并行开发优先使用独立 Git worktree 和短期分支，合并前核对共享的数据表、接口、状态规则及版本迁移契约。
-- **临时工作树治理（用户确认后续清理）：** 多 Agent 临时 worktree 优先集中在明确的临时工作区，不在正式源码目录平铺创建长期副本。发布前登记工作树、核对提交（含 cherry-pick/补丁等价）、保护未提交及未跟踪的有效修改并完成集成与测试。仅对已确认无待合并或未保存成果的工作树使用 `git worktree remove` 清理，不直接删除共享 .git 的主仓库或强制移除脏工作树；保留一个正式开发仓库为目标。当前遗留目录留待发布治理，未授权前不移动或删除。
-- 对共享热点文件（目前的 server.mjs、dist/app.js、dist/collab.js、dist/reports.js、dist/style.css）提前协调修改范围。抽离模块后通过定义好的接口协作。
+- 按主清单的当前任务 ID 和验收条件认领，登记负责人、分支、状态和依赖。优先处理会损害数据、权限和核心流程的缺陷。多人协作时优先独立 worktree 和短期分支，先约定数据库迁移编号、写入协议和冲突处理。
+- **临时工作树治理（用户确认后续清理）：** 多 Agent 临时 worktree 优先集中在明确的临时工作区，不在正式源码目录平铺创建长期副本。发布前登记工作树、核对提交（含 cherry-pick/补丁等价）、保护未提交及未跟踪的有效修改并完成集成与测试。仅对已确认无待合并或未保存成果的工作树使用 `git worktree remove` 清理，不直接删除共享 .git 的主仓库或强制移除脏工作树。保留一个正式开发仓库为目标。当前遗留目录留待发布治理，未授权前不移动或删除。
+- 对共享热点文件（Vue 路由和共享组件、工作区服务、任务契约、调度、同步和打包清单）提前协调修改范围。抽离模块后通过定义好的接口协作。
 - 接口或数据契约变化同步更新使用方和测试。一个 Agent 完成对应模块的提交与验证后，其他 Agent 可以从该提交接续。集成时检查彼此的变更、冲突和回归测试。
-- 每项交接使用版本任务 ID，更新主清单状态及交接表，并在工程路线或任务对应的开发记录中补充分支与提交、完成内容、迁移/接口影响、测试结果、下一项工作和仍需验证的事项。只有满足验收标准才能标记完成；发布后从 CHANGELOG 回链任务 ID，避免重复开发。
+- 每项交接使用主清单任务 ID，更新主清单状态及交接表，并在工程路线或任务对应的开发记录中补充分支与提交、完成内容、迁移/接口影响、测试结果、下一项工作和仍需验证的事项。只有满足验收标准才能标记完成。发布后从 CHANGELOG 回链任务 ID，避免重复开发。
 - 发布前由负责集成的 Agent 汇总验证。稳定发布基于经过测试的提交，保留版本标签。禁止无故强推、重写其他人的提交或清除用户数据。
 
 ## 开发与验证
 
-- 目前为原生 JavaScript 与 Node.js，无需 npm 依赖即可运行核心服务和测试。稳定基线源码要求 Node.js 20+，完整重构分支测试和 SQLite 预览要求 Node.js 24+。新增依赖、TypeScript 与构建工具时同步考虑 macOS 打包、Docker、旧环境升级及可维护性。
-- 回归命令为 `node --test`，提交前执行 `git diff --check`。新测试覆盖本次改动涉及的业务入口、历史数据、重复输入、失败及恢复路径。测试使用独立临时数据目录与模拟微信、钉钉、AI 接口。
-- 开发和迁移测试使用独立端口及数据目录。不得把用户真实任务、会议信息、账号凭据、模型密钥、微信上下文令牌、安装配置或私有数据库写进 Git。
-- 需要在真实工作区进行数据迁移、发送外部消息或调整安全敏感配置时，遵循用户授权及当前工具的权限边界。数据库迁移必须可验证、可恢复。
-- Vue 前端工程化预览位于 `frontend/`，参见 [前端开发说明](frontend/README.md)。前端构建需要 Node.js 24+、`npm ci` 与 `npm run build`（在 frontend 目录执行）。使用 `bash preview/启动预览.command --ui vue` 与同源 SQLite API 联调。提交前执行类型检查、生产构建及后端回归。
-- 今日、近七天、收集箱和四象限复用任务页的编辑与状态变更；清单分类不等于项目归属或消息状态。看板、周计划和模板生成任务应接同一个任务服务。
-- Vue 页面复用 `src/components/` 与全局样式，数据访问经过 `src/api/` 和 `src/stores/`。统一按钮、表单、`UiSelect`、`UiDate`、`UiTime`、任务状态、分页和空状态组件。检查窄屏、长列表、加载错误、焦点及键盘操作。
-- 来源读写规则集中在 `database/intake-service.mjs`，接入端在 `database/workspace-adapters.mjs`。同源会议删除须保留回执，并防止重放建任务。消息状态由实际关联任务和原有回执共同决定，未经对账的历史投影保留待对账。SSE 仅发送变化通知，业务内容通过授权 API 获取。
-- AI 模型配置、功能路由、协议请求构建及报告模板契约集中在 `ai/model-settings.mjs`、`ai/model-protocol.mjs` 与 `ai/report-template.mjs`；沿用稳定版本模板与配置格式，不另造重复路由。SQLite 模型联调只允许显式合成工作区及无密钥本机模拟接口，未正式切换前不得读取真实配置或外发业务素材。新增运行时模块时同步更新 Docker 与 macOS 打包清单。
-- 按领域逐步拆分过大的文件，保持每个模块职责清晰。优先复用已测试的逻辑，不为单一案例叠加所有入口都无法复用的特殊规则。
-- macOS 构建使用 `desktop/macos/build.sh OUTPUT NODE_RUNTIME`，NODE_RUNTIME 应包含可独立运行的 Node.js 和许可证。仅有系统或 Homebrew 的共享库依赖并不能证明安装包可移植。报告实际测试过的 CPU 架构与运行环境。
+- 业务与测试使用 Node.js 24+ 自带的 `node:sqlite`。前端使用 Vue 3、TypeScript、Pinia 和 Vite。在仓库根按需执行 `npm --prefix frontend ci`、`npm --prefix frontend run build`（含类型检查）。涉及构建或运行时模块时核对 `Dockerfile`、`desktop/macos/copy-runtime-modules.sh` 和 `build-rc.sh`。Node 运行时需可独立运行并附许可证，注明实测系统和 CPU 架构。
+- 文件检查用 `git diff --check`。文档变更核对路径、链接、版本和历史编号。代码变更用隔离环境运行 `sh test/isolated.sh node --test`，覆盖正常、边界、失败、重放、并发与恢复。桌面前端先构建再跑 `NIUMA_ROUTER_FORMAL=1 sh test/isolated.sh npm --prefix frontend run test:router-workbench`，不能用静态检查代替实际浏览器验收。
+- 来源读写复用 `database/intake-service.mjs` 和 `workspace-adapters.mjs`。同源会议删除保留回执。消息状态由实际任务和回执共同决定，未对账的历史投影保留待对账。SSE 仅通知变化，内容通过授权 API 读取。
+- 任务筛选、排期、附件和活动复用 `filter-model.ts`、`schedule-model.ts`、`TaskAttachmentsField.vue`、`attachment-commands.ts`、`TaskActivityList.vue`。任务与附件同事务提交，失败清理暂存。保持任务 ID、手工留空、旧协议和旧数据往返兼容。
+- 模型与报告复用 `ai/model-settings.mjs`、`ai/model-protocol.mjs`、`ai/report-template.mjs`、`database/workbench-model-settings.mjs` 及 `frontend/src/api/report-commands.ts`。保存接口不联网，试连需显式触发并只用固定短句。AI 生成先选择材料、确认、核对再应用。听记与项目模型输出先当作候选证据。普通预览禁止真实模型请求和发送。
+- 消息连接状态从授权接口读取。扫码取消只针对本次尝试，忽略迟到结果。保留钉钉手动暂停与退出的区别。听记凭证仅生成时回显，不存浏览器。计划、授权和运行回执分开，发送仅限已授权本人。Router 初始化前清除一次性票据，工作区和设备身份独立。
+- 验证使用独立端口、合成数据和模拟渠道。禁止提交真实任务、会议、令牌、凭据、密钥、安装配置和私有数据库。真实迁移、外发和敏感配置变化按用户授权边界执行。迁移须能预演、对账和回退。备份恢复先在隔离空库预检，同会话明确确认，禁止拿真实库试恢复。
+- 区分同机双进程、两台实体 Mac、模拟微信与本人微信、容器试运行与实际外部模型。每批交接写清验证范围、结果、清理情况和剩余风险。仅改规划不换装、不改版本、不发布。
 
-### v1.4 第五批协作约定
-普通原生表单通过 `workbench/controls/native-picker.ts` 过渡桥复用 `UiSelect/UiSchedulePicker/UiPopover`（保留 native 字段、验证和值事件）；新路由直接使用组件，不新增 DOM 字符串式日程选择器。`components/schedule-picker.css` 从源码同步正式 CSS。项目/看板/排期、归档、报告分页、计划状态使用 `catalog/project-model.ts`、`planning/schedule-model.ts`、`intake-archive.ts`、`reporting/material-model.ts`、`operationLabels.ts`。其余旧事件退出要求见 R14 主清单。工作树清查已登记，不强制清理未集成成果。
+## 后续开发与测试清理（R20-06）
 
-### v1.4 第六批协作约定
-筛选器选项、稳定 ID、表单模型、写入载荷集中在 frontend/src/workbench/planning/filter-model.ts，判定复用 schedule-model.ts，服务继续使用 database/filter-service.mjs。TaskEditor 扩展字段共用 core/task-extras-model.ts 与 TaskExtrasFields.vue，来源确认须保留任务字段与旧协议兼容。报告受控操作共用 frontend/src/api/report-commands.ts；普通预览不得启用正式 AI 请求/发信，正式 AI 仍遵守 prepare → 显式 generate → 核对 → apply。独立 Router 测试命令 npm --prefix frontend run test:router-workbench（先构建）；不能以 SSR、旧入口测试替代新路由真实浏览器验收。
-
-### v1.4 第七批协作约定
-独立 Router 的文件选择由 `TaskAttachmentsField.vue` 管理，统一 `api/attachment-commands.ts` 的暂存/提交/清理契约；附件和任务必须同事务，禁止绕过已有服务直接写文件或表。活动使用 `TaskActivityList.vue` 及共享 activity model。通知与模型设置使用 `NotificationPlanSettings.vue`、`ModelSettings.vue` 及对应类型化 API 命令；独立工作区只保存通知计划，显示无真实发送状态，模型保存不联网、测试需显式触发且仅固定短句。后续仍需迁移正式渠道绑定/发送授权、备份和听记提炼问询后再切换根入口；勿开放真实渠道或共享正式凭据作为测试捷径。详见 R14 第七批清册和交接表。
-
-### v1.4 第八批协作约定
-渠道接入共用 `api/channel-commands.ts`、`ChannelConnectionsSettings.vue`，只从授权 GET `/api/settings/connections` 读取能力与状态；null 表示未启用而非未配置。禁止为验证 UI 连接真实渠道或使用正式绑定。扫码流程只取消自己的尝试 ID，销毁时释放、忽略晚到响应；发送严格限定本人，未知结果先核对，不自动重发。钉钉私有配置 `receiveEnabled` 区分手动暂停与退出，旧无标记文件保持暂停，不自动猜测授权。听记凭证仅生成时回显、不存浏览器本地数据；外部接收与主动拉取不同。报告计划与实际发送授权分离，正式模板校验与签名由现有服务负责。正式根入口尚未切换，后续继续 R14-07/08 及备份、根入口与旧事件退出。
-
-
-### v1.4 第九至十二批协作约定
-听记/项目模型输出仅作证据候选，按当前配置目标与修订复核，模型调用复用 `workbench-model-settings.mjs`，不得绕过既有任务归类规则。备份恢复只用正式授权 API 的空库预检和同会话确认，不写真实库做测试。新路由标题复用 `workbench/core/PageHeading.vue`，不得新增平行头部布局。Router 入口必须先清除一次性票据再初始化路由，正式本地入口使用 `startDesktopCandidate({routed:true})`，旧版回退使用独立程序目录。发布门禁见 R14-10，勿提前改版本/发布/清理 worktree。
+- 开发新功能先核对现有领域服务、操作和组件的职责。优先复用同一业务规则，保持接口小、命名清楚、依赖方向明确。以可读性、可维护性和行为兼容为先，避免平行实现、过度抽象和用压行代替精简。
+- 每轮验证使用独立临时目录和模拟数据，成功、失败或中断均要停止本轮服务并清理自己创建的临时库、附件、浏览器配置与打包中间文件。仅保留必要结论和指定交付物。不得按通配符清空系统临时目录，真实工作区、用户文件、备份和指定回退版本不在清理范围内。
+- 运行测试优先用 `sh test/isolated.sh node --test` 或 `sh test/isolated.sh npm --prefix frontend run test:fieldwork`，由脚本清理本轮私有临时目录。指定到目录外的截图、测试包和容器须另行核对清理。

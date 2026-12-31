@@ -1,5 +1,6 @@
+import {isOpenStatus} from './task-contract.mjs';
+import {jsonDigest as hash} from './workspace-values.mjs';
 import {salesTools,salesRead,salesSubmit,requireAssignment} from './sales-agent.mjs';
-import {createHash} from 'node:crypto';
 import {inTransaction} from './sqlite.mjs';
 import {createWorkspaceAdapters} from './workspace-adapters.mjs';
 import {str,int,day,enumOf,tool,taskFields,pick,paramsFor} from './tool-schema.mjs';
@@ -50,7 +51,6 @@ const writeReceipt=entity({version,id:string,number,revision:number,status,repla
 for(const [name,spec] of Object.entries(definitions))spec.outputSchema=outputs[name]??writeReceipt;
 const salesDefinitions=salesTools(write);
 Object.assign(definitions,salesDefinitions);
-const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const problem=code=>{throw Object.assign(Error(code),{agentCode:code});};
 function response(value,isError=false){
   const structuredContent={version:1,...value};
@@ -60,7 +60,7 @@ function paginate(rows,{offset=0,limit=20}){
   const items=rows.slice(offset,offset+limit);
   return {items,total:rows.length,nextOffset:offset+items.length<rows.length?offset+items.length:null};
 }
-export function createAgentTools(db,{tasks,catalog,reports,reminders,notificationSettings,sales},clock=Date.now){
+export function createAgentTools(db,{tasks,catalog,reports,reminders,notificationSettings,sales,employeeActive=()=>true},clock=Date.now){
   const adapters=createWorkspaceAdapters(db,{clock});
   const sources=db.prepare('SELECT DISTINCT source_kind kind FROM task_sources WHERE task_id=? ORDER BY source_kind');
   const receipt=db.prepare("SELECT detail_json FROM audit_logs WHERE id=? AND operation='agent_write_v1'");
@@ -72,6 +72,7 @@ export function createAgentTools(db,{tasks,catalog,reports,reminders,notificatio
   }
   function read(grant,name,a){
     const projectId=grant.sales?.projectId||undefined;
+    if(name==='list_assignments'&&!employeeActive())problem('NOT_ALLOWED');
     if(Object.hasOwn(salesDefinitions,name))return salesRead(sales,grant,name,a);
     if(name==='list_tasks'){
       for(const date of [a.from,a.until]){
@@ -120,6 +121,7 @@ export function createAgentTools(db,{tasks,catalog,reports,reminders,notificatio
       return {...previous.receipt,replayed:true};
     }
     if(name==='submit_assignment'){
+      if(!employeeActive())problem('NOT_ALLOWED');
       const result=salesSubmit(sales,grant,a);
       db.prepare("INSERT INTO audit_logs VALUES(?,'agent_write_v1','assignment',?,?,?)")
         .run(id,result.id,clock(),JSON.stringify({agent,name,signature,receipt:result}));
@@ -146,7 +148,7 @@ export function createAgentTools(db,{tasks,catalog,reports,reminders,notificatio
       const current=tasks.getByNumber(a.number);
       if(!current||current.deletedAt!==null||projectId&&current.projectId!==projectId)problem('NOT_FOUND');
       if(current.revision!==a.expectedRevision)problem('REVISION_CONFLICT');
-      if(!['todo','doing','waiting'].includes(current.status))problem('TASK_NOT_OPEN');
+      if(!isOpenStatus(current.status))problem('TASK_NOT_OPEN');
       const options={actor:'mcp:'+agent,expectedRevision:a.expectedRevision};
       if(name==='assign_task'){
         if(!a.projectId&&!a.listId)problem('INVALID_INPUT');

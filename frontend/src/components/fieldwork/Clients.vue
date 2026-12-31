@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TaskLink from '../TaskLink.vue'
 import {computed,ref} from 'vue'
 import {edit,errorMessage,projectLink,type Entry} from '../../api/fieldwork'
 import {useWorkspace} from '../../stores/workspace'
@@ -42,10 +43,10 @@ async function unlink(){
       <section>
         <h3>最近进展</h3>
         <p v-if="!project.timeline.length">记录到项目或任务的进展会出现在这里。</p>
-        <RouterLink v-for="(row,i) in project.timeline.slice(0,more?40:4)" :key="row.id+i"
+        <TaskLink v-for="(row,i) in project.timeline.slice(0,more?40:4)" :key="row.id+i"
           :to="destination(row)">
-          <time :title="row.date">{{row.date.slice(5)}}</time><b>{{row.label}}</b><span>{{row.title}}</span>
-        </RouterLink>
+          <time :title="row.date">{{row.date.slice(5)}}</time><b>{{row.label}}</b><span>{{row.title}}</span><Icon name="right"/>
+        </TaskLink>
         <button class="link" v-if="project.timeline.length>4" @click="more=!more">{{more?'收起':'更多进展'}}</button>
       </section>
       <section>
@@ -80,8 +81,15 @@ time,p{color:var(--muted);font-size:12px}p{line-height:1.7;white-space:pre-wrap;
 h3{margin:0 0 8px;font-size:14px}
 .story-content{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:20px;padding:14px 18px;border-top:1px solid var(--line)}
 section+section{border-left:1px solid var(--line);padding-left:18px}
-a{display:grid;grid-template-columns:42px auto 1fr;gap:10px;padding:7px 0;color:var(--text);text-decoration:none;line-height:1.55}
-a b{font-size:12px;color:var(--accent)}a:hover,summary:hover,.link:hover{color:var(--focus)}
+[open] summary .next{display:none}
+[open] summary time{margin-left:auto}
+summary{border-radius:10px}
+summary:hover,summary:focus-visible,a:hover,a:focus-visible{background:var(--active)}
+summary:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+a{display:grid;grid-template-columns:40px auto minmax(0,1fr) 14px;align-items:baseline;gap:9px;border-radius:8px;margin-inline:-8px;padding:9px 8px;color:var(--text);text-decoration:none;line-height:1.55}
+a b{font-size:12px;color:var(--accent)}a svg{color:var(--muted);align-self:center;width:14px}a:is(:hover,:focus-visible) svg,.link:hover{color:var(--accent)}
+a time{font-variant-numeric:tabular-nums}
+@container(max-width:460px){a{grid-template-columns:40px minmax(0,1fr) 14px;row-gap:4px}a span{grid-column:1/3}a svg{grid-row:1/3;grid-column:3}}
 .link{padding:7px 10px 5px 0;font-size:12px;border:0;color:var(--accent);background:none;cursor:pointer}.quiet{color:var(--muted)}
 @container(max-width:620px){.story-content{grid-template-columns:minmax(0,1fr)}section+section{border:0;padding:0}.next{flex-basis:100%}}
 </style>

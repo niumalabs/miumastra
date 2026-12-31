@@ -1,3 +1,5 @@
+import {historicalClient} from '../frontend/checks/legacy-client.mjs'
+import {loadClassicModels} from '../frontend/checks/classic-models.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -15,8 +17,9 @@ function workspace(code) {
   const context=createContext({document,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},
     crypto:webcrypto,TextEncoder,TextDecoder,Blob,assert,clearTimeout(){},setTimeout(){},setInterval(){},
     change(id,value){for(const fn of handlers.get('change')??[]) fn({target:{id,value,dataset:{}}});}});
+  loadClassicModels(context);
   for(const name of ['intake-rules','app','advanced','planner','reports','collab','hearing','private']) {
-    runInContext(readFileSync(new URL('../dist/'+name+'.js',import.meta.url),'utf8'),context);
+    runInContext(historicalClient(name+'.js'),context);
   }
   return runInContext(code,context);
 }

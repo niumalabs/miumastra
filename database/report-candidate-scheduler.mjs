@@ -1,6 +1,6 @@
+import {isTime} from './workspace-values.mjs';
 // Candidate-only scheduling: there is deliberately no transport or draft-save capability.
 import {reportWindows} from './report-window.mjs';
-const isTime=value=>typeof value==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 
 export function createReportCandidateScheduler({worker,clock=Date.now,dailyTime='22:00',weeklyTime='22:00',weeklyDay=0,graceMinutes=10,readPolicy}={}) {
   if(typeof worker?.generate!=='function'||typeof clock!=='function'||

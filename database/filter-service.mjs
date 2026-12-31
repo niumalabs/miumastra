@@ -1,7 +1,7 @@
+import {validDay,fail} from './workspace-values.mjs';
 import {randomUUID} from 'node:crypto';
 import {inTransaction} from './sqlite.mjs';
 
-const fail=(status,message)=>{throw Object.assign(Error(message),{status})};
 const validObject=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 function text(value,max,label,required=false){
   if(typeof value!=='string'||value.length>max||value.includes('\0')||required&&!value.trim())fail(400,label+'无效');
@@ -9,9 +9,7 @@ function text(value,max,label,required=false){
 }
 function date(value){
   if(value==='')return value;
-  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||value<'1900-01-01'||value>'9999-12-31')fail(400,'筛选日期无效');
-  const parsed=Date.parse(value);
-  if(!Number.isFinite(parsed)||new Date(parsed).toISOString().slice(0,10)!==value)fail(400,'筛选日期无效');
+  if(!validDay(value)||value<'1900-01-01')fail(400,'筛选日期无效');
   return value;
 }
 function choice(value,options,label){if(!options.includes(value))fail(400,label+'无效');return value;}

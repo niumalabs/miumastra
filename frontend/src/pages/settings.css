@@ -112,8 +112,6 @@
 #classic-preferences-form{margin-top:16px;padding-block:0}
 .settings-row{padding:16px 0;gap:16px;cursor:pointer;font-weight:520;line-height:1.5}
 .settings-row:first-child{border-top:0}
-.settings-row input:not([type=checkbox]){max-width:245px}
-.settings-row input[aria-invalid=true]{border-color:var(--red)}
 .backup-advanced{border:1px solid var(--setting-divider);border-radius:13px;background:var(--setting-surface)}
 .backup-advanced>summary{display:flex;gap:9px;align-items:center;padding:14px 18px;color:var(--text);font-weight:600;font-size:14px}
 .backup-advanced>summary span{font-size:12px;font-weight:400;color:var(--muted)}
@@ -139,8 +137,6 @@
   .settings-pane :deep(.settings-title){font-size:17px;gap:7px}
   .settings-pane :deep(.settings-title>svg){width:18px;height:18px}
   .settings-pane :deep(.ui-button){padding-inline:9px}
-  .workspace-name{align-items:stretch;flex-direction:column;gap:6px}
-  .workspace-name input:not([type=checkbox]){max-width:none}
   .backup-advanced>summary{padding:12px;gap:6px;font-size:13px}
 }
 @media(max-width:660px),(max-height:460px){

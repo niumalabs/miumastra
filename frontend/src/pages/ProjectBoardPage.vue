@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import {useContext} from '../components/fieldwork/useContext'
+import TaskContext from '../components/TaskContext.vue'
+import {boardStages as stages} from '../../../database/task-contract.mjs'
+import {useTaskOrders} from '../components/fieldwork/useTaskOrders'
+import TaskResultLink from '../components/fieldwork/TaskResultLink.vue'
 import {projectLink} from '../api/fieldwork'
 import { useConfirm } from '../components/use-confirm'
 const confirmAction = useConfirm()
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
-import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, reactive, ref } from 'vue'
 import { RouterLink,useRoute,useRouter } from 'vue-router'
 import { api } from '../api/client'
-import type { CatalogEntry,ProjectInput,Task,TaskInput,TaskStatus } from '../api/types'
+import type { CatalogEntry,ProjectInput,Task,TaskStatus } from '../api/types'
 import { statusLabels,useWorkspace } from '../stores/workspace'
 import { usePreferences } from '../stores/preferences'
 import { catalogTasks,boardTaskScope,groupBoardTasks } from '../workbench/catalog/project-model'
@@ -16,22 +19,20 @@ import { overdueAt } from '../composables/task-focus'
 import UiButton from '../components/UiButton.vue'
 import UiSelect from '../components/UiSelect.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
-import TaskEditor from '../components/TaskEditor.vue'
-import type {AttachmentDraft} from '../api/attachment-commands'
+import {showTaskKey} from '../composables/task-details'
 import ProjectEditor from '../components/ProjectEditor.vue'
 
 const store=useWorkspace(),route=useRoute(),router=useRouter(),preferences=usePreferences()
-const stages=['todo','doing','waiting','done'] as const
 type Stage=typeof stages[number]
 const glyph:Record<Stage,string>={todo:'inbox',doing:'clock',waiting:'note',done:'checkcircle'}
 const options=stages.map(value=>({value,label:statusLabels[value]}))
 const value=(key:string)=>typeof route.query[key]==='string'?route.query[key] as string:'*'
-const {data:collaboration}=useContext('board')
+const {delivered,collaboration}=useTaskOrders()
 const labels:Record<string,string>={offered:'待接单',accepted:'协作中',submitted:'待审核',rework:'待补充'}
 const ongoing=computed(()=>{
  const rows=new Map<string,{id:string;label:string;project:string}[]>()
  for(const r of collaboration.value?.assignments||[]){
-   if(!r.taskId||!labels[r.phase])continue
+   if(!r.taskId||r.hasDelivery||!labels[r.phase])continue
    const group=rows.get(r.taskId)||[]
    group.push({id:r.id,label:labels[r.phase],project:r.projectId})
    rows.set(r.taskId,group)
@@ -43,8 +44,9 @@ const list=computed(()=>value('list'))
 const mobile=ref<Stage>('todo')
 const dragged=ref<string|null>(null)
 const hovered=ref<Stage|null>(null)
-const editor=ref<{kind:'task';task?:Task}|{kind:'project';project?:CatalogEntry}|null>(null)
-const board=ref<HTMLElement>(),dialog=ref<HTMLDialogElement>()
+const editor=ref<{project?:CatalogEntry}|null>(null)
+const showTask=inject(showTaskKey)!
+const board=ref<HTMLElement>()
 const pageSize=12
 const limits=reactive({todo:pageSize,doing:pageSize,waiting:pageSize,done:pageSize})
 const newTitles=reactive({todo:'',doing:'',waiting:'',done:''})
@@ -111,24 +113,24 @@ function drop(event:DragEvent,stage:Stage) {
   clearDrag()
   if(task)void move(task,stage)
 }
-function openEditor(value:NonNullable<typeof editor.value>){
-  if(store.busy||store.editing)return
-  editor.value=value;store.editing=true;store.tell('')
-  if(value.kind==='task')void nextTick(()=>{dialog.value?.showModal();dialog.value?.querySelector<HTMLInputElement>('input[required]')?.focus()})
+function createTask(){
+  showTask({mode:'create',projectId:project.value==='*'?undefined:project.value,listId:list.value==='*'?undefined:list.value})
 }
-function close(){dialog.value?.close();editor.value=null;store.editing=false}
+function editProject(project?:CatalogEntry){
+  if(store.busy||store.editing)return
+  editor.value={project}
+  store.editing=true
+  store.tell('')
+}
+function close(){editor.value=null;store.editing=false}
 function cancel(){if(!store.busy){close();void store.refresh(true,true)}}
 onBeforeUnmount(()=>{if(editor.value)close()})
-async function saveTask(input:TaskInput,attachments?:AttachmentDraft){
-  const value=editor.value
-  if(value?.kind!=='task')return
-  await store.write(()=>value.task?api.updateTask(value.task,input,attachments):api.createTask(input,attachments),value.task?'任务已保存。':'任务已创建。',close)
-}
 async function saveProject(input:ProjectInput){
   const current=editor.value
-  if(current?.kind!=='project')return
+  if(!current)return
   let projectId=current.project?.id??''
-  const saved=await store.write(async()=>{const response=current.project?await api.updateProject(current.project.id,input):await api.createProject(input);projectId=response.project.id},current.project?'项目已保存。':'项目已创建。',close)
+  const saved=await store.write(()=>api.saveProject(input,current.project?.id),
+    current.project?'项目已保存。':'项目已创建。',({project})=>{projectId=project.id;close()})
   if(saved&&projectId&&!current.project){void router.replace({query:{project:projectId}})}
 }
 async function assign(useAi=false){
@@ -154,7 +156,6 @@ function dateLabel(date:string){
 }
 function listLabel(task:Task){return list.value==='*'?(listIndex.value.get(task.listId??'')?.name||'收集箱'):''}
 function projectLabel(task:Task){return project.value==='*'&&task.projectId?projectIndex.value.get(task.projectId)??'':''}
-const taskEditor = ref<InstanceType<typeof TaskEditor>>()
 </script>
 
 <template>
@@ -162,17 +163,17 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
     <WorkspaceHeader class="board-heading" kind="board" title="项目看板" :project-status="currentProject?(currentProject.status||'active'):undefined"
       :project-name="currentProject?.name" :icon="currentProject?.icon"
       :summary="project==='*'?'共 '+rows.length+' 项任务':currentProject?.name||(project?'项目已不可用':'未分配项目')">
-      <UiButton variant="primary" :disabled="store.busy||store.editing" @click="openEditor({kind:'task'})"><WorkspaceIcon name="plus"/>新建任务</UiButton>
+      <UiButton variant="primary" :disabled="store.busy||store.editing" @click="createTask()"><WorkspaceIcon name="plus"/>新建任务</UiButton>
     </WorkspaceHeader>
     <div class="board-tools">
       <UiSelect class="board-filter" label="项目" :model-value="project" :options="[{value:'*',label:'全部项目'},{value:'',label:'未分配项目'},...projects.map(item=>({value:item.id,label:item.name}))]" :disabled="store.busy||store.editing" @update:model-value="setFilter('project',$event)" />
       <UiSelect class="board-filter" label="清单" :model-value="list" :options="[{value:'*',label:'全部清单'},{value:'',label:'收集箱'},...lists.map(item=>({value:item.id,label:item.name}))]" :disabled="store.busy||store.editing" @update:model-value="setFilter('list',$event)" />
       <div class="board-actions">
-        <UiButton :disabled="store.busy||store.editing" @click="openEditor({kind:'project'})"><WorkspaceIcon name="plus"/>新建项目</UiButton>
+        <UiButton :disabled="store.busy||store.editing" @click="editProject()"><WorkspaceIcon name="plus"/>新建项目</UiButton>
         <UiButton v-if="allowAssign" :disabled="store.busy||store.editing" @click="assign()"><WorkspaceIcon name="layers"/>归类未分配任务</UiButton>
         <UiButton v-if="allowAssign&&store.data?.projectAi" :disabled="store.busy||store.editing" @click="assign(true)">AI 辅助归类</UiButton>
         <RouterLink v-if="currentProject" class="ui-button" :to="{name:'projects',query:{project:currentProject.id}}">项目概要</RouterLink>
-        <UiButton v-if="currentProject" :disabled="store.busy||store.editing" @click="openEditor({kind:'project',project:currentProject})"><WorkspaceIcon name="edit"/>编辑项目</UiButton>
+        <UiButton v-if="currentProject" :disabled="store.busy||store.editing" @click="editProject(currentProject)"><WorkspaceIcon name="edit"/>编辑项目</UiButton>
       </div>
     </div>
     <div v-if="assignmentTip&&project===''" class="board-tools board-assignment"><span role="status">{{ assignmentTip }}</span><UiButton v-if="assignment?.batchId" :disabled="store.busy||store.editing" @click="undo">撤销本次归类</UiButton></div>
@@ -189,19 +190,16 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
         <p v-if="!lane.items.length" class="board-lane-empty">暂无任务</p>
         <article v-for="task in lane.items.slice(0,limits[lane.stage])" :key="task.id" class="board-task-card" :class="{'board-card-dragging':dragged===task.id}" :data-task-number="task.number" :draggable="!store.busy&&!store.editing" @dragstart="startDrag($event,task)" @dragend="clearDrag">
           <div class="board-card-head">
-            <button type="button" class="board-task-title" :title="task.title" :aria-label="task.title" :disabled="store.busy||store.editing" @click="openEditor({kind:'task',task})"><strong><span v-if="task.title.startsWith('【跟进引导】')" class="board-follow-up" aria-hidden="true">跟进</span>{{ task.title.replace(/^【跟进引导】\s*/, '') || task.title }}</strong></button>
+            <button type="button" class="board-task-title" :title="task.title" :aria-label="task.title" :disabled="store.busy||store.editing" @click="showTask(task.id)"><strong><span v-if="task.title.startsWith('【跟进引导】')" class="board-follow-up" aria-hidden="true">跟进</span>{{ task.title.replace(/^【跟进引导】\s*/, '') || task.title }}</strong></button>
             <span class="board-stage-pill" :title="'更改状态：'+statusLabels[lane.stage]"><WorkspaceIcon :name="glyph[lane.stage]"/><UiSelect class="board-status-control" :label="task.title+'的状态'" :model-value="lane.stage" :options="options" :disabled="store.busy||store.editing" @update:model-value="move(task,$event)" /></span>
           </div>
-          <div class="coordination" v-if="ongoing.has(task.id)||task.status==='waiting'">
-            <span v-if="task.status==='waiting'">等待反馈</span>
+          <div class="coordination" v-if="delivered.has(task.id)||ongoing.has(task.id)">
+            <TaskResultLink v-if="delivered.has(task.id)" :disabled="store.busy||store.editing" @click="showTask(task.id)"/>
             <RouterLink v-for="job in ongoing.get(task.id)" :key="job.id" :to="projectLink(job.project,job.id)">{{job.label}} ›</RouterLink>
           </div>
           <div v-if="projectLabel(task)||listLabel(task)||dateFor(task)" class="board-task-footer">
-            <div class="board-task-meta">
-              <span v-if="projectLabel(task)" class="board-meta-label board-meta-project" :title="'项目：'+projectLabel(task)"><WorkspaceIcon name="layers"/><span>{{ projectLabel(task) }}</span></span>
-              <span v-if="listLabel(task)&&listLabel(task)!==projectLabel(task)" class="board-meta-label board-meta-list" :title="'清单：'+listLabel(task)"><i :style="{background:listIndex.get(task.listId??'')?.color}"/><span>{{ listLabel(task) }}</span></span>
-            </div>
-            <time v-if="dateFor(task)" class="board-meta-date" :class="{'is-overdue':overdueAt(task,store.minute)}" :datetime="dateFor(task)!" :title="(task.dueDate?'截止 ':'开始 ')+dateFor(task)"><WorkspaceIcon name="calendar"/>{{ dateLabel(dateFor(task)!) }} {{ task.dueDate?task.dueTime:task.startTime }}</time>
+            <TaskContext :project="projectLabel(task)" :list="listLabel(task)" />
+            <time v-if="dateFor(task)" class="board-meta-date" :class="{'is-overdue':overdueAt(task,store.minute)}" :datetime="dateFor(task)!" :title="(task.dueDate?'截止 ':'开始 ')+dateFor(task)">{{task.dueDate?'截止':'开始'}} {{ dateLabel(dateFor(task)!) }} {{ task.dueDate?task.dueTime:task.startTime }}</time>
           </div>
         </article>
         <div v-if="lane.items.length>pageSize" class="board-more">
@@ -210,11 +208,7 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
         </div>
       </section>
     </div>
-    <dialog ref="dialog" class="classic-dialog board-dialog" aria-label="任务详情" @cancel.prevent="taskEditor ? taskEditor.requestCancel() : cancel">
-      <p v-if="store.error&&editor?.kind==='task'" role="alert" class="workspace-notice is-error">{{ store.notice }}</p>
-      <TaskEditor ref="taskEditor" @deleted="close" v-if="editor?.kind==='task'" :task="editor.task" :project-id="project==='*'?undefined:project" :list-id="list==='*'?undefined:list" @save="saveTask" @cancel="cancel"/>
-    </dialog>
-    <ProjectEditor v-if="editor?.kind==='project'" :project="editor.project" :busy="store.busy" @save="saveProject" @cancel="cancel"><template #error><span v-if="store.error" class="workspace-notice is-error">{{ store.notice }}</span></template></ProjectEditor>
+    <ProjectEditor v-if="editor" :project="editor.project" :busy="store.busy" @save="saveProject" @cancel="cancel"><template #error><span v-if="store.error" class="workspace-notice is-error">{{ store.notice }}</span></template></ProjectEditor>
   </section>
 </template>
 <style scoped>
@@ -256,13 +250,12 @@ const taskEditor = ref<InstanceType<typeof TaskEditor>>()
 .board-stage-pill :deep(.ui-popover){width:32px;height:24px;display:block}.board-stage-pill :deep(.ui-popover>span:first-child){position:absolute!important;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
 .board-stage-pill :deep(.picker-trigger){width:32px;height:24px;min-height:24px;padding:2px 4px;display:flex;justify-content:flex-end;border:0;background:transparent;color:inherit;border-radius:6px}
 .board-stage-pill :deep(.picker-trigger>span:first-child){position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}.board-stage-pill :deep(.picker-panel){min-width:92px;z-index:4}.board-stage-pill :deep(.picker-chevron){font-size:10px}
-.board-task-footer{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:7px;color:var(--muted);font-size:11px}.board-task-meta{display:flex;min-width:0;gap:7px;overflow:hidden}.board-meta-label{display:inline-flex;align-items:center;gap:3px;min-width:0}.board-meta-label>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.board-meta-project{color:#c3bfd8}.board-meta-label svg,.board-meta-date svg{width:10px;height:10px;flex:none}.board-meta-list i{width:5px;height:5px;border-radius:50%;background:var(--accent);flex:none}
+.board-task-footer{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:7px;color:var(--muted);font-size:11px}
 .board-meta-date{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;flex:none;margin-inline-start:auto}.board-meta-date.is-overdue{color:#ffa5a9}
 .board-lane-empty{padding:10px 2px 5px;font-size:12px;color:var(--muted)}.board-more{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
-.board-dialog{width:min(720px,calc(100vw - 28px));padding:0}.board-dialog :deep(.editor-panel){position:static;border:0;background:none}
 @container lane (max-width:255px){
   .board-task-footer{flex-wrap:wrap;gap:5px}
-  .board-task-meta{width:100%}
+  .task-context{width:100%}
   .board-meta-date{margin-inline-start:0}
   .board-task-card{padding:8px}
 }

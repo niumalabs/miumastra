@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReportStatus from '../components/fieldwork/ReportStatus.vue'
 import LongReports from '../components/fieldwork/LongReports.vue'
 import UiPopover from '../components/UiPopover.vue'
 import CoreIcon from '../workbench/core/CoreIcon.vue'
@@ -12,23 +13,18 @@ import type { ReportKind, Review } from '../api/types'
 import { today, useWorkspace } from '../stores/workspace'
 import UiButton from '../components/UiButton.vue'
 import WeeklyPanel from '../components/sales/WeeklyPanel.vue'
-import UiDate from '../components/UiDate.vue'
+import UiSchedulePicker from '../components/UiSchedulePicker.vue'
 import UiSelect from '../components/UiSelect.vue'
 import { useConfirm } from '../components/use-confirm'
 import WechatSendForm from '../components/WechatSendForm.vue'
-import {channelApi,type ChannelConnections} from '../api/channel-commands'
+import {useChannelConnections} from '../composables/useChannelConnections'
 
 const store = useWorkspace()
 const route = useRoute()
 const router = useRouter()
 const draft = ref('')
-const connections=ref<ChannelConnections|null>(null),sendText=ref(''),sending=ref(false)
-let connectionEpoch=0
-async function loadChannels(){
-  const ticket=++connectionEpoch
-  try{const result=await channelApi.read();if(ticket===connectionEpoch)connections.value=result}
-  catch{if(ticket===connectionEpoch)connections.value=null}
-}
+const {connections,loadChannels}=useChannelConnections()
+const sendText=ref(''),sending=ref(false)
 watch(()=>store.generation,()=>void loadChannels(),{immediate:true})
 function closeSend(){if(store.busy)return;sendText.value='';sending.value=false;store.editing=false;void loadChannels()}
 async function openSend(){
@@ -57,6 +53,7 @@ const canUseAi=computed(()=>store.data?.report.manualAi===true)
 const destination=computed(()=>generation.value?.plan.destination)
 const reportContext=():ReportContext=>({kind:store.kind,day:store.day,expectedRevision:revision.value})
 const kindOptions=[['daily','日报'],['weekly','周报'],['month','月报'],['quarter','季报'],['year','年报']].map(([value,label])=>({value,label}))
+const reportStatus=ref<InstanceType<typeof ReportStatus>>()
 const extended=ref(''),audience=ref('draft'),long=ref<InstanceType<typeof LongReports>>()
 const audiences=computed(()=>(extended.value?[]:[{label:'日常草稿',value:'draft'}]).concat(
   [['owner','个人复盘'],['lead','领导汇报'],['team','部门汇报'],['client','客户项目'],['custom','自定义模板']].map(([value,label])=>({value,label}))))
@@ -64,8 +61,7 @@ const selectedPeriod=computed(()=>extended.value||(store.kind==='daily'?'day':'w
 async function chooseKind(kind:string){
   if(kind===(extended.value||store.kind)||long.value&&!await long.value.changeView())return
   if(kind==='daily'||kind==='weekly'){
-    await selectPeriod(kind,selectedDay.value)
-    extended.value=''
+    if(await selectPeriod(kind,selectedDay.value))extended.value=''
   }else{
     if(audience.value==='draft')audience.value='owner'
     extended.value=kind
@@ -73,8 +69,13 @@ async function chooseKind(kind:string){
 }
 async function chooseAudience(value:string){
   if(value===audience.value||long.value&&!await long.value.changeView())return
-  if(value==='draft')await selectPeriod(store.kind,selectedDay.value)
+  if(value==='draft'&&!await selectPeriod(store.kind,selectedDay.value))return
   audience.value=value
+}
+async function showDaily(day:string){
+  if(selectedPeriod.value==='day'&&selectedDay.value===day)return
+  if(long.value&&!await long.value.changeView())return
+  if(await selectPeriod('daily',day))extended.value=''
 }
 const selectedDay = ref(store.day)
 const materials = computed(() => store.data?.report.materials)
@@ -102,6 +103,7 @@ async function selectPeriod(kind: ReportKind, day: string) {
   if (await store.setPeriod(kind, day)) {
     selectedDay.value = store.day
     await router.replace({ query: { kind, day } })
+    return true
   } else {
     selectedDay.value = store.day
   }
@@ -115,7 +117,7 @@ function appendChanges(text:string,tokens:string[]){
   void nextTick(()=>{if(reportText.value)reportText.value.scrollTop=reportText.value.scrollHeight})
 }
 function clearDirty() { salesSelection.value=[]; dirty.value = false; store.editing = false }
-onBeforeUnmount(() => { connectionEpoch++;if (dirty.value||generation.value||generationWorking.value||sending.value) clearDirty() })
+onBeforeUnmount(() => { if (dirty.value||generation.value||generationWorking.value||sending.value) clearDirty() })
 const saveHint=/Mac|iPhone|iPad/.test(navigator.platform)?'⌘ S':'Ctrl S'
 const writingLocked=computed(()=>store.busy||generationWorking.value||!!generation.value)
 const selectionSize=ref(0)
@@ -147,6 +149,15 @@ async function save() {
   if(!dirty.value||writingLocked.value)return
   await store.write(() => api.saveReport(store.kind, store.day, draft.value, revision.value,salesSelection.value), '报告草稿已保存。', clearDirty)
 }
+async function writeBody(operation:()=>Promise<ReportBodyResult>,generated=false) {
+  let state:ReportBodyResult['state']|undefined
+  const ok=await store.write(operation,generated?'已应用报告建议。':'正文操作已完成。',result=>{
+    state=result.state
+    applyBody(result)
+    if(generated)closeGeneration(true)
+  })
+  if(ok&&state&&store.online)store.tell(reportBodyNotice(state,generated||canUseAi.value))
+}
 function applyBody(result:ReportBodyResult) {
   draft.value=result.report?.body??''
   revision.value=result.report?.revision??0
@@ -154,9 +165,7 @@ function applyBody(result:ReportBodyResult) {
 }
 async function updateBody(action:'refresh'|'undo') {
   if(dirty.value||store.busy||generationWorking.value)return
-  let result:ReportBodyResult|undefined
-  const ok=await store.write(async()=>{result=await api.updateReportBody(reportContext(),action)},'正文操作已完成。',()=>{if(result)applyBody(result)})
-  if(ok&&result&&store.online)store.tell(reportBodyNotice(result.state,canUseAi.value))
+  await writeBody(()=>api.updateReportBody(reportContext(),action))
 }
 function closeGeneration(applied=false) {
   const g=generation.value
@@ -211,9 +220,7 @@ async function generate(){
 async function applyGeneration(){
   const plan=generation.value?.plan
   if(!plan||!generationOutput.value||generationWorking.value||store.busy)return
-  let result:ReportBodyResult|undefined
-  const ok=await store.write(async()=>{result=await api.applyReport(plan.token)},'已应用报告建议。',()=>{if(result)applyBody(result);closeGeneration(true)})
-  if(ok&&result&&store.online)store.tell(reportBodyNotice(result.state,true))
+  await writeBody(()=>api.applyReport(plan.token),true)
 }
 async function localGeneration(){
   if(generationWorking.value)return
@@ -251,14 +258,18 @@ watch(() => route.query, () => {
 
 <template>
   <section class="page legacy-reports">
-    <WorkspaceHeader v-show="!focused&&!generation&&!sending" title="工作汇报" summary="按周期汇总进展、成果和下一步" kind="reports" :scene="store.kind==='weekly'?'weekly':'reports'"><UiButton v-if="audience==='draft'" :disabled="dirty||store.busy||isCurrent" @click="selectPeriod(store.kind,today())">当前周期</UiButton></WorkspaceHeader>
-    <div v-show="!focused&&!generation&&!sending" class="period-bar">
+    <WorkspaceHeader v-show="!focused&&!generation&&!sending" title="工作汇报" summary="按周期汇总进展、成果和下一步" kind="reports" :scene="store.kind==='weekly'?'weekly':'reports'"><UiButton v-if="audience==='draft'&&store.kind==='weekly'" :disabled="dirty||store.busy||isCurrent" @click="selectPeriod(store.kind,today())">当前周期</UiButton></WorkspaceHeader>
+    <div v-show="!focused&&!generation&&!sending" class="period-bar" :class="{'has-range':audience==='draft'}">
       <UiSelect label="报告类型" :model-value="extended||store.kind" :options="kindOptions" :disabled="dirty||store.busy||long?.busy" @update:model-value="chooseKind" />
-      <UiDate label="报告日期" v-model="selectedDay" :clearable="false" :disabled="dirty||store.busy||long?.dirty||long?.busy" @update:model-value="audience==='draft'&&selectPeriod(store.kind, selectedDay)" />
-      <UiSelect label="汇报对象" :model-value="audience" :options="audiences" :disabled="dirty||store.busy||long?.busy" @update:model-value="chooseAudience"/>
+      <UiSchedulePicker kind="date" label="报告日期" v-model="selectedDay" :clearable="false" :disabled="dirty||store.busy||long?.dirty||long?.busy" @update:model-value="audience==='draft'&&selectPeriod(store.kind, selectedDay)" />
+      <div class="audience-picker">
+        <UiSelect label="汇报对象" :model-value="audience" :options="audiences" :disabled="dirty||store.busy||long?.busy" @update:model-value="chooseAudience"/>
+        <UiButton v-if="audience!=='draft'||canUseAi" :disabled="store.busy||dirty||long?.busy||!(long||reportStatus)?.ready" @click="(long||reportStatus)?.open()">编辑要求</UiButton>
+      </div>
       <div v-if="audience==='draft'" class="report-range"><span class="muted">统计周期</span><strong>{{ periodText }}</strong></div>
+      <ReportStatus ref="reportStatus" :period="selectedPeriod" :date="selectedDay" :draft="audience==='draft'&&canUseAi" :locked="dirty||store.busy||!!long?.busy" @daily="showDaily"/>
     </div>
-    <LongReports v-if="audience!=='draft'" :key="selectedPeriod+audience" ref="long" :period="selectedPeriod" :date="selectedDay" :audience="audience"/>
+    <LongReports v-if="audience!=='draft'" :key="audience" ref="long" :label="audiences.find(a=>a.value===audience)?.label||audience" :period="selectedPeriod" :date="selectedDay" :audience="audience"/>
     <template v-else>
     <div v-show="!generation" class="report-columns" :class="{'is-focused':focused||sending}" @keydown.esc="!$event.isComposing && (sending?closeSend():focused&&toggleFocus())">
     <section id="report-materials" class="content-panel">
@@ -384,15 +395,22 @@ watch(() => route.query, () => {
 .waiting{display:grid;place-content:center;text-align:center;font-size:13px}
 .waiting strong{color:var(--text);font-size:15px}
 @media(max-width:840px){.pair{grid-template-columns:minmax(0,1fr)}.pair .passage{min-height:0;max-height:29dvh}.passage,.waiting{padding:12px}}
-.period-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:14px;align-items:end;padding:18px;border:1px solid var(--line);background:var(--surface);border-radius:var(--radius)}
+.period-bar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.45fr);gap:14px;align-items:end;padding:18px;border:1px solid var(--line);background:var(--surface);border-radius:var(--radius)}
+.period-bar.has-range{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(230px,1.45fr) minmax(226px,1.25fr)}
+.audience-picker{display:grid;min-width:0;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:9px}
+.audience-picker .ui-button{min-height:40px;padding:6px 12px;font-size:13px}
+.audience-picker>:only-child{grid-column:1/-1}
 .report-range{display:grid;gap:10px;min-width:0;padding-bottom:8px}.report-range strong{overflow-wrap:anywhere;font-size:14px}
 .report-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:16px}.report-columns>#report-materials{grid-column:1;grid-row:1}.report-columns>#report-write{grid-column:2;grid-row:1}
 .report-reviews{border-top:1px solid var(--line);margin-top:16px;padding-top:12px}
 @media(max-width:1050px){.report-columns{grid-template-columns:minmax(0,1fr)}.report-columns>#report-materials,.report-columns>#report-write{grid-column:1;grid-row:auto}.report-columns>#report-materials{order:-1}}
-@container (max-width:550px){
-  .period-bar{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:9px}
-  .period-bar>:nth-child(3):last-child{grid-column:1/-1}
+@container (max-width:850px){
+  .period-bar.has-range{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(230px,1.4fr)}
   .report-range{grid-column:1/-1;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;padding:0}
+}
+@container (max-width:610px){
+  .period-bar,.period-bar.has-range{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:9px}
+  .audience-picker{grid-column:1/-1}
   .report-range strong{font-variant-numeric:tabular-nums;font-size:13px}
 }
 .report-columns #report-materials{background:var(--surface-subtle)}

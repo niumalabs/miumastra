@@ -1,10 +1,10 @@
+import {isTime} from './workspace-values.mjs';
 // Fresh legacy import only: copy validated preferences, never a binding or a secret.
 import {createNotificationSettings} from './notification-settings.mjs';
 import {createReportDeliverySettings} from './report-delivery-settings.mjs';
 import {effectiveWeeklyTemplate} from '../ai/report-template.mjs';
 import {inTransaction} from './sqlite.mjs';
 
-const isTime=v=>typeof v==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
 const isBool=v=>typeof v==='boolean';
 const hour=v=>Number.isInteger(v)&&v>=1&&v<=168;
 const isTemplate=v=>typeof v==='string'&&v.length<=4000&&!/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/.test(v);

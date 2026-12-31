@@ -1,4 +1,4 @@
-import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { Page } from '../api/types'
 import { useWorkspace } from '../stores/workspace'
@@ -9,6 +9,9 @@ export function useIntakePage<Row extends {id:string}, Detail, Result extends Pa
   const route=useRoute(),router=useRouter(),store=useWorkspace()
   const result=shallowRef<Result|null>(null),detail=shallowRef<Detail|null>(null)
   const selected=ref(''),loading=ref(false),error=ref('')
+  const mobileDetail=computed(()=>Boolean(selected.value)&&queryString(route.query.id)===selected.value&&!error.value)
+  const q=ref(queryString(route.query.q)),month=ref(queryString(route.query.month))
+  watch(()=>route.query,query=>{q.value=queryString(query.q);month.value=queryString(query.month)})
   let sequence=0,loadedGeneration=-1,loadedPage=''
   async function read(reusePage:boolean) {
     const ticket=++sequence
@@ -60,6 +63,6 @@ export function useIntakePage<Row extends {id:string}, Detail, Result extends Pa
   }
   watch([()=>route.fullPath,()=>store.generation,()=>store.busy,()=>store.editing],()=>void read(true),{immediate:true})
   onBeforeUnmount(()=>{sequence++})
-  return {result,detail,selected,loading,error,load,change}
+  return {result,detail,selected,loading,error,load,change,q,month,mobileDetail}
 }
 export const queryString=(value:unknown,fallback='')=>typeof value==='string'?value:fallback

@@ -1,4 +1,5 @@
-export const fail=(status,t)=>{throw Object.assign(Error(t),{status});};
+import {fail} from './workspace-values.mjs';
+export {fail};
 
 export async function readBody(req,limit=1024*1024) {
   if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??'')) fail(415,'需要 JSON');

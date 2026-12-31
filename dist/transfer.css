@@ -1,0 +1,29 @@
+:root{color-scheme:dark;font:15px/1.6 system-ui,sans-serif;background:#111117;color:#efeff6;--line:#373745;--accent:#b1a4fb}
+*{box-sizing:border-box}body{margin:0}main{max-width:740px;margin:auto;padding:clamp(18px,5vw,52px) 18px;overflow-wrap:anywhere}
+h1,h2,h3,p{margin:0}h1{font-size:24px}h2,h3{font-size:17px}header p,.tool-empty,small{color:#b8b7c9}
+section{margin:16px 0;background:#1d1d27;border:1px solid var(--line);border-radius:14px;padding:clamp(14px,3vw,24px)}
+form,label,section:not([hidden]){display:grid;gap:12px;min-width:0}label{gap:6px}input,textarea,button{border:1px solid #49485a;border-radius:8px;font:inherit;background:#181821;color:inherit;padding:9px 12px;width:100%;min-width:0}
+button{background:#292936;cursor:pointer;justify-self:start;width:auto;font-weight:600}
+.primary{background:var(--accent);color:#161329}button:hover{border-color:var(--accent);filter:brightness(1.13)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button:disabled{opacity:.6}textarea{resize:vertical}
+.collab-message{white-space:pre-wrap}a,output,[role=status]{color:var(--accent)}#info:not(:empty){position:sticky;top:0;padding:10px 0;background:#111117}
+.row{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px}
+[hidden]{display:none!important}
+#private-copy p{color:#bbb9d0}
+#private-copy>.row:first-child,#history>.row:first-child{border:0;padding-top:0}
+#conflicts:empty{display:none}
+#conflicts article{grid-template-columns:repeat(2,minmax(0,1fr))}
+#conflicts strong{grid-column:1/-1}
+#conflicts article button{width:100%;align-self:stretch}
+@media(max-width:600px){#conflicts article{grid-template-columns:1fr}}
+#copy-tools:not([hidden]),#conflicts article{display:grid;gap:12px;min-width:0}
+#copy-tools .auto{display:flex;align-items:center;gap:8px;margin-right:auto}
+.auto input{width:18px;height:18px;accent-color:var(--accent)}
+#filter{flex:1;min-width:120px}
+#edit,#conflicts article{border:1px solid var(--line);background:#16161e;border-radius:10px;padding:14px}
+#conflicts button{text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}
+#conflicts [aria-pressed=true]{background:#312d49;border-color:var(--accent)}
+.row{flex-wrap:wrap;gap:10px}
+#tasks .row{padding:10px 0;justify-content:space-between}
+#tasks .row+.row{border-top:1px solid var(--line)}
+#tasks .row button{margin-left:auto}

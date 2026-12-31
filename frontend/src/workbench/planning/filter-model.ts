@@ -1,7 +1,11 @@
 import type { CatalogEntry, SavedFilter } from '../../api/types'
-import type { FilterFormModel } from './model'
 
 export type FilterFields = Omit<SavedFilter,'id'|'revision'>
+export interface FilterFormModel {
+  rule: FilterFields
+  editing: boolean
+  selects: { name:'list'|'state'|'priority'|'dateMode'; label:string; options:[string,string][] }[]
+}
 export const emptyFilter = (): FilterFields => ({name:'',query:'',tag:'',list:'all',state:'all',priority:'all',dateMode:'all',from:'',to:'',milestone:false,attachment:false})
 const presetFields: [string,Partial<FilterFields>][] = [
   ['open',{name:'待完成',state:'open'}], ['high',{name:'高优先级待办',state:'open',priority:'high'}],

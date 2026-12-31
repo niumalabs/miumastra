@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TaskLink from '../../components/TaskLink.vue'
 import {computed,ref,nextTick,onBeforeUnmount,watch} from 'vue'
 import {api} from '../../api/client'
 import type {ProofEdit,ProofRow,ReportProof} from '../../api/types'
@@ -14,6 +15,14 @@ import {materialPage} from './material-model'
 
 const props=defineProps<{sheet:ReportProof;context:ReportContext;dirty:boolean}>()
 const store=useWorkspace()
+const list=ref<HTMLDetailsElement>()
+function turnPage(next:number){
+  page.value=next-1
+  if(list.value&&list.value.getBoundingClientRect().top<60){
+    list.value.querySelector('summary')?.focus({preventScroll:true})
+    list.value.scrollIntoView({block:'start'})
+  }
+}
 const selected=ref(''),page=ref(0),byProject=ref(false)
 const editor=ref<HTMLDialogElement>(),edit=ref<ProofEdit>(),error=ref('')
 const active=computed(()=>props.sheet.rows.filter(r=>!r.excluded))
@@ -87,17 +96,20 @@ async function save(){
     </div>
     <p v-if="dirty" class="muted">保存正文后可继续校对素材。</p>
     <EmptyState v-if="!view.current" title="本期暂无工作素材" detail="任务进展会自动汇总在这里。" icon="report"><RouterLink to="/tasks">查看全部任务</RouterLink></EmptyState>
-    <div v-else class="layout" :class="{split:groups.length>1}">
-      <div v-if="groups.length>1" class="materials-index" role="group" aria-label="报告分类">
+    <div v-else class="layout" :class="{split:groups.length>1&&groups.length<=8}">
+      <UiSelect v-if="groups.length>8" label="选择分组" compact :model-value="view.current.id"
+        :options="groups.map(g=>({value:g.id,label:g.label+' · '+g.rows.length+' 项'}))"
+        @update:model-value="selected=$event;page=0" />
+      <div v-else-if="groups.length>1" class="materials-index" role="group" aria-label="报告分类">
         <button v-for="g in groups" :key="g.id" :aria-pressed="g.id===view.current.id" :data-group="g.id" @click="selected=g.id;page=0">
           <CoreIcon :name="g.glyph"/><span>{{ g.label }}</span><small>{{ g.rows.length }}</small>
         </button>
       </div>
-      <details class="materials-list" :key="view.current.id" open>
+      <details ref="list" class="materials-list" :key="view.current.id" open>
         <summary :data-group="view.current.id"><CoreIcon :name="view.current.glyph"/>{{ view.current.label }}<small>{{ view.current.rows.length }} 项</small></summary>
         <article v-for="row in view.rows" :key="row.id" class="report-item">
           <button class="pencil" :disabled="dirty||store.busy" :aria-label="'校对 '+row.text" title="校对" @click="open(row)"><CoreIcon name="edit"/></button>
-          <RouterLink v-if="row.number" :to="{name:'tasks',query:{q:'#'+row.number}}"><span class="task-number">#{{ row.number }} </span>{{ row.text }}</RouterLink>
+          <TaskLink v-if="row.number" :to="{name:'tasks',query:{q:'#'+row.number}}"><span class="task-number">#{{ row.number }} </span>{{ row.text }}</TaskLink>
           <strong v-else>{{ row.text }}</strong>
           <div class="meta"><StatusBadge v-if="row.status" :status="row.status"/><span v-if="row.source">{{ row.source }}</span><span>{{ row.date }}</span><span>{{ row.project||row.list }}</span></div>
           <p v-for="(text,i) in row.evidence" :key="i">{{ text }}</p>
@@ -106,7 +118,7 @@ async function save(){
             <button v-for="child in children(row.id)" :key="child.id" :disabled="dirty||store.busy" @click="open(child)">{{ child.text }} · 校对</button>
           </details>
         </article>
-        <PaginationBar :page="view.page+1" :pages="view.pages" :total="view.current.rows.length" @change="page=$event-1"/>
+        <PaginationBar jump :page="view.page+1" :pages="view.pages" :total="view.current.rows.length" @change="turnPage"/>
       </details>
     </div>
     <dialog ref="editor" class="classic-dialog" aria-labelledby="proof-heading" @cancel.prevent="!store.busy&&close()">
@@ -150,7 +162,8 @@ summary[data-group]{background:color-mix(in srgb,var(--group-tone) 7%,transparen
 .counts span{gap:4px}
 button:not(.ui-button){cursor:pointer;border:none;background:none;color:inherit;padding:0;font:inherit;text-align:left}
 .counts button:not(.ui-button){margin-left:auto;color:var(--focus)}
-.layout{display:grid;gap:12px;align-items:start}
+.materials-list{scroll-margin-top:14px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
 .split{grid-template-columns:182px minmax(0,1fr)}
 .materials-index,.materials-list{min-width:0;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 .materials-index{display:grid;gap:4px;padding:6px}

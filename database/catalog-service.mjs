@@ -1,3 +1,4 @@
+import {validDay,fail} from './workspace-values.mjs';
 import {randomUUID} from 'node:crypto';
 import rules from '../dist/intake-rules.js';
 
@@ -8,7 +9,6 @@ export function registerDirectMode(db,enabled){
   return ()=>{if(directModes.get(db)===enabled)directModes.delete(db);};
 }
 const projectStates=new Set(['planned','active','paused','completed']);
-const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
 function string(value,label,limit=240) {
   if(typeof value!=='string'||!value.trim()||value.length>limit||/[\u0000-\u001f]/.test(value))
     fail(400,'无效的'+label);
@@ -58,8 +58,7 @@ function projectMetadata(data,patch) {
   for(const [field,label] of [['startDate','计划开始日期'],['dueDate','计划完成日期']]) {
     const value=patch[field];
     if(value===undefined) continue;
-    if(value!==''&&(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||value<'1900-01-01'
-      ||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)) fail(400,'无效的'+label);
+    if(value!==''&&(!validDay(value)||value<'1900-01-01')) fail(400,'无效的'+label);
     data[field]=value;
   }
   if((patch.startDate!==undefined||patch.dueDate!==undefined)&&data.startDate&&data.dueDate&&data.startDate>data.dueDate)

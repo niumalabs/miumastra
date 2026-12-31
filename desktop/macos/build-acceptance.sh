@@ -37,7 +37,7 @@ install -m 644 "$project"/ai/*.mjs "$workbench/ai/"
 install -m 644 "$project"/im-intake.mjs "$project/archive-search.mjs" "$project/integrations.mjs" "$project/weixin.mjs" "$workbench/"
 install -m 644 "$project"/vendor/QRCode/* "$workbench/vendor/QRCode/"
 install -m 644 "$project"/vendor/LICENSE-Vue.txt "$workbench/vendor/"
-install -m 644 "$project"/dist/* "$workbench/dist/"
+install -m 644 "$project"/dist/{intake-rules.js,compass-mark.svg} "$workbench/dist/"
 install -m 644 "$project/frontend/build/index.html" "$workbench/frontend/build/"
 install -m 644 "$project"/frontend/build/assets/* "$workbench/frontend/build/assets/"
 /usr/bin/codesign --verify --strict "$package/runtime/bin/node"
@@ -47,19 +47,12 @@ set -euo pipefail
 base="$(cd "$(dirname "$0")" && pwd)"
 exec "$base/runtime/bin/node" "$base/workbench/database/acceptance-command-entry.mjs" "$@"
 LAUNCH
-cat > "$package/启动经典界面（验收回退）.command" <<'LAUNCH'
-#!/bin/bash
-set -euo pipefail
-base="$(cd "$(dirname "$0")" && pwd)"
-exec "$base/启动牛马罗盘验收版.command" --classic "$@"
-LAUNCH
 chmod 755 "$package/"*.command
 cat > "$package/使用说明.txt" <<GUIDE
 牛马罗盘 v$version · macOS 验收候选
 1. 双击「启动牛马罗盘验收版.command」，浏览器自动打开新 Vue Router 工作台。
 2. 保持终端运行。测试结束按 Control+C 停止；不要关闭正式版。
-3. 如新界面有问题，停止验收版，再双击「启动经典界面（验收回退）.command」；
-   两个入口共用独立验收工作区（默认 127.0.0.1:${port}）。
+3. 验收工作区默认使用 127.0.0.1:${port}，与本机正式版隔离。
 4. 首次启动为空库，可手工建立测试任务，也可从个人设置显式导入已有 JSON 备份副本（不自动迁移）。
 5. 正式版 65432、桌面正式启动文件和正式数据保持不变。请勿绑定正式版正在使用的微信或钉钉；
    正式版账号切换和外发需单独验收，模型配置也不会自动复制。
@@ -68,7 +61,7 @@ cat > "$package/使用说明.txt" <<GUIDE
 8. 个人设置 → Agent 接入。通用 MCP 客户端命令选择本包 runtime/bin/node，
    参数用本包 workbench/database/agent-mcp.mjs 的绝对路径。端口为 ${port}。
    使用设置页的临时授权，先只读，完成后撤销。不要分享凭证。
-9. AI 听记依赖外部提交，未开启自主拉取或跨设备同步。经典入口仅用于界面回退。
+9. AI 听记依赖外部提交，未开启自主拉取或跨设备同步。
 10. 详细步骤见随包 docs/QUICKSTART.md。
 GUIDE
 mkdir -p "$package/docs" "$package/integrations/deepseek-harness"
@@ -78,12 +71,10 @@ mkdir -p "$workbench/integrations/deepseek-harness"
 install -m 644 "$project"/integrations/deepseek-harness/{server,workspace-bridge}.mjs "$workbench/integrations/deepseek-harness/"
 # Verify both modes in fresh ephemeral test workspaces before packaging.
 "$package/启动牛马罗盘验收版.command" --self-test
-"$package/启动经典界面（验收回退）.command" --self-test
 /usr/bin/ditto -c -k --keepParent "$package" "$stage/acceptance.zip"
 mkdir "$stage/extracted"
 /usr/bin/ditto -x -k "$stage/acceptance.zip" "$stage/extracted"
 "$stage/extracted/$name/启动牛马罗盘验收版.command" --self-test
-"$stage/extracted/$name/启动经典界面（验收回退）.command" --self-test
 mv "$package" "$dest"
 mv "$stage/acceptance.zip" "$zip"
 printf '%s\n%s\n' "$dest" "$zip"

@@ -15,15 +15,15 @@ import {createReportService} from './report-service.mjs';
 import {createIntakeService} from './intake-service.mjs';
 
 // The same SQLite services and task identity rules are used by every entry.
-export function createWorkspaceServices({db,clock,workbenchDirectory,frontendDirectory,workspaceDirectory}){
+export function createWorkspaceServices({db,clock,frontendDirectory,workspaceDirectory}){
   const tasks=createTaskService(db,{clock}), catalog=createCatalogService(db,{clock}), reports=createReportService(db,{clock});
   const reminders=createTaskReminderService(db,tasks,{clock});
   const intake=createIntakeService(db,{clock});
   const organizer=createOrganizer(db,{tasks,catalog,clock}),filtersService=createFilterService(db,{clock});
   const board=createBoardService(db,{tasks,catalog,clock});
-  const attachmentService=(workbenchDirectory||frontendDirectory)&&workspaceDirectory?createAttachmentService(db,{tasks,workspaceDirectory,clock}):null;
-  const modelSettings=(workbenchDirectory||frontendDirectory)&&workspaceDirectory?createWorkbenchModelSettings(workspaceDirectory,{clock,record:event=>recordModelRun(db,event)}):null;
-  const notificationSettings=(workbenchDirectory||frontendDirectory)?createNotificationSettings(db,{clock}):null;
+  const attachmentService=frontendDirectory&&workspaceDirectory?createAttachmentService(db,{tasks,workspaceDirectory,clock}):null;
+  const modelSettings=frontendDirectory&&workspaceDirectory?createWorkbenchModelSettings(workspaceDirectory,{clock,record:event=>recordModelRun(db,event)}):null;
+  const notificationSettings=frontendDirectory?createNotificationSettings(db,{clock}):null;
   const documents=createDocumentIndex(db,{attachmentService});
   const assistant=createWorkAssistant(db,{tasks,catalog,intake,documents,clock});
   const sales=createSalesService(db,{tasks,catalog,assistant,documents,reports,clock});

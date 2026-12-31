@@ -1,6 +1,12 @@
 import { parseDay, shiftDay, validDay } from '../../composables/dates.ts'
 import { completedInTaskScope, type TaskViewRecord, type ScopeList } from '../../composables/task-scope.ts'
-import type { CompletedModel } from './types'
+
+type CompletedModel = {
+  mode: string; period: string; page: number; pages: number; count: number; range: string; groupCount: number
+  title: string; totalChosen: number
+  groups: { id: string; label: string; count: number; pressed: boolean; glyph: string; tone: string; share: number }[]
+  days: { day: string; label: string; rows: { id: string; title: string; context: string }[] }[]
+}
 
 type ArchiveProject={id:string;name:string}
 type ArchiveList=ScopeList&{name:string}

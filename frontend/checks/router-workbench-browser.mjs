@@ -26,8 +26,22 @@ const formal=tryout||acceptance||process.env.NIUMA_ROUTER_FORMAL==='1'
 const workspaceDirectory=join(root,'workspace')
 const db=formal?null:openDatabase(':memory:')
 const updateNotes=['工作台可从菜单栏打开。','开物可按项目查任务。','切换到菜单栏模式前，请先保存工作并退出终端服务。']
-let desktop,server,address,offerUpdate=false,activated=false
+let employeeFixture,desktop,server,address,offerUpdate=false,activated=false
 if(formal){
+  if(process.env.NIUMA_FIELD_CHECK==='1'){
+    // Synthetic container IDs. Exercise the real queue against a loopback model only.
+    const {migrateLegacy}=await import('../../database/legacy-import.mjs')
+    migrateLegacy({browser:{tasks:[],lists:[]},output:workspaceDirectory})
+    const {employeeServer}=await import('./fieldwork-browser.mjs')
+    const receiptDb=openDatabase(join(workspaceDirectory,'workspace.sqlite'))
+    try{
+      receiptDb.prepare("INSERT INTO notifications VALUES('test-brief','weixin','fixture','brief:2026-12-29','failed',1,?,NULL,'WECHAT_REJECTED')").run(Date.now())
+    }finally{receiptDb.close()}
+    employeeFixture=await employeeServer(workspaceDirectory)
+    await writeFile(join(workspaceDirectory,'employee-runners.json'),JSON.stringify({version:1,image:'sha256:'+'b'.repeat(64)}),{mode:0o600})
+    const containers=Object.fromEntries(['follow','design','tender','test','review'].map((id,i)=>[id,String(i+1).repeat(64)]))
+    await writeFile(join(workspaceDirectory,'hermes-local.json'),JSON.stringify({version:1,image:'sha256:'+'a'.repeat(64),containers}),{mode:0o600})
+  }
   const originalHome=process.env.HOME
   process.env.HOME=root
   assert.equal(homedir(),root)
@@ -117,7 +131,13 @@ try{
   }
   await waitFor(()=>evaluate("document.querySelector('.classic-nav-link')!==null"),'workspace')
   await waitText('.home h2','今日重点')
-  if(settingsCheck){
+  if(process.env.NIUMA_VOLUME_CHECK==='1'){
+    assert.ok(formal)
+    const {checkVolume}=await import('./volume-browser.mjs')
+    const sample=openDatabase(join(workspaceDirectory,'workspace.sqlite'))
+    try{await checkVolume({sample,command,evaluate,click,fill,waitFor,waitText,textClick})}
+    finally{sample.close()}
+  }else if(settingsCheck){
     const {checkSettings}=await import('./settings-design.mjs')
     await checkSettings({command,click,waitText,waitFor,textClick,fill,evaluate,formal})
   }else if(process.env.NIUMA_UPDATE_CHECK==='1'){
@@ -188,10 +208,10 @@ try{
     await checkCatalog({evaluate,command,waitFor,click,fill,waitText,textClick,formal})
   }else if(process.env.NIUMA_FIELD_CHECK==='1'){
     const {checkFieldwork}=await import('./fieldwork-browser.mjs')
-    await checkFieldwork({evaluate,command,waitFor,fill,textClick,click,waitText,formal})
+    await checkFieldwork({employeeFixture,evaluate,command,waitFor,fill,textClick,click,waitText,formal})
   }else if(process.env.NIUMA_SALES_CHECK==='1'){
     const {checkSales}=await import('./sales-browser.mjs')
-    await checkSales({evaluate,command,waitFor,fill,textClick,click,waitText,formal})
+    await checkSales({workspaceDirectory,evaluate,command,waitFor,fill,textClick,click,waitText,formal})
   }else await checkWorkbench()
   async function checkWorkbench(){
   if(formal){
@@ -702,7 +722,16 @@ try{
   if(formal&&!tryout){
     assert.deepEqual(model.automation.map(row=>row.enabled),[false,false,false])
     await click('#classic-setting-automation')
-    await waitText('.model-settings','AI 直接分类（清单与项目）')
+    await waitText('.model-settings','任务分类')
+    const modes='.mode-options button'
+    for(const index of [2,3,1]){
+      // The selection changes before store.write finishes refreshing the workspace.
+      const option=modes+':nth-child('+index+'):enabled'
+      await waitFor(()=>evaluate("!!document.querySelector("+JSON.stringify(option)+")"),'classification ready '+index)
+      await click(option)
+      await textClick('确认','.ui-confirm button')
+      await waitFor(()=>evaluate("document.querySelectorAll('.mode-options [aria-pressed=true]').length===1&&document.querySelector('.mode-options button:nth-child("+index+")').ariaPressed==='true'"),'exclusive classification mode '+index)
+    }
     await textClick('授权自动处理','.model-settings button')
     await textClick('确认','.ui-confirm button')
     await textClick('停止自动处理','.model-settings button')
@@ -710,6 +739,8 @@ try{
     await waitFor(()=>evaluate("!document.querySelector('.model-settings').textContent.includes('停止自动处理')"),'revoke permission')
   }else assert.equal(model.automation,undefined)
   assert.doesNotMatch(JSON.stringify(model),/synthetic-credential/)
+  // The grant response updates the label before the workspace refresh unlocks Close.
+  await waitFor(()=>evaluate(`!!document.querySelector('dialog.is-settings button[aria-label="关闭"]:enabled')`),'model settings saved')
   await click('dialog.is-settings button[aria-label="关闭"]')
   await waitFor(()=>evaluate("!document.querySelector('dialog[open]')"),'close model settings')
   for(let start=0;start<200;start+=20){
@@ -745,9 +776,14 @@ try{
   await press('ArrowDown',40)
   await waitFor(()=>inView('#task-hits [role=option]:first-child[aria-selected=true]'),'first search result in view')
   const selectedNumber=await evaluate("document.querySelector('#task-hits [aria-selected=true] .task-number').textContent")
+  const searchOrigin=await evaluate('location.hash')
+  const countBefore=await visible()
   await press('Enter',13)
-  await waitFor(()=>evaluate("document.querySelector('.legacy-task-filters input').value=== "+JSON.stringify(selectedNumber)),'selected search result')
-  assert.equal(await visible(),1)
+  await waitText('dialog[open] .task-editor h2',selectedNumber)
+  assert.equal(await evaluate('location.hash'),searchOrigin)
+  await press('Escape',27)
+  await waitFor(()=>evaluate("!document.querySelector('dialog[open]')"),'search result dismissed')
+  assert.equal(await visible(),countBefore)
   await press('k',75,2)
   await fill('.task-search input','不应存在的任务名称')
   await waitText('.task-search .summary','没有匹配')
@@ -849,7 +885,20 @@ try{
   await waitFor(()=>evaluate("!document.querySelector('#meeting-records').offsetWidth"),'collapse records after choosing a meeting')
   await waitText('.source-tasks','演示事项0')
   assert.equal(await evaluate("document.querySelector('.source-tasks').innerText.includes('mark')"),false)
-  await click('.source-task-row a')
+  async function checkInlineSource(){
+    const origin=await evaluate('location.hash')
+    const href=await evaluate("document.querySelector('.source-task-row a').hash")
+    const num=await evaluate("document.querySelector('.source-task-row .task-number').textContent")
+    await click('.source-task-row a')
+    await waitText('dialog[open] .task-editor h2',num)
+    assert.equal(await evaluate('location.hash'),origin)
+    await press('Escape',27)
+    await waitFor(()=>evaluate("!document.querySelector('dialog[open]')"),'close inline task')
+    assert.equal(await evaluate('location.hash'),origin)
+    // Explicitly following the link in another tab still supports the scoped list.
+    await evaluate('location.hash='+JSON.stringify(href)+';true')
+  }
+  await checkInlineSource()
   await waitText('.meeting-scope','听记回链验证')
   await checkTaskContext(evaluate,'听记关联任务')
   await waitFor(()=>evaluate("document.querySelectorAll('.legacy-task-row').length===4"),'all four meeting tasks')
@@ -864,6 +913,10 @@ try{
   await waitFor(()=>inView('.task-hearing'),'source in mobile editor')
   await click('.task-hearing')
   await waitText('.hearing-document-head','听记回链验证')
+  await fill('.hearing-heading input[type=search]','演示事项1')
+  await click('.hearing-search button[type=submit]')
+  await waitText('.hearing-heading','找到 1 条听记')
+  await waitText('.hearing-records','听记回链验证')
   await fill('.hearing-heading input[type=search]','回链验证')
   await click('.hearing-search button[type=submit]')
   await waitFor(()=>evaluate("!!document.querySelector('.hearing-records .intake-row.active')?.offsetWidth && location.hash.includes('q=')"),'meeting search opens records')
@@ -939,7 +992,7 @@ try{
     }
     await evaluate("location.hash='#/messages?group=task&id=live-message';true")
     await waitText('.source-tasks','联动任务乙')
-    await click('.source-task-row a')
+    await checkInlineSource()
     await waitText('.meeting-scope','返回消息收件箱')
     await checkTaskContext(evaluate,'消息关联任务')
     await waitFor(()=>evaluate("document.querySelectorAll('.legacy-task-row').length===2"),'both message tasks')
@@ -947,6 +1000,12 @@ try{
     await waitText('.task-message','钉钉')
     await click('.task-message')
     await waitText('.message-original','消息回链验证')
+    await fill('.inbox-search-box input','联动任务乙')
+    await click('.inbox-search-box button')
+    await waitText('.inbox-search-status','已找到 1 条')
+    await waitText('.inbox-row-copy strong','联动任务乙')
+    await waitText('.message-original','消息回链验证')
+    await waitText('.source-tasks','联动任务甲')
     await evaluate("location.hash='#/tasks?q='+encodeURIComponent('联动任务');true")
     await waitFor(async()=>await visible()===2,'source tasks before deletion')
     await click('.legacy-task-more button')
@@ -988,7 +1047,7 @@ try{
     await waitText('.deleted-list','联动任务甲')
     await waitText('.deleted-list','联动任务乙')
     await checkDeletedToolbar({resize,evaluate,click,waitFor})
-    await checkListNavigation({evaluate,resize,click,fill,textClick,waitText,waitFor,day})
+    await checkListNavigation({command,evaluate,resize,click,fill,textClick,waitText,waitFor,day})
     const addPending=writer.prepare("INSERT INTO messages(id,channel,source_scope,source_id,received_at,body,state) VALUES(?,'weixin','demo',?,?,?,'review')")
     addPending.run('next-ui','next-ui',Date.now()-1000,'弹窗验证下一条')
     addPending.run('save-ui','save-ui',Date.now(),'弹窗验证第一条')
@@ -1048,6 +1107,7 @@ try{
   console.log((tryout?'Tryout Router':acceptance?'Acceptance Router':formal?'Formal Router':'Preview Router')+' workbench: filters, reports, task extras, attachments/history, notification plans, isolated channel controls, offline model settings and responsive layout passed.')
   }
 }finally{
+  employeeFixture?.close()
   socket?.close()
   if(child.exitCode===null&&child.signalCode===null){child.kill();await Promise.race([once(child,'exit').catch(()=>{}),sleep(2000)])}
   if(desktop)await desktop.close()

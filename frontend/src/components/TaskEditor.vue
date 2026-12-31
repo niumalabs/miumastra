@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import type { Task, TaskInput, CatalogEntry, TaskStatus } from '../api/types'
+import type {SalesItem} from '../api/sales'
+import { projectLink } from '../api/fieldwork'
 import { modelSettingsApi } from '../api/model-commands'
 import { useRouter } from 'vue-router'
 import { useWorkspace } from '../stores/workspace'
@@ -10,10 +12,10 @@ import WorkspaceIcon from './WorkspaceIcon.vue'
 import UiButton from './UiButton.vue'
 import UiField from './UiField.vue'
 import UiSelect from './UiSelect.vue'
-import UiDate from './UiDate.vue'
-import UiTime from './UiTime.vue'
+import UiSchedulePicker from './UiSchedulePicker.vue'
 import TaskExtrasFields from './TaskExtrasFields.vue'
 import TaskAttachmentsField from './TaskAttachmentsField.vue'
+import TaskDelegations from './fieldwork/TaskDelegations.vue'
 import TaskActivityList from './TaskActivityList.vue'
 import type {AttachmentDraft} from '../api/attachment-commands'
 import {taskExtras,taskExtrasPayload,taskRepeatOptions} from '../workbench/core/task-extras-model'
@@ -23,6 +25,7 @@ const emit = defineEmits<{ save: [TaskInput, AttachmentDraft?]; cancel: []; dele
 const store = useWorkspace()
 const deleteTask = useTaskDelete()
 const readOnly=computed(()=>props.task?.status==='done'||props.task?.status==='closed')
+const delegated=ref('')
 const titleInput = ref<HTMLInputElement>()
 const extras=ref(taskExtras(props.task,props.initial))
 const error=ref('')
@@ -30,7 +33,21 @@ const files=(store.data?.taskAttachments??[]).filter(f=>f.taskId===props.task?.i
 const attachmentDraft=ref<AttachmentDraft>({keep:files.map(f=>f.id),files:[]})
 const router=useRouter()
 const origins=computed(()=>(store.data?.taskOrigins??[]).filter(row=>row.taskId===props.task?.id))
+const channelName=(channel:string)=>['weixin','wechat'].includes(channel)?'微信':channel==='dingtalk'?'钉钉':channel==='feishu'?'飞书':channel
+const sourceTime=(at?:number)=>at?new Date(at+28800000).toISOString().slice(0,19).replace('T',' '):''
 const messages=computed(()=>(store.data?.messageOrigins??[]).filter(row=>row.taskId===props.task?.id))
+function showDelegation(record:SalesItem){
+  if(props.task?.projectId){delegated.value=record.id;return}
+  // Attaching a project also changes the underlying task revision. Leave the old editor.
+  emit('cancel')
+  if(record.execution)void router.push(projectLink(record.projectId,record.id))
+}
+async function openAssignment(id:string){
+  const project=props.task?.projectId
+  if(!project||store.busy||dirty.value&&!await confirm('任务有未保存的修改，放弃修改并打开协作单？'))return
+  emit('cancel')
+  await router.push(projectLink(project,id))
+}
 async function openMessage(id:string,group:string,page:number){
   if(store.busy||dirty.value&&!await confirm('任务有未保存的修改，放弃修改并打开来源消息？'))return
   emit('cancel')
@@ -139,10 +156,25 @@ onMounted(() => nextTick(() => titleInput.value?.focus({preventScroll:true})))
   <form class="editor-panel task-editor" @invalid.capture="revealInvalid" @submit.prevent="submit">
     <div class="section-heading"><h2>{{ task ? (readOnly?'任务详情 #':'编辑 #') + task.number : heading || '新建任务' }}<small v-if="dirty" class="dirty-mark">未保存</small></h2><UiButton :disabled="store.busy" @click="requestCancel">{{ readOnly?'关闭详情':'取消' }}</UiButton></div>
     <button v-for="origin in origins" :key="origin.hearingRecordId" type="button" class="text-link task-hearing" :disabled="store.busy" @click="openMeeting(origin.hearingRecordId)"><WorkspaceIcon name="mic"/>关联听记 · {{ origin.hearingRecordTitle }} ›</button>
-    <button v-for="link in messages" :key="link.messageId" type="button" class="text-link task-message" :disabled="store.busy" @click="openMessage(link.messageId,link.inboxGroup,link.page)"><WorkspaceIcon name="chat"/>来源消息 · {{ ['weixin','wechat'].includes(link.channel)?'微信':link.channel==='dingtalk'?'钉钉':link.channel==='feishu'?'飞书':link.channel }} ›</button>
+    <details v-if="messages.length>1" :key="task?.id" class="message-group">
+      <summary class="task-message"><WorkspaceIcon name="chat"/>来源消息 · {{messages.length}} 条 <span aria-hidden="true">⌄</span></summary>
+      <div class="message-links">
+        <button v-for="(link,index) in messages" :key="link.messageId" type="button" class="task-message" :disabled="store.busy"
+          @click="openMessage(link.messageId,link.inboxGroup,link.page)">
+          {{channelName(link.channel)}} · {{sourceTime(link.receivedAt)||'第 '+(messages.length-index)+' 条'}} ›
+        </button>
+      </div>
+    </details>
+    <button v-else-if="messages[0]" type="button" class="text-link task-message" :disabled="store.busy"
+      @click="openMessage(messages[0].messageId,messages[0].inboxGroup,messages[0].page)">
+      <WorkspaceIcon name="chat"/>来源消息 · {{channelName(messages[0].channel)}} ›
+    </button>
     <fieldset class="task-editor-fields" :disabled="readOnly">
     <UiField label="任务名称"><input ref="titleInput" autofocus @blur="touched=true" :aria-invalid="touched && !values.title.trim()" v-model="values.title" :disabled="store.busy" required maxlength="240"></UiField>
     <span v-if="touched && !values.title.trim()" role="alert" class="field-error">请输入任务名称</span>
+    </fieldset>
+    <TaskDelegations v-if="task?.projectId" :key="task.id+delegated" :recent="delegated" :task-id="task.id" :project-id="task.projectId" @open="openAssignment"/>
+    <fieldset class="task-editor-fields" :disabled="readOnly">
     <div class="task-columns">
       <div class="task-column">
         <details open class="editor-group"><summary>基础信息</summary>
@@ -164,10 +196,10 @@ onMounted(() => nextTick(() => titleInput.value?.focus({preventScroll:true})))
       <div class="task-column">
         <details open class="editor-group"><summary>时间安排</summary>
           <div class="form-grid task-schedule">
-            <UiDate label="开始日期" v-model="values.startDate" :disabled="store.busy" />
-            <UiTime label="开始时间" v-model="values.startTime" :disabled="store.busy || !values.startDate" />
-            <UiDate label="截止日期" v-model="values.dueDate" :disabled="store.busy" />
-            <UiTime label="截止时间" v-model="values.dueTime" :disabled="store.busy || !values.dueDate" />
+            <UiSchedulePicker kind="date" label="开始日期" v-model="values.startDate" :disabled="store.busy" />
+            <UiSchedulePicker kind="time" label="开始时间" v-model="values.startTime" :disabled="store.busy || !values.startDate" />
+            <UiSchedulePicker kind="date" label="截止日期" v-model="values.dueDate" :disabled="store.busy" />
+            <UiSchedulePicker kind="time" label="截止时间" v-model="values.dueTime" :disabled="store.busy || !values.dueDate" />
             <p v-if="readOnly" class="muted">状态：{{ task?.status==='done'?'已完成':'已关闭' }}</p>
             <UiSelect v-else-if="task" label="任务状态" v-model="values.status" :disabled="store.busy" :options="[{value:'todo',label:'待处理'},{value:'doing',label:'进行中'},{value:'waiting',label:'等反馈'}]" />
             <UiSelect label="重复" v-model="extras.repeat" :options="taskRepeatOptions" :disabled="store.busy||readOnly"/>
@@ -179,7 +211,7 @@ onMounted(() => nextTick(() => titleInput.value?.focus({preventScroll:true})))
       </div>
     </div>
     </fieldset>
-    <TaskActivityList v-if="task" :key="task.id" :rows="activity" :task="task" :dirty="dirty" :read-only="readOnly" @saved="emit('cancel')"/>
+    <TaskActivityList v-if="task" :key="task.id" :rows="activity" :task="task" :dirty="dirty" :read-only="readOnly" @delegated="showDelegation" @saved="emit('cancel')"/>
     <p v-if="error || store.error" role="alert" class="is-error">{{ error || store.notice }}</p>
     <footer class="form-footer">
       <UiButton v-if="task" class="editor-delete" variant="danger" :disabled="store.busy||suggesting" @click="deleteTask(task,dirty,()=>emit('deleted'))"><WorkspaceIcon name="trash"/>删除任务</UiButton>
@@ -194,6 +226,12 @@ onMounted(() => nextTick(() => titleInput.value?.focus({preventScroll:true})))
 .editor-delete{margin-right:auto}
 .task-message,.task-hearing{display:inline-flex;align-items:center;gap:6px;width:fit-content;max-width:100%;justify-self:start;text-align:left;white-space:normal;overflow-wrap:anywhere;color:var(--focus);background:var(--active);padding:6px 10px;border:0;border-radius:6px;margin:0}
 .task-message{color:var(--green);background:color-mix(in srgb,currentColor 10%,transparent)}
+.message-group{min-width:0;justify-self:start;max-width:100%}
+.message-group summary{cursor:pointer;font-size:13px;list-style:none}
+.message-group summary::-webkit-details-marker{display:none}
+.message-group[open] summary span{transform:rotate(180deg)}
+.message-links{display:grid;gap:4px;margin-top:4px;max-height:154px;overflow:auto;padding:4px}
+.message-links .task-message{font-size:12px;font-variant-numeric:tabular-nums;background:transparent;color:var(--muted)}
 .task-message:hover,.task-hearing:hover{background:color-mix(in srgb,currentColor 18%,transparent)}
 .task-message:focus-visible,.task-hearing:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .task-editor-fields{border:0;padding:0;margin:0;min-width:0;display:grid;gap:10px}.task-milestone-field{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}.task-milestone-field input{width:16px;height:16px;margin:0;accent-color:var(--accent)}

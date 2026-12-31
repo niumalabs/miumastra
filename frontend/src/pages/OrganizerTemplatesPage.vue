@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import TaskLink from '../components/TaskLink.vue'
+import PagedRows from '../components/PagedRows.vue'
+import CollectionSearch from '../components/CollectionSearch.vue'
 import UiSelect from '../components/UiSelect.vue'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import CoreIcon from '../workbench/core/CoreIcon.vue'
@@ -42,11 +45,19 @@ function templateMeta(t:TaskTemplate){
   const list=store.data?.lists.find(r=>r.id===t.listId&&!r.archivedAt&&!r.deletedAt)?.name
   const project=store.data?.projects.find(r=>r.id===t.projectId&&!r.archivedAt&&!r.deletedAt)?.name
   const due=t.dueAfter===null?'':t.dueAfter===0?'当天截止':'套用后 '+t.dueAfter+' 天截止'
-  return [list,project,priorityLabels[t.priority],due].filter(Boolean).join(' · ')
+  return [project,list!==project&&list,priorityLabels[t.priority],due].filter(Boolean).join(' · ')
 }
+const query=ref(''),saved=ref(0)
+const filtered=computed(()=>{
+  const terms=query.value.trim().toLowerCase().split(/\s+/)
+  return all.value.filter(t=>{
+    const text=[t.name,t.title,t.notes,t.tags,...t.steps].join(' ').toLowerCase()
+    return terms.every(term=>text.includes(term))
+  })
+})
 const groups=computed(()=>[
-  {name:'我的模板',rows:all.value.filter(t=>t.revision>0)},
-  {name:'内置模板',rows:all.value.filter(t=>t.revision===0)}
+  {name:'我的模板',rows:filtered.value.filter(t=>t.revision>0)},
+  {name:'内置模板',rows:filtered.value.filter(t=>t.revision===0)}
 ].filter(group=>group.rows.length))
 const templateIcons:Record<string,string>={
   'builtin:discovery':'chat','builtin:bid':'checkcircle','builtin:poc':'target','builtin:weekly':'report',
@@ -69,7 +80,7 @@ function save(){
     await organizerApi.save('templates',{...(f.id?{id:f.id,expectedRevision:f.revision}:{}),name:f.name,title:f.title,
       listId:f.listId||null,projectId:f.projectId||null,priority:f.priority,notes:f.notes,tags:f.tags,
       dueAfter:f.dueAfter===''?null:Number(f.dueAfter),steps:f.steps.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)})
-    form.value=null;await load();store.tell('模板已保存')
+    form.value=null;await load();query.value='';saved.value++;store.tell('模板已保存')
   })
 }
 function start(event:MouseEvent,t:TaskTemplate){
@@ -98,7 +109,7 @@ function deleteTemplate(t:TaskTemplate){
       <button class="ui-button ui-button--primary" :disabled="busy || hasDraft" @click="edit($event)"><CoreIcon name="plus"/>新建模板</button>
     </WorkspaceHeader>
     <p v-if="error" class="workspace-notice is-error" role="alert">{{ error }}</p>
-    <p v-if="taskNumber" class="collection-result" role="status"><CoreIcon name="checkcircle"/>已创建任务 #{{ taskNumber }} <RouterLink :to="{path:'/tasks',query:{q:'#'+taskNumber}}">查看任务</RouterLink></p>
+    <p v-if="taskNumber" class="collection-result" role="status"><CoreIcon name="checkcircle"/>已创建任务 #{{ taskNumber }} <TaskLink :to="{path:'/tasks',query:{q:'#'+taskNumber}}">查看任务</TaskLink></p>
     <p v-if="loading">正在加载模板…</p>
     <form v-if="form" class="editor-panel template-editor" @submit.prevent="save">
       <h2>{{ form.id?'编辑模板':'新建模板' }}</h2>
@@ -123,13 +134,15 @@ function deleteTemplate(t:TaskTemplate){
       <ul v-if="draft.row.steps.length"><li v-for="(step,index) in draft.row.steps" :key="index">{{ step }}</li></ul>
       <div class="form-footer"><button class="ui-button ui-button--secondary" type="button" :disabled="busy" @click="draft=null">取消</button><button class="ui-button ui-button--primary" :disabled="busy">创建任务</button></div>
     </form>
-    <p v-if="!loading&&!error&&!groups.length" class="muted">暂无模板</p>
+    <CollectionSearch v-if="all.length" v-model="query" label="搜索模板、备注或子任务" :count="filtered.length"/>
+    <p v-if="!loading&&!error&&!groups.length" class="muted">{{query?'没有匹配的模板，请更换关键词。':'暂无模板'}}</p>
     <div class="template-group" v-for="group in groups" :key="group.name">
       <h2>{{ group.name }} <small>{{ group.rows.length }}</small></h2>
+      <PagedRows :rows="group.rows" :size="9" :reset="JSON.stringify([query,saved])" :disabled="busy" v-slot="{items}">
       <div class="collection-grid template-grid">
-        <article v-for="t in group.rows" :key="t.id" class="editor-panel" :data-template="t.revision?'personal':t.id">
+        <article v-for="t in items" :key="t.id" class="editor-panel" :data-template="t.revision?'personal':t.id">
           <header>
-            <CoreIcon :name="templateIcons[t.id]||'copy'"/>
+            <CoreIcon v-if="templateIcons[t.id]" :name="templateIcons[t.id]"/>
             <div><h3>{{ t.name }}</h3><p v-if="templateMeta(t)" class="muted">{{ templateMeta(t) }}</p></div>
           </header>
           <ul v-if="t.steps.length" class="template-preview">
@@ -151,6 +164,7 @@ function deleteTemplate(t:TaskTemplate){
           </div>
         </article>
       </div>
+      </PagedRows>
     </div>
   </section>
 </template>
@@ -166,6 +180,8 @@ function deleteTemplate(t:TaskTemplate){
   .template-editor > .form-grid:first-of-type > :deep(.ui-field:nth-child(n+5)){grid-column:span 2}
   .template-notes{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+.template-group :deep(.rows-start){margin-bottom:12px}
+.template-group :deep(.rows-end){margin-top:12px}
 .template-group > h2{margin-bottom:12px}
 .template-group h2 small{font-size:12px;color:var(--muted);margin-inline-start:5px}
 [data-template="builtin:discovery"]{--tint:var(--blue)}

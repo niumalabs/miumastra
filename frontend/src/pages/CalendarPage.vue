@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import AgendaRows from '../components/AgendaRows.vue'
+import PagedRows from '../components/PagedRows.vue'
+import TaskLink from '../components/TaskLink.vue'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import {computed,nextTick,ref,watch} from 'vue'
 import {RouterLink,useRoute,useRouter} from 'vue-router'
@@ -11,10 +14,10 @@ import { calendarInterval,placeCalendarIntervals,calendarRuleMatches } from '../
 import { filterEntries, resolveFilter } from '../workbench/planning/filter-model'
 import UiButton from '../components/UiButton.vue'
 import PeriodNavigation from '../components/PeriodNavigation.vue'
-import UiDate from '../components/UiDate.vue'
+import UiSchedulePicker from '../components/UiSchedulePicker.vue'
 import UiSelect from '../components/UiSelect.vue'
 import EmptyState from '../components/EmptyState.vue'
-import StatusBadge from '../components/StatusBadge.vue'
+import AgendaTask from '../components/AgendaTask.vue'
 const store=useWorkspace(),route=useRoute(),router=useRouter()
 const current=computed(()=>store.minute.slice(0,10))
 const calendarDay=(value:unknown):value is string=>validDay(value)&&value>='1900-01-01'&&value<='9999-12-31'
@@ -72,21 +75,50 @@ const timelineData=computed(()=>{
   return {laneCount:result.laneCount,events:result.events.map(({t,start,end,point,lane})=>({task:byId.get(t.id)!,start,end,lane,label:point?t.startTime||t.time||'':clock(start)+'–'+clock(end)}))}
 })
 const timelineScroll=ref<HTMLElement|null>(null)
-watch([selected,timeline],async()=>{
+const lanePage=ref(0),laneCapacity=ref(3)
+watch(timelineScroll,(pane,_,cleanup)=>{
+  if(!pane)return
+  const observer=new ResizeObserver(()=>{
+    laneCapacity.value=Math.max(1,Math.floor((pane.clientWidth-60)/138))
+  })
+  observer.observe(pane)
+  cleanup(()=>observer.disconnect())
+})
+const lanePages=computed(()=>Math.ceil(timelineData.value.laneCount/laneCapacity.value))
+const firstLane=computed(()=>lanePage.value*laneCapacity.value)
+const visibleLanes=computed(()=>Math.min(laneCapacity.value,timelineData.value.laneCount-firstLane.value))
+const visibleEvents=computed(()=>timelineData.value.events.filter(e=>e.lane>=firstLane.value&&e.lane<firstLane.value+visibleLanes.value))
+watch(lanePages,last=>{lanePage.value=Math.min(lanePage.value,last-1)})
+function locateFirst(){
+  if(timelineScroll.value&&visibleEvents.value.length){
+    const event=timelineScroll.value.querySelector<HTMLElement>('.timeline-event')
+    if(event){
+      timelineScroll.value.scrollTop=Math.max(0,event.offsetTop-30)
+      event.focus({preventScroll:true})
+      event.scrollIntoView({block:'nearest'})
+    }
+  }
+}
+watch([selected,timeline,effectiveFilter],async()=>{
+  lanePage.value=0
   await nextTick()
   // Stable day timeline opens at 00:00 so earlier tasks remain visible.
   if(timelineScroll.value)timelineScroll.value.scrollTop=0
 })
 function change(changes:Record<string,string|undefined>){return router.replace({query:{...route.query,...changes}})}
 function select(day:string){if(calendarDay(day))change({day})}
-const agenda=ref<HTMLElement>()
+const dayDialog=ref<HTMLDialogElement>()
+const previewDay=ref('')
+const previewRows=computed(()=>taskMap.value.get(previewDay.value)??[])
 async function showAgenda(day:string){
-  if(!calendarDay(day))return
-  if(day!==selected.value)await change({day})
+  if(!calendarDay(day)||!taskMap.value.get(day)?.length)return
+  previewDay.value=day
   await nextTick()
-  if(day!==selected.value||!agenda.value)return
-  agenda.value.focus({preventScroll:true})
-  agenda.value.scrollIntoView({block:'start'})
+  dayDialog.value?.showModal()
+}
+async function pickDay(day:string){
+  if(day!==selected.value)await change({day})
+  if(day===selected.value)showAgenda(day)
 }
 function move(offset:number){
   if(timeline.value){select(shiftDay(selected.value,offset));return}
@@ -107,7 +139,7 @@ function hourTarget(hour:number){
     <WorkspaceHeader class="calendar-heading" :title="timeline?'日历时间轴':'日历月视图'" :summary="timeline?dayLabel(selected):monthLabel(month)" kind="calendar" :scene="timeline?'timeline':'calendar'">
       <div class="planner-controls">
         <PeriodNavigation :period="timeline?'day':'month'" @move="move" @reset="select(current)"/>
-        <UiDate label="跳转日期" compact :model-value="selected" :clearable="false" @update:model-value="select"/>
+        <UiSchedulePicker kind="date" label="跳转日期" compact :model-value="selected" :clearable="false" @update:model-value="select"/>
       </div>
     </WorkspaceHeader>
     <div class="planner-controls planner-secondary">
@@ -117,65 +149,106 @@ function hourTarget(hour:number){
     <div v-if="!timeline" class="month-frame"><div class="month-grid">
       <span v-for="day in ['周一','周二','周三','周四','周五','周六','周日']" :key="day" class="month-weekday">{{ day }}</span>
       <div v-for="day in days" :key="day" class="month-cell" :class="{outside:!day.startsWith(month),selectedCell:day===selected,todayCell:day===current}">
-        <button v-if="calendarDay(day)" type="button" class="month-day" :aria-label="dayLabel(day)+'，'+(taskMap.get(day)?.length??0)+' 项任务'" :aria-current="day===current ? 'date' : undefined" :aria-pressed="day===selected" @click="select(day)"><span>{{ Number(day.slice(8)) }}</span><small>{{ taskMap.get(day)?.length||'' }}</small></button>
+        <button v-if="calendarDay(day)" type="button" class="month-day" :aria-haspopup="taskMap.get(day)?.length?'dialog':undefined" :aria-label="dayLabel(day)+'，'+(taskMap.get(day)?.length??0)+' 项任务'" :aria-current="day===current ? 'date' : undefined" :aria-pressed="day===selected" @click="pickDay(day)"><span>{{ Number(day.slice(8)) }}</span><small>{{ taskMap.get(day)?.length||'' }}</small></button>
         <div class="month-items">
-          <RouterLink v-for="task in (taskMap.get(day)??[]).slice(0,3)" :key="task.id" class="month-task" :class="{done:task.status==='done'}" :title="task.title+' · '+scheduleLabel(task)" :style="{'--task-tone':tone(task)}" :to="{name:'tasks',query:{q:'#'+task.number,edit:'1'}}">
+          <TaskLink v-for="task in (taskMap.get(day)??[]).slice(0,3)" :key="task.id" class="month-task" :class="{done:task.status==='done'}" :title="task.title+' · '+scheduleLabel(task)" :style="{'--task-tone':tone(task)}" :to="{name:'tasks',query:{q:'#'+task.number,edit:'1'}}">
             <i aria-hidden="true"></i><strong>{{ task.title }}</strong>
-          </RouterLink>
-          <button v-if="(taskMap.get(day)?.length??0)>3" type="button" class="month-more" :aria-label="dayLabel(day)+'，查看全部任务'" @click="showAgenda(day)">另有 {{ (taskMap.get(day)?.length??0)-3 }} 项</button>
+          </TaskLink>
+          <button v-if="(taskMap.get(day)?.length??0)>3" type="button" class="month-more" aria-haspopup="dialog" :aria-label="dayLabel(day)+'，查看全部任务'" @click="showAgenda(day)">另有 {{ (taskMap.get(day)?.length??0)-3 }} 项</button>
         </div>
       </div>
     </div></div>
     <template v-else>
       <section class="content-panel all-day">
-        <h3>全天</h3>
+        <h3>全天 <small>{{allDay.length}}</small></h3>
         <p v-if="!allDay.length" class="muted">暂无全天任务</p>
-        <RouterLink v-for="task in allDay" :key="task.id" class="all-day-task" :to="{name:'tasks',query:{q:'#'+task.number,edit:'1'}}">{{ task.title }}</RouterLink>
+        <PagedRows :rows="allDay" :size="4" :reset="selected+effectiveFilter" v-slot="{items}">
+        <TaskLink v-for="task in items" :key="task.id" :title="task.title" class="all-day-task" :to="{name:'tasks',query:{q:'#'+task.number,edit:'1'}}">{{ task.title }}</TaskLink>
+      </PagedRows>
       </section>
+      <div class="time-tools" v-if="visibleEvents.length">
+        <button type="button" @click="locateFirst">定位首项 · {{clock(visibleEvents[0].start)}}</button>
+        <div v-if="lanePages>1" class="lane-controls">
+          <span aria-live="polite">并排日程 {{lanePage+1}} / {{lanePages}} 组</span>
+          <UiButton :disabled="!lanePage" @click="lanePage--">上一组</UiButton>
+          <UiButton :disabled="lanePage+1>=lanePages" @click="lanePage++">下一组</UiButton>
+        </div>
+      </div>
       <div ref="timelineScroll" class="timeline-scroll" aria-label="当天 24 小时时间轴">
-        <div class="timeline-grid" :style="{'--timeline-width':Math.max(330,110*timelineData.laneCount+58)+'px'}">
+        <div class="timeline-grid">
           <div v-for="(_,hour) in 24" :key="hour" class="timeline-hour" :style="{top:(hour/24*100)+'%'}">
             <RouterLink v-if="hourTarget(hour)" class="timeline-slot" :aria-label="'在 '+clock(hour*60)+' 新建任务'" :to="hourTarget(hour)!">{{ clock(hour*60) }}</RouterLink>
             <span v-else class="timeline-slot">{{ clock(hour*60) }}</span>
           </div>
           <div class="timeline-events">
-            <RouterLink v-for="event in timelineData.events" :key="event.task.id" class="timeline-event" :class="{done:event.task.status==='done'}"
+            <TaskLink v-for="event in visibleEvents" :key="event.task.id" class="timeline-event" :class="{done:event.task.status==='done'}"
               :title="event.task.title+' · '+event.label" :aria-label="event.task.title+'，'+event.label"
-              :style="{'--task-tone':tone(event.task),top:(event.start/1440*100)+'%',height:((event.end-event.start)/1440*100)+'%',left:(event.lane/timelineData.laneCount*100)+'%',width:'calc('+(100/timelineData.laneCount)+'% - 3px)'}"
-              :to="{name:'tasks',query:{q:'#'+event.task.number,edit:'1'}}"><strong>{{ event.task.title }}</strong><small>{{ event.label }}</small></RouterLink>
+              :style="{'--task-tone':tone(event.task),top:(event.start/1440*100)+'%',height:((event.end-event.start)/1440*100)+'%',left:((event.lane-firstLane)/visibleLanes*100)+'%',width:'calc('+(100/visibleLanes)+'% - 3px)'}"
+              :to="{name:'tasks',query:{q:'#'+event.task.number,edit:'1'}}"><strong>{{ event.task.title }}</strong><small>{{ event.label }}</small></TaskLink>
           </div>
         </div>
       </div>
     </template>
-    <section ref="agenda" class="content-panel planner-agenda" tabindex="-1" :aria-label="dayLabel(selected)+'任务'">
+    <section class="content-panel planner-agenda" :aria-label="dayLabel(selected)+'任务'">
       <div class="section-heading"><div><h2>{{ dayLabel(selected) }}</h2><span class="muted">{{ entries.length }} 项任务</span></div><RouterLink class="ui-button" :to="{name:'tasks',query:{create:'1',day:selected}}">＋ 新建任务</RouterLink></div>
       <EmptyState v-if="!entries.length" title="这个日期没有符合筛选的任务。" />
-      <article v-for="task in entries" :key="task.id" class="source-task-row"><div class="agenda-label"><time>{{ scheduleLabel(task) }}</time><strong :title="task.title">{{ task.title }}</strong></div><div class="task-meta"><StatusBadge :status="task.status" /><RouterLink class="text-link" :to="{name:'tasks',query:{q:'#'+task.number,edit:'1'}}">查看 ›</RouterLink></div></article>
+      <AgendaRows :rows="entries" :key="selected+effectiveFilter" v-slot="{items}">
+        <AgendaTask v-for="task in items" :key="task.id" :task="task">
+          {{ scheduleLabel(task) }}
+        </AgendaTask>
+      </AgendaRows>
     </section>
+    <dialog v-if="previewDay" ref="dayDialog" class="classic-dialog day-dialog" aria-labelledby="agenda-title" @close="previewDay=''">
+      <header>
+        <div><h2 id="agenda-title">{{ previewDay.slice(0,4) }}年{{ dayLabel(previewDay) }}</h2><span class="muted">{{ previewRows.length }} 项任务</span></div>
+        <button type="button" autofocus class="ui-button" @click="dayDialog?.close()">关闭</button>
+      </header>
+      <div class="day-scroll">
+        <EmptyState v-if="!previewRows.length" title="当天没有符合筛选的任务。" />
+        <AgendaRows :rows="previewRows" flat v-slot="{items}">
+          <AgendaTask v-for="task in items" :key="task.id" :task="task">{{ scheduleLabel(task) }}</AgendaTask>
+        </AgendaRows>
+      </div>
+    </dialog>
   </section>
 </template>
 <style scoped>
-.planner-controls,.planner-tabs,.agenda-label{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.planner-secondary{margin-bottom:12px}.planner-controls :deep(.picker-trigger){height:38px;font-size:13px}
+.planner-controls,.planner-tabs{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.planner-secondary{margin-bottom:12px}.planner-controls :deep(.picker-trigger){height:38px;font-size:13px}
 .planner-tabs{padding:3px;gap:2px;border-radius:9px;background:var(--surface-raised)}
 .planner-tabs .ui-button{min-height:32px;border-color:transparent;background:transparent;padding:0 10px;color:var(--muted)}
 .planner-tabs .ui-button[aria-pressed=true]{color:var(--focus);background:var(--surface);border-color:var(--line)}
 .planner-tabs .ui-button[aria-pressed=false]:hover{background:var(--control-selected);color:var(--text)}
-.month-frame{overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}.month-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}.month-weekday{text-align:center;padding:7px 4px;color:var(--muted);font-size:12px;border-bottom:1px solid var(--line)}.month-cell{min-width:0;min-height:112px;padding:4px;border:1px solid var(--line);border-top:0;border-left:0}.month-cell.outside{opacity:.58}.month-cell.selectedCell{background:#302747}.month-cell.todayCell .month-day{color:var(--accent)}.month-day,.month-more{border:0;color:inherit;background:none;font:inherit;text-align:left;padding:2px 5px}.month-day{display:flex;justify-content:space-between;width:100%;font-size:13px}.month-day small{color:var(--muted)}.month-items{display:grid;gap:3px}.month-task{display:flex;gap:5px;align-items:center;min-width:0;color:inherit;padding:2px 4px;border-radius:4px;background:#242230;font-size:11px}.month-task strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.month-task i{width:5px;height:5px;flex:none;border-radius:50%;background:var(--task-tone)}.month-task.done{opacity:.68}.month-more{font-size:10px;color:var(--accent)}.planner-agenda{margin-top:12px}.agenda-label time,.planner-timeline time{color:var(--muted);font-size:12px}.planner-timeline .source-task-row,.planner-agenda .source-task-row{min-height:38px}
-
-.agenda-label { flex:1; min-width:0; }
-.agenda-label strong { min-width:0; max-width:100%; overflow-wrap:anywhere; }
-.planner-agenda{scroll-margin-top:16px}.planner-agenda:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.planner-agenda .task-meta { flex:none; }
+.month-frame{overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}.month-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}.month-weekday{text-align:center;padding:7px 4px;color:var(--muted);font-size:12px;border-bottom:1px solid var(--line)}.month-cell{min-width:0;min-height:112px;padding:4px;border:1px solid var(--line);border-top:0;border-left:0}.month-cell.outside{opacity:.58}.month-cell.selectedCell{background:#302747}.month-cell.todayCell .month-day{color:var(--accent)}.month-day,.month-more{border:0;color:inherit;background:none;font:inherit;text-align:left;padding:2px 5px}.month-day{display:flex;justify-content:space-between;width:100%;font-size:13px}.month-day small{color:var(--muted)}.month-items{display:grid;gap:3px}.month-task{display:flex;gap:5px;align-items:center;min-width:0;color:inherit;padding:2px 4px;border-radius:4px;background:#242230;font-size:11px}.month-task strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.month-task i{width:5px;height:5px;flex:none;border-radius:50%;background:var(--task-tone)}.month-task.done{opacity:.68}.month-more{font-size:12px;font-weight:600;color:var(--accent);min-height:26px;border-radius:5px;cursor:pointer}.planner-agenda{margin-top:12px}
+.month-day[aria-haspopup]:hover,.month-more:is(:hover,:focus-visible){background:var(--active);color:var(--focus)}
+.month-more:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.day-dialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr);width:min(660px,calc(100vw - 24px));max-height:min(760px,88dvh);padding:0;overflow:hidden}
+.day-dialog header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.day-dialog h2{margin:0 0 3px;font-size:16px}
+.day-dialog .muted{font-size:12px}
+.day-scroll{min-width:0;overflow:auto;overscroll-behavior:contain;padding:6px 10px}
+.day-scroll :deep(.agenda-task strong){display:block;overflow:visible;overflow-wrap:anywhere}
+.day-scroll :deep(:is(.rows-start,.rows-end)){padding:8px}
+.day-scroll :deep(.agenda-task:first-child){border-top:0}
 .month-items { grid-template-columns:minmax(0,1fr); }
 @media(max-width:640px) {
-  .planner-agenda .source-task-row { flex-direction:column; gap:4px; }
   .month-day { flex-wrap:wrap; padding-inline:1px; }
   .month-more { overflow-wrap:anywhere; padding-inline:1px; }
 }
 .all-day { display:grid; gap:4px; }
-.all-day-task { display:block; overflow-wrap:anywhere; }
-.timeline-scroll { max-height:650px; overflow:auto; border:1px solid var(--line); border-radius:11px; background:var(--surface); }
-.timeline-grid { height:1380px; position:relative; min-width:var(--timeline-width); margin:8px 6px 22px; }
+.all-day h3{margin:0 0 5px;font-size:14px}
+.all-day small{color:var(--muted);margin-left:6px}
+.all-day {grid-template-columns:minmax(0,1fr)}
+.all-day-task {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:6px;padding:6px;font-size:13px;color:var(--text)}
+.all-day-task:is(:hover,:focus-visible){color:var(--focus);background:var(--active)}
+.time-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+.lane-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lane-controls span{font-variant-numeric:tabular-nums}
+.time-tools>button{background:none;color:var(--accent);border:0;padding:6px 0;cursor:pointer}
+.time-tools .ui-button{font-size:12px;min-height:32px;padding:4px 8px}
+.planner-agenda :deep(.rows-start){margin:10px 0 6px}
+.planner-agenda :deep(.rows-end){margin-bottom:8px}
+.timeline-scroll { max-height:min(65dvh,650px); overflow:auto; border:1px solid var(--line); border-radius:11px; background:var(--surface); }
+.timeline-grid { height:1380px; position:relative;  margin:8px 6px 22px; }
 .timeline-hour { position:absolute; left:0; right:0; border-top:1px solid var(--line); }
 .timeline-slot { display:inline-block; font:11px ui-monospace,monospace; color:var(--muted); padding:5px 4px; }
 a.timeline-slot:hover { color:var(--accent); }
@@ -203,13 +276,8 @@ a.timeline-slot:hover { color:var(--accent); }
   .selectedCell .month-day{box-shadow:inset 0 0 0 1px var(--accent)}
   .selectedCell .month-day small:not(:empty){background:var(--accent);color:var(--ink)}
   .month-day:focus-visible{outline-offset:-2px}
-  /* The selected day's full task links remain available in the agenda below. */
   .month-items{display:none}
   .planner-agenda{margin-top:0}
-  .planner-agenda .agenda-label{display:grid;grid-template-columns:1fr;gap:3px}
-  .planner-agenda .agenda-label strong{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5}
-  .planner-agenda .task-meta{margin-top:0}
-  .planner-agenda .source-task-row{gap:7px}
 }
 .month-cell{font-variant-numeric:tabular-nums}
 .month-weekday,.month-cell.outside{background:var(--surface-subtle)}

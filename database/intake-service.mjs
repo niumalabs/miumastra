@@ -1,12 +1,12 @@
-import {createHash} from 'node:crypto';
+import {scheduledSpan} from '../im-intake.mjs';
+import {taskDraft} from './task-draft.mjs';
+import {isOpenStatus} from './task-contract.mjs';
+import {fail,jsonDigest as sha} from './workspace-values.mjs';
 import {inTransaction} from './sqlite.mjs';
 import {createTaskService} from './task-service.mjs';
 import {createCatalogService} from './catalog-service.mjs';
 
-const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
-const sha=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const sourceKind=channel=>['weixin','dingtalk','feishu'].includes(channel)?channel:'legacy';
-const openStatuses=new Set(['todo','doing','waiting']);
 const normalizeTitle=title=>String(title??'').normalize('NFKC').replace(/\s+/gu,'').toLowerCase();
 const validId=value=>typeof value==='string'&&value.trim()&&value.length<=240;
 const sourceIdentity=value=>typeof value==='string'&&URL.canParse(value)?new URL(value).href:'';
@@ -37,16 +37,20 @@ export function createIntakeService(db,{clock=Date.now}={}) {
   const tasks=createTaskService(db,{clock}), catalog=createCatalogService(db,{clock});
   const meetingById=db.prepare('SELECT * FROM meetings WHERE id=?');
   const messageById=db.prepare('SELECT * FROM messages WHERE id=?');
-  const meetingLinks=db.prepare(`SELECT DISTINCT t.id FROM task_sources s JOIN tasks t ON t.id=s.task_id
-    WHERE s.source_kind='hearing' AND (s.source_id=? OR (s.source_id=? AND NOT EXISTS(SELECT 1 FROM meetings WHERE id=s.source_id)))`);
+  const hearingSource=`s.source_kind='hearing' AND (s.source_id=meetings.id OR
+    (s.source_id=meetings.source_key AND NOT EXISTS(SELECT 1 FROM meetings n WHERE n.id=s.source_id)))`;
+  const meetingLinks=db.prepare(`SELECT DISTINCT s.task_id AS id FROM meetings JOIN task_sources s ON ${hearingSource}
+    JOIN tasks t ON t.id=s.task_id WHERE meetings.id=?`);
   const messageLinks=db.prepare(`SELECT DISTINCT t.id,s.receipt_json FROM task_sources s JOIN tasks t ON t.id=s.task_id
     WHERE s.source_kind=? AND s.source_scope=? AND s.source_id=? ORDER BY t.id,s.receipt_json`);
   // Classify from persisted receipts and live task state. Page previews do not read full message bodies.
   const sourceJoin=`s.source_scope=m.source_scope AND s.source_id=m.source_id
       AND s.source_kind=CASE WHEN m.channel IN ('weixin','dingtalk','feishu') THEN m.channel ELSE 'legacy' END`;
   const messageView=`WITH relevant AS (
-    SELECT id,channel,source_scope,source_id,state,received_at FROM messages WHERE deleted_at IS NULL AND channel NOT IN ('hearing','harness','mcp')
-      AND ($channel='' OR channel=$channel) AND ($q='' OR instr(lower(coalesce(body,'')),lower($q))>0)
+    SELECT id,channel,source_scope,source_id,state,received_at FROM messages m WHERE deleted_at IS NULL AND channel NOT IN ('hearing','harness','mcp')
+      AND ($channel='' OR channel=$channel) AND ($q='' OR instr(lower(coalesce(body,'')),lower($q))>0
+        OR EXISTS(SELECT 1 FROM task_sources s JOIN tasks t ON t.id=s.task_id
+          WHERE ${sourceJoin} AND t.deleted_at IS NULL AND instr(lower(t.title),lower($q))>0))
       AND ($id='' OR id=$id) AND ($month='' OR ${messageMonthSql}=$month)
   ), links AS (
     SELECT m.id,count(t.id) AS linked,
@@ -69,18 +73,18 @@ export function createIntakeService(db,{clock=Date.now}={}) {
   // Match the unfiltered inbox order. Rank before joining so multi-task
   // messages occupy one slot. Never put message bodies in the workspace snapshot.
   const origins=db.prepare(messageView+`, ranked AS (
-    SELECT id,channel,source_scope,source_id,group_name,
+    SELECT id,channel,source_scope,source_id,received_at,group_name,
       row_number() OVER (PARTITION BY group_name ORDER BY received_at DESC,id) AS position
     FROM classified WHERE group_name IN ('task','archived')
-  ) SELECT DISTINCT s.task_id AS taskId,m.id AS messageId,m.channel,m.group_name AS inboxGroup,
+  ) SELECT DISTINCT s.task_id AS taskId,m.id AS messageId,m.channel,m.received_at AS receivedAt,m.group_name AS inboxGroup,
       1+CAST((m.position-1)/$size AS INTEGER) AS page
     FROM ranked m JOIN task_sources s ON ${sourceJoin}
-    JOIN tasks t ON t.id=s.task_id WHERE t.deleted_at IS NULL ORDER BY s.task_id,m.id`);
+    JOIN tasks t ON t.id=s.task_id WHERE t.deleted_at IS NULL ORDER BY s.task_id,m.received_at DESC,m.id`);
   function messageOrigins(){
     return origins.all({channel:'',q:'',id:'',month:'',size:pageSize});
   }
   function linkedMeeting(row) {
-    return meetingLinks.all(row.id,row.source_key).map(link=>tasks.get(link.id));
+    return meetingLinks.all(row.id).map(link=>tasks.get(link.id));
   }
   function linkedMessage(row) {
     const unique=new Map();
@@ -97,8 +101,10 @@ export function createIntakeService(db,{clock=Date.now}={}) {
     q=queryText(q);
     page=pageOf(page);
     if(month!==''&&month!=='unknown'&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) fail(400,'月份无效');
-    const predicate="deleted_at IS NULL AND (instr(lower(title),lower(?))>0 OR instr(lower(coalesce(summary,'')),lower(?))>0 OR ?='')";
-    const args=[q,q,q];
+    const predicate=`deleted_at IS NULL AND (?='' OR instr(lower(title),lower(?))>0 OR instr(lower(coalesce(summary,'')),lower(?))>0
+      OR EXISTS(SELECT 1 FROM task_sources s JOIN tasks t ON t.id=s.task_id
+        WHERE ${hearingSource} AND t.deleted_at IS NULL AND instr(lower(t.title),lower(?))>0))`;
+    const args=[q,q,q,q];
     const months=db.prepare(`SELECT ${monthSql} AS month,count(*) AS count FROM meetings WHERE ${predicate} GROUP BY month ORDER BY (month='unknown'),month DESC`).all(...args);
     const filtered=predicate+(month?` AND ${monthSql}=?`:'');
     if(month) args.push(month);
@@ -115,7 +121,7 @@ export function createIntakeService(db,{clock=Date.now}={}) {
     return {...pagination,months,items:rows.map(row=>{
       const linked=linkedMeeting(row).filter(task=>task.deletedAt===null);
       return {id:row.id,title:row.title,recordedAt:row.recorded_at,excerpt:row.excerpt,taskIds:linked.map(task=>task.id),
-        pending:linked.filter(task=>openStatuses.has(task.status)).length,completed:linked.filter(task=>task.status==='done').length};
+        pending:linked.filter(task=>isOpenStatus(task.status)).length,completed:linked.filter(task=>task.status==='done').length};
     })};
   }
   function getMeeting(id) {
@@ -156,13 +162,13 @@ export function createIntakeService(db,{clock=Date.now}={}) {
     return inTransaction(db,()=>{
       const meeting=getMeeting(id);
       if(typeof draft?.title!=='string'||!draft.title.trim()) fail(400,'请输入任务名称');
-      const prior=meeting.tasks.find(task=>normalizeTitle(task.title)===normalizeTitle(draft.title));
+      const normalized=normalizeTitle(draft.title);
+      const source={kind:'hearing',scope:'preview-web',id,itemKey:'manual:'+sha(normalized)};
+      const prior=catalog.findSource(source)??meeting.tasks.find(task=>normalizeTitle(task.title)===normalized);
       if(prior) fail(409,prior.deletedAt!==null?'同名会议任务已删除':'已有同名会议任务 #'+prior.number);
-      const assignment=catalog.matchAssignment({kind:'hearing',title:draft.title,notes:draft.notes??'',projectName:meeting.title,
-        projectId:draft.projectId,listId:draft.listId});
-      return tasks.create({title:draft.title,notes:draft.notes??'',...assignment,dueDate:draft.dueDate,dueTime:draft.dueTime,
-        startDate:draft.startDate,startTime:draft.startTime,priority:draft.priority,status:draft.status,completedDate:draft.completedDate,
-        milestone:draft.milestone,tags:draft.tags,steps:draft.steps,repeat:draft.repeat,reminders:draft.reminders,manualProjectChoice:draft.manualProjectChoice,actor:'web',source:{kind:'hearing',scope:'preview-web',id,itemKey:'manual:'+sha(normalizeTitle(draft.title))}});
+      return tasks.create({...taskDraft(catalog,draft,{kind:'hearing',projectName:meeting.title}),
+        completedDate:draft.completedDate,manualProjectChoice:draft.manualProjectChoice,
+        source});
     });
   }
 
@@ -197,7 +203,7 @@ export function createIntakeService(db,{clock=Date.now}={}) {
     const row=visibleMessage(id), links=linkedMessage(row);
     const group=db.prepare(messageView+'SELECT group_name FROM classified').get({channel:'',q:'',id,month:''}).group_name;
     const restorable=row.state==='archived_review'||
-      (row.state==='archived_task'||row.state==='archived')&&links.some(link=>link.task.deletedAt===null&&openStatuses.has(link.task.status))&&
+      (row.state==='archived_task'||row.state==='archived')&&links.some(link=>link.task.deletedAt===null&&isOpenStatus(link.task.status))&&
         !links.some(link=>['task-completed','task-deleted'].includes(link.reason));
     const reason=group==='pending'?db.prepare(`SELECT j.last_error_code code FROM audit_logs a
       JOIN automation_jobs j ON a.id='im-assist-source:'||j.id
@@ -205,10 +211,14 @@ export function createIntakeService(db,{clock=Date.now}={}) {
     const projectId=group==='pending'&&row.body
       ?catalog.matchAssignment({kind:sourceKind(row.channel),title:row.body}).projectId:null;
     const suggestedProject=projectId?{id:projectId,name:catalog.getProject(projectId).name}:undefined;
-    const reviewReason=reason==='EVIDENCE_INSUFFICIENT'?'模型判断缺少明确的原文依据，请核对后建任务。':
+    const suggestedTask=group==='pending'&&row.body?scheduledSpan(row.body,new Date(row.received_at)):undefined;
+    const reviewReason=row.channel==='weixin'&&/^[@＠]/u.test(row.body)?'未自动派工，请核对点名格式、授权、项目、日期或重复记录。':
+      reason==='AMBIGUOUS_TASK'?'有同名任务，请核对项目及原文，避免关联到其他客户。':
+      suggestedTask?'全天日程 · '+suggestedTask.startDate+' 至 '+suggestedTask.dueDate+'，转成任务时可修改。':
+      reason==='EVIDENCE_INSUFFICIENT'?'模型判断缺少明确的原文依据，请核对后建任务。':
       reason==='MODEL_UNAVAILABLE'?'模型未能完成判断，请手动核对。':
       suggestedProject?'请确认是否需要新建任务。':'未能唯一确认事项或对应任务，请核对原文。';
-    return {...(group==='pending'?{reviewReason,suggestedProject}:{}),id:row.id,channel:row.channel,receivedAt:row.received_at,body:row.body??'',group,
+    return {...(group==='pending'?{reviewReason,suggestedProject,...(suggestedTask?{suggestedTask}:{})}:{}),id:row.id,channel:row.channel,receivedAt:row.received_at,body:row.body??'',group,
       revision:sha([row.state,row.body,links.map(link=>[link.task.id,link.task.revision])]),
       canArchive:['pending','task'].includes(group),canRestore:restorable,
       tasks:links.map(link=>taskShape(link.task))};
@@ -224,11 +234,7 @@ export function createIntakeService(db,{clock=Date.now}={}) {
       if(current.group!=='pending') fail(409,'此消息已有处理记录，请核对关联任务');
       if(typeof draft?.title!=='string'||!draft.title.trim()) fail(400,'请输入任务名称');
       const row=visibleMessage(id),kind=sourceKind(row.channel);
-      const assignment=catalog.matchAssignment({kind,title:draft.title,notes:draft.notes??row.body??'',
-        projectId:draft.projectId,listId:draft.listId});
-      const task=tasks.create({title:draft.title,notes:draft.notes??row.body??'',...assignment,
-        startDate:draft.startDate,startTime:draft.startTime,dueDate:draft.dueDate,dueTime:draft.dueTime,
-        priority:draft.priority,milestone:draft.milestone,tags:draft.tags,steps:draft.steps,repeat:draft.repeat,manualProjectChoice:draft.projectId===null,
+      const task=tasks.create({...taskDraft(catalog,draft,{kind,notes:draft.notes??row.body??''}),status:'todo',
         reminders:draft.reminders??(draft.remindAt===undefined||draft.remindAt===''?undefined:[{id:'im',kind:'at',at:draft.remindAt}]),actor:'web',
         source:{kind,scope:row.source_scope,id:row.source_id,itemKey:'original'}});
       db.prepare("UPDATE messages SET state='imported' WHERE id=?").run(id);

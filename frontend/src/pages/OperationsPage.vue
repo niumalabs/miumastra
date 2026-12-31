@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TaskLink from '../components/TaskLink.vue'
 import {useConfirm} from '../components/use-confirm'
 import {modelFeatures} from '../api/model-commands'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
@@ -77,7 +78,7 @@ onBeforeUnmount(()=>{seq++})
     <section v-if="reminders.length" class="content-panel">
       <div class="section-heading"><h2>任务与子任务提醒 <small>{{ pending.length }} 条未读</small></h2><UiButton v-if="reminders.length>pending.length" @click="showRead=!showRead">{{ showRead?'只看未读':'包含已读' }}</UiButton></div>
       <EmptyState v-if="!displayedReminders.length" title="暂无未读提醒"/>
-      <article v-for="row in displayedReminders.slice(0,reminderLimit)" :key="row.id" class="source-task-row"><div><RouterLink :to="{name:'tasks',query:{q:'#'+row.number}}">#{{ row.number }} {{ row.title }}</RouterLink><div class="task-meta">{{ row.kind==='step'?'子任务提醒':'任务提醒' }} · {{ row.readAt===null?'未读':'已读' }} · {{ formatDateTime(row.at) }}</div></div><UiButton v-if="row.readAt===null" :disabled="store.busy||store.editing" @click="mark(row.id)">标为已读</UiButton></article>
+      <article v-for="row in displayedReminders.slice(0,reminderLimit)" :key="row.id" class="source-task-row"><div><TaskLink :to="{name:'tasks',query:{q:'#'+row.number}}">#{{ row.number }} {{ row.title }}</TaskLink><div class="task-meta">{{ row.kind==='step'?'子任务提醒':'任务提醒' }} · {{ row.readAt===null?'未读':'已读' }} · {{ formatDateTime(row.at) }}</div></div><UiButton v-if="row.readAt===null" :disabled="store.busy||store.editing" @click="mark(row.id)">标为已读</UiButton></article>
       <UiButton v-if="displayedReminders.length>reminderLimit" @click="reminderLimit+=8">显示更多</UiButton>
     </section>
     <p v-for="failure in result?.workerFailures" :key="failure.name" role="alert">{{lanes[failure.name]}}检查失败，请检查授权或连接。{{formatDateTime(failure.lastAt)}}</p>
@@ -115,7 +116,7 @@ onBeforeUnmount(()=>{seq++})
       <p v-else-if="loading&&!logPage" class="muted" role="status">正在读取运行记录…</p>
       <EmptyState v-else-if="logPage&&!logPage.items.length" :title="kind==='jobs'?'暂无自动化作业':'暂无通知回执'" :detail="logPage.schedulerMode==='local'?'计划运行后将在此展示执行结果。':'独立测试环境不发送真实通知。'" />
       <div class="operation-list"><article v-for="row in logPage?.items??[]" :key="row.id" class="source-task-row"><div><strong>{{ operationLabel(row) }}</strong><div class="task-meta"><span>{{ operationState(row) }}</span><span>尝试 {{ row.attempt }} 次</span><span v-if="row.attemptedAt||row.runAfter">{{ formatDateTime(row.attemptedAt??row.runAfter) }}</span></div></div><span v-if="row.failureCode" class="muted">{{ operationReasons[row.failureCode]??'请核对配置和运行状态' }}</span></article></div>
-      <PaginationBar v-if="logPage" :page="logPage.page" :pages="logPage.pages" :total="logPage.total" @change="router.replace({query:{kind,page:String($event)}})" />
+      <PaginationBar jump v-if="logPage" :page="logPage.page" :pages="logPage.pages" :total="logPage.total" @change="router.replace({query:{kind,page:String($event)}})" />
     </section>
   </section>
 </template>

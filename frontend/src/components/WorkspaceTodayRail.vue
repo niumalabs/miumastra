@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TaskLink from './TaskLink.vue'
 import {computed, onMounted, onUnmounted, ref} from 'vue'
 import {RouterLink} from 'vue-router'
 import {useWorkspace} from '../stores/workspace'
@@ -37,7 +38,7 @@ const milestones=computed(()=>openTasks.value.filter(t=>t.milestone&&t.dueDate).
     <section class="classic-panel">
       <header class="classic-panel-title"><h2><WorkspaceIcon name="flag"/>近期交付节点</h2></header>
       <p v-if="!milestones.length" class="muted">为带截止日期的任务标记交付节点后即可在这里查看。</p>
-      <RouterLink v-for="task in milestones.slice(0,4)" :key="task.id" class="classic-milestone" :to="{name:'tasks',query:{q:'#'+task.number,edit:'1'}}"><i aria-hidden="true"/><span><strong>{{ task.title }}</strong><small>{{ workspace.data?.lists.find(x=>x.id===task.listId)?.name??'收集箱' }}</small></span><time :datetime="task.dueDate!">{{ shortDay(task.dueDate!,day) }}</time></RouterLink>
+      <TaskLink v-for="task in milestones.slice(0,4)" :key="task.id" class="classic-milestone" :to="{name:'tasks',query:{q:'#'+task.number,edit:'1'}}"><i aria-hidden="true"/><span><strong>{{ task.title }}</strong><small>{{ workspace.data?.lists.find(x=>x.id===task.listId)?.name??'收集箱' }}</small></span><time :datetime="task.dueDate!">{{ shortDay(task.dueDate!,day) }}</time></TaskLink>
     </section>
   </aside>
 </template>

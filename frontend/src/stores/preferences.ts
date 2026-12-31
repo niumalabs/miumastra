@@ -49,6 +49,6 @@ export const usePreferences=defineStore('preferences',()=>{
   },{deep:true,flush:'sync'})
   function toggle(section:Section){settings.value.collapsed[section]=!settings.value.collapsed[section]}
   function expand(section:Section){settings.value.collapsed[section]=false}
-  function save(value:Pick<Preferences,'workspaceName'|'showSidebar'|'showStats'|'showCounts'>){personalSaved.value=true;try{localStorage.setItem(savedChoiceKey,'1')}catch{};settings.value={...settings.value,...value}}
+  function save(value:Pick<Preferences,'showSidebar'|'showStats'|'showCounts'>){personalSaved.value=true;try{localStorage.setItem(savedChoiceKey,'1')}catch{};settings.value={...settings.value,...value}}
   return {settings,storageAvailable,toggle,expand,save,seedLegacy,setTaskSort:(sort:Preferences['taskSort'])=>{settings.value.taskSort=sort;settings.value.taskSortTouched=true},toggleLists:()=>{settings.value.listsCollapsed=!settings.value.listsCollapsed},expandLists:()=>{settings.value.listsCollapsed=false}}
 })

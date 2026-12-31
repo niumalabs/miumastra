@@ -5,17 +5,17 @@ const key=r=>r.kind+':'+r.id;
 const address=r=>JSON.stringify([r.kind,r.id,r.position??null]);
 const types=['meeting','message','task','project','progress','attachment'];
 export function createSalesSources(assistant){
-  function lookup({projectId='',q='',kind='',page=1,from='',until='',id='',position,unlinked=false,originalProgress=false},strict=false,includeSales=false,includeTasks=true){
+  function lookup({projectId='',q='',kind='',page=1,from='',until='',id='',position,unlinked=false,originalProgress=false},strict=false,includeSales=false,includeTasks=true,window){
     if(kind&&!(types.includes(kind)||includeSales&&['log','promise'].includes(kind))||id&&!kind||position!=null&&(!Number.isSafeInteger(position)||position<0||!id||kind!=='attachment'))
       fail(400,'请核对资料类型和段落编号');
     const manual=!strict&&unlinked&&['meeting','message'].includes(kind);
     const {items,...stats}=assistant.search({q,projectId:manual?'':projectId,kind,from,until,page},
-      {source:true,includeSales,includeTasks,originalProgress,strict:strict||!manual,manualProject:manual?projectId:'',raw:true,ids:id?new Set([kind+':'+str(id,240,true)]):null,
+      {source:true,window,includeSales,includeTasks,originalProgress,strict:strict||!manual,manualProject:manual?projectId:'',raw:true,ids:id?new Set([kind+':'+str(id,240,true)]):null,
         positions:position!=null?new Map([[id,position]]):null});
     const list=items.map(r=>{
       const body=r.body||r.title,term=q.trim().toLowerCase().split(/\s+/).find(t=>body.toLowerCase().includes(t));
       const start=term?Math.max(0,body.toLowerCase().indexOf(term)-60):0;
-      return {id:r.id,kind:r.kind,title:r.title,date:r.date,excerpt:body.slice(start,start+600),numbers:r.numbers,
+      return {id:r.id,kind:r.kind,title:r.title,date:r.date,...(window?{at:r.at}:{}),excerpt:body.slice(start,start+600),numbers:r.numbers,
         location:r.location||'',position:r.position,group:r.group,page:r.page,fingerprint:r.fingerprint,unlinked:!r.projects.length};
     });
     return {...stats,items:list};
@@ -36,7 +36,7 @@ export function createSalesSources(assistant){
     return new Map(rows.map(row=>[address(row),row]));
   }
   // Store a range and fingerprint, never a hidden second copy of inbox or meeting content.
-  function resolve(projectId,refs,save=false,prepared){
+  function resolve(projectId,refs,save=false,prepared,{withTime=false}={}){
     if(!Array.isArray(refs)||refs.length>8)fail(400,'每条记录最多选择 8 份资料');
     if(!refs.length)return [];
     const seen=new Set();
@@ -64,7 +64,7 @@ export function createSalesSources(assistant){
       if(!Number.isSafeInteger(r.start)||!Number.isSafeInteger(r.length)||r.length>700||r.start<0||r.length<=0||r.start+r.length>body.length)
         return {kind:r.kind,id:r.id,stale:true};
       return {kind:r.kind,id:r.id,position:r.position,fingerprint:r.fingerprint,quote:body.slice(r.start,r.start+r.length),
-        location:row.location||'',title:row.title,date:row.date,group:row.group,page:row.page,unlinked:!row.projects.length,stale:false};
+        location:row.location||'',title:row.title,date:row.date,...(withTime?{at:row.at}:{}),group:row.group,page:row.page,unlinked:!row.projects.length,stale:false};
     });
   }
   function meetingMinutes(projectId,id){
@@ -73,5 +73,9 @@ export function createSalesSources(assistant){
     if(!meeting)fail(404,'当前范围内找不到这份纪要');
     return meeting;
   }
-  return {lookup,resolve,prepare,meetingMinutes};
+  // A trusted slice for the local brief only. Public lookup always uses normal pagination.
+  function briefWindow(projectId,until,kind,start,end){
+    return lookup({projectId,kind,until,originalProgress:true},true,false,true,{start,end});
+  }
+  return {lookup,resolve,prepare,meetingMinutes,briefWindow};
 }

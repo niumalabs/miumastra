@@ -43,7 +43,7 @@ function choose(r:Hit){
         <button type="button" @click="model=model.filter((_,j)=>i!==j)">移除</button></div>
       <textarea v-if="!r.stale" v-model="r.quote" aria-label="选定原文" required rows="3" maxlength="700"/>
     </div>
-    <p v-if="model.length&&!receipt">{{share?'协作对象可读下列原文。':'保留原文可追溯。'}}可删减到一段连续原文。</p>
+    <p v-if="model.length&&!receipt">{{share?'协作对象可读以上摘录。':'保留原文可追溯。'}}可删减到一段连续原文。</p>
     <div v-if="open" class="search-sources">
       <div class="query">
         <UiSelect v-if="!receipt" v-model="type" label="来源类型" :options="types" compact/>

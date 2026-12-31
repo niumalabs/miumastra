@@ -7,7 +7,7 @@ import {useWorkspace,statusLabels} from '../stores/workspace'
 import {useConfirm} from './use-confirm'
 import UiButton from './UiButton.vue'
 import UiSelect from './UiSelect.vue'
-import UiDate from './UiDate.vue'
+import UiSchedulePicker from './UiSchedulePicker.vue'
 
 const props=defineProps<{available:Task[]}>()
 const selected=defineModel<string[]>({required:true})
@@ -55,7 +55,7 @@ async function apply(){
   <div class="batch control-line" role="group" aria-label="批量操作">
     <label><input type="checkbox" :checked="all" :disabled="!available.length" @change="selected=all?[]:available.map(t=>t.id)">全选当前显示 · 已选 {{ targets.length }}</label>
     <UiSelect compact label="批量操作类型" :options="actions" v-model="action"/>
-    <UiDate v-if="action==='dueDate'" compact label="截止日期" v-model="value" :clearable="false"/>
+    <UiSchedulePicker kind="date" v-if="action==='dueDate'" compact label="截止日期" v-model="value" :clearable="false"/>
     <input v-else-if="action==='tags'" v-model="value" placeholder="标签名称" aria-label="添加标签" maxlength="100">
     <UiSelect v-else-if="action!=='complete'&&action!=='delete'" compact label="目标值" :options="options" v-model="value"/>
     <div class="batch-actions">

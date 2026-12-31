@@ -1,11 +1,18 @@
+import {taskDraft} from './task-draft.mjs';
+import {isOpenStatus} from './task-contract.mjs';
 import {askAssistant} from './work-assistant.mjs';
 import {fail,readBody,whileConnected} from './workspace-request.mjs';
 
-export function registerTaskRoutes(routes,{tasks,catalog,board,modelSettings,intake,organizer,assistant},
-  {projectAssist},{localRelease,workbenchDirectory,projectTarget,withAttachments}){
+export function registerTaskRoutes(routes,{tasks,catalog,board,modelSettings,intake,organizer,assistant,sales},
+  {projectAssist},{offline,localRelease,fixtureMode,projectTarget,withAttachments}){
   const post=(path,command,status=200)=>routes.set('/api/'+path,async context=>{
     if(context.req.method!=='POST')fail(404,'接口不存在');
     const body=await readBody(context.req);
+    if(offline&&Object.hasOwn(body,'offline')){
+      if(!context.active())fail(401,'请重新登录');
+      const {offline:receipt,...payload}=body;
+      return context.send(status,offline.run(path,body,()=>command(payload,context),tasks));
+    }
     return context.send(status,await command(body,context));
   });
   const create=(path,command)=>post(path,(body,{token})=>({
@@ -13,14 +20,9 @@ export function registerTaskRoutes(routes,{tasks,catalog,board,modelSettings,int
   }),201);
 
   create('tasks/create',body=>{
-    const {id,title,notes,projectId,listId,dueDate,dueTime,startDate,startTime,priority,
-      status,milestone,tags,steps,repeat,reminders}=body;
-    if(status!==undefined&&!['todo','doing','waiting'].includes(status))fail(400,'无效的初始任务状态');
-    // An omitted project allows matching. Explicit null preserves the user's choice.
-    const assignment=catalog.matchAssignment({kind:'web',title,notes:notes??'',projectId,listId});
-    return tasks.create({...(workbenchDirectory&&id?{id}:{}),title,notes,dueDate,dueTime,
-      startDate,startTime,priority,status,milestone,tags,steps,repeat,reminders,
-      manualProjectChoice:projectId===null,...assignment,actor:'web'});
+    const {id,status}=body;
+    if(status!==undefined&&!isOpenStatus(status))fail(400,'无效的初始任务状态');
+    return tasks.create({...taskDraft(catalog,body),...(fixtureMode&&id?{id}:{})});
   });
   create('meetings/task',body=>intake.createMeetingTask(body));
   create('messages/convert',body=>intake.convertMessage(body));
@@ -62,7 +64,16 @@ export function registerTaskRoutes(routes,{tasks,catalog,board,modelSettings,int
       fail(409,'归类模型配置已变更，请刷新工作台');
     return board.suggestAssignment({title,notes,fields,previewProject},(input,signal)=>modelSettings.assistAssignment(target,port,input,signal));
   });
-  post('tasks/deleted',body=>tasks.deletedPage(body.page));
+  post('tasks/deleted',body=>{
+    const page=tasks.deletedPage(body.page);
+    if(page.items.length&&sales){
+      const projects=new Map(page.items.map(t=>[t.id,tasks.get(t.id)?.projectId]));
+      const delivered=new Set(sales.records.all().filter(r=>r.kind==='assignment'&&!r.archived&&r.delivery&&
+        projects.get(r.taskId)===r.projectId).map(r=>r.taskId));
+      for(const row of page.items)if(delivered.has(row.id))row.deliveryProject=projects.get(row.id);
+    }
+    return page;
+  });
   post('tasks/batch',body=>tasks.batch(body.items));
   post('tasks/transition',body=>({task:tasks.transition(body.id,body.action,{...actor(body),result:body.result})}));
   post('tasks/checklist',body=>({task:tasks.setStep(body.id,body.stepId,body.done,actor(body))}));

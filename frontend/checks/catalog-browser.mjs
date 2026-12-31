@@ -91,9 +91,10 @@ function layoutIssues(surface,expectedScene){
     if(surface==='ideas'&&bounds.width>=770&&Math.abs(rect('.idea-search').top-rect('.categories').top)>2){
       issues.push('搜索框没有和分类对齐')
     }
-    if(surface==='project'&&expectedScene!=='project'&&
-        banner.querySelector('.page-heading-copy p')?.textContent!==one('.sales-hub nav .chosen')?.textContent){
-      issues.push('项目栏目和标题不一致')
+    if(surface==='project'&&expectedScene!=='project'){
+      const chosen=one('.sales-hub nav .chosen[aria-current=page]')
+      if(!chosen?.hash.includes('section='+expectedScene))issues.push('项目栏目与当前视图不一致')
+      if(chosen&&banner.querySelector('.page-heading-copy p')?.textContent===chosen.textContent)issues.push('页头重复栏目名称')
     }
     const art=banner.querySelector('.workspace-scene')?.getBoundingClientRect()
     const actions=banner.querySelector('.page-heading-actions')?.getBoundingClientRect()
@@ -123,9 +124,6 @@ function layoutIssues(surface,expectedScene){
       if(surface!=='today'&&(!subject?.getBoundingClientRect().width||art.height<70))issues.push('宽屏模块插图缺失')
       if(Math.abs(bounds.height-88)>1||Math.abs(mark.left-bounds.left-19)>1)issues.push('页头未对齐')
     }
-  }
-  for(const el of document.querySelectorAll('.paper-edges,.bearings')){
-    if(el.getBoundingClientRect().height<40)issues.push('装饰图被全局图标样式压缩')
   }
   for(const row of document.querySelectorAll('.list-footer')){
     if(new Set([...row.children].map(el=>el.offsetTop)).size>1)issues.push('卡片操作换行')
@@ -190,7 +188,7 @@ export async function checkCatalog({evaluate,command,waitFor,click,fill,waitText
   await go('lists')
   await waitText('.collection-grid','客户项目')
   await checkWidths('lists')
-  const clientCard='.catalog-card:has([aria-label="客户项目任务进度"])'
+  const clientCard='.catalog-card:has(.card-link[title="客户项目"])'
   const clientMark=await listMark(clientCard)
   assert.deepEqual(await listMark('.classic-list-link[title="客户项目"]'),clientMark)
   assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.catalog-card [data-list-mark]'),m=>m.dataset.listMark).sort()"),
@@ -218,7 +216,10 @@ export async function checkCatalog({evaluate,command,waitFor,click,fill,waitText
   await waitText('.empty-state','暂无已归档清单')
   await click('.list-tabs button:first-child')
   await waitText('.collection-grid','旧版资料')
-  await click('.catalog-card:has([aria-label="旧版资料任务进度"]) button')
+  const restored='.catalog-card:has(.card-link[title="旧版资料"])'
+  await waitText(restored+' .catalog-metrics','暂无任务')
+  assert.equal(await evaluate(`document.querySelectorAll('${restored} [role=progressbar]').length`),0)
+  await click(restored+' button')
   await waitText('.list-dialog[open]','编辑清单')
   assert.deepEqual(await listMark('.list-dialog'),oldMark)
   assert.equal(await evaluate("document.querySelector('.list-dialog input[type=color]').value"),'#101014')
@@ -228,8 +229,8 @@ export async function checkCatalog({evaluate,command,waitFor,click,fill,waitText
   await fill('.list-dialog input[type=color]','#ffffff')
   assert.notEqual((await listMark('.list-dialog'))[1],oldMark[1])
   await textClick('取消','.list-dialog button')
-  assert.deepEqual(await listMark('.catalog-card:has([aria-label="旧版资料任务进度"])'),oldMark)
-  await click('.catalog-card:has([aria-label="旧版资料任务进度"]) button:last-child')
+  assert.deepEqual(await listMark(restored),oldMark)
+  await click(restored+' button:last-child')
   await textClick('确认','.ui-confirm button')
   await waitFor(()=>evaluate("document.querySelectorAll('.catalog-card').length===5"),'archive list')
   await evaluate("document.querySelector('.classic-notice button')?.click()")
@@ -354,16 +355,16 @@ export async function checkCatalog({evaluate,command,waitFor,click,fill,waitText
     return width>27&&document.elementFromPoint(x+width/2,y+height/2)?.closest('.project-name')
   })`),'卡片图标不遮挡项目入口')
   const firstColor=await emblemColor('.project-card')
-  const arrow=await evaluate(`(()=>{
-    const {x,y,width,height}=document.querySelector('.project-card .arrow').getBoundingClientRect()
+  const metricsPoint=await evaluate(`(()=>{
+    const {x,y,width,height}=document.querySelector('.project-card .catalog-metrics').getBoundingClientRect()
     return {x:x+width/2,y:y+height/2}
   })()`)
-  await command('Input.dispatchMouseEvent',{type:'mouseMoved',...arrow})
+  await command('Input.dispatchMouseEvent',{type:'mouseMoved',...metricsPoint})
   await settle()
-  assert.ok(await evaluate(`!!document.elementFromPoint(${arrow.x},${arrow.y})?.closest('.project-name')`),'悬停箭头不遮挡卡片点击区域')
+  assert.ok(await evaluate(`!!document.elementFromPoint(${metricsPoint.x},${metricsPoint.y})?.closest('.project-name')`),'悬停和点按进度区都指向对应项目')
   const first=await evaluate("document.querySelector('.project-name').textContent")
   for(const type of ['mousePressed','mouseReleased']){
-    await command('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,...arrow})
+    await command('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,...metricsPoint})
   }
   await waitText('.project-cover h1',first)
   await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1})
@@ -378,7 +379,11 @@ export async function checkCatalog({evaluate,command,waitFor,click,fill,waitText
   }
   await textClick('概况','.sales-hub nav a')
   await waitText('.project-cover h1',first)
-  await click('.cover-progress a')
+  const beforeTasks=await evaluate('location.hash')
+  await click('.cover-progress button')
+  await waitText('.project-tasks[open]',first)
+  assert.equal(await evaluate('location.hash'),beforeTasks)
+  await click('.project-tasks footer a')
   await waitText('.task-intro h1',first)
   assert.equal(await emblemColor('.task-intro'),firstColor)
   assert.deepEqual(await projectMark('.task-intro'),firstMark)
@@ -446,7 +451,7 @@ export async function checkCatalog({evaluate,command,waitFor,click,fill,waitText
   assert.equal(preview[2],'远')
   assert.equal(await evaluate("document.querySelector('.list-dialog input[type=color]').value"),pinned)
   await click('.list-dialog button[type=submit]')
-  const created='.catalog-card:has([aria-label="【远航】任务进度"])'
+  const created='.catalog-card:has(.card-link[title="【远航】"])'
   await waitText('.collection-grid','【远航】')
   assert.deepEqual(await listMark(created),preview)
   assert.deepEqual(await listMark('.classic-list-link[title="【远航】"]'),preview)
@@ -516,7 +521,7 @@ export async function checkCatalog({evaluate,command,waitFor,click,fill,waitText
   await evaluate('window.beforeCatalogReload=true')
   await command('Page.reload',{ignoreCache:true})
   await waitFor(()=>evaluate("!window.beforeCatalogReload && document.querySelector('.collection-grid')?.textContent.includes('远航会议')"),'reload manual list icon')
-  const renamed='.catalog-card:has([aria-label="远航会议任务进度"])'
+  const renamed='.catalog-card:has(.card-link[title="远航会议"])'
   assert.deepEqual(await listMark(renamed),chosenList)
   assert.deepEqual(await listMark('.classic-list-link[title="远航会议"]'),chosenList)
   await click(renamed+' .card-link')

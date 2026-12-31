@@ -5,7 +5,7 @@ import {modelSettingsApi,type ModelSettings} from '../api/model-commands'
 import {notificationPlanApi,type NotificationPlanSettings} from '../api/notification-commands'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 
-defineProps<{name:string;desktop?:boolean}>()
+defineProps<{desktop?:boolean}>()
 defineEmits<{select:[key:'connections'|'ai'|'notify'|'reports'|'workspace'|'backup']}>()
 const channels=ref<ChannelConnections>()
 const models=ref<ModelSettings>()
@@ -63,7 +63,7 @@ const rows=computed(()=>{
         <path d="m267 30 4 4 8-8" fill="none" stroke="#3a456c" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
         <g fill="#fff" opacity=".78"><circle v-for="i in 22" :key="i" :cx="i*193%460" :cy="i*73%54" :r="i%3===0?1.2:.6"/></g>
       </svg>
-      <div><h2>设置概览</h2><button @click="$emit('select','workspace')">{{ name }} <WorkspaceIcon name="right"/></button></div>
+      <div><h2>设置概览</h2><button @click="$emit('select','workspace')">工作区偏好 <WorkspaceIcon name="right"/></button></div>
     </header>
     <div class="services">
       <button v-for="item in services" :key="item.key" :style="{'--tone':item.tone}" @click="$emit('select',item.key)">

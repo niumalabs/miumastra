@@ -1,11 +1,10 @@
+import {jsonDigest as digest} from './workspace-values.mjs';
 // Provider callbacks are injected by a future, independently authorized host.
 // No environment/credential reads, HTTP route, timers, remote calls or live setup.
-import {createHash} from 'node:crypto';
 import {createIntakeAutomation} from './intake-automation.mjs';
 import {createJobService} from './job-service.mjs';
 import {inTransaction} from './sqlite.mjs';
 
-const digest=values=>createHash('sha256').update(JSON.stringify(values)).digest('hex');
 const id=value=>typeof value==='string'&&value.length>0&&value.length<=180&&!/[\s\p{C}]/u.test(value);
 const reject=(status,message)=>{throw Object.assign(Error(message),{status});};
 

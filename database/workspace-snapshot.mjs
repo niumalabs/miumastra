@@ -4,7 +4,7 @@ import {readLegacyLayoutPreference} from './legacy-layout.mjs';
 import {workspaceBackupLimit} from './workbench-json-backup.mjs';
 
 // A synchronous read model shared by the desktop and preview APIs.
-export function readWorkspaceSnapshot({db,kind,day,extended,localRelease,projectTarget},
+export function readWorkspaceSnapshot({db,kind,day,extended,localRelease,canBackup=localRelease,projectTarget},
   {reports,tasks,intake,catalog,reminders,attachmentService,organizer,filtersService},
   {reportBody,manualReport,reportCandidates}){
   const materials=reports.getMaterials(kind,day),draft=reports.getReport(kind,day);
@@ -31,7 +31,8 @@ export function readWorkspaceSnapshot({db,kind,day,extended,localRelease,project
     messageOrigins:extended?intake.messageOrigins():undefined,
     taskOrigins,taskActivities,taskAttachments,taskReminders,
     attachmentFiles:Boolean(attachmentService),
-    ...(localRelease?{backup:{maxBytes:workspaceBackupLimit},projectAi:projectTarget()}:{}),
+    ...(canBackup?{backup:{maxBytes:workspaceBackupLimit}}:{}),
+    ...(localRelease?{projectAi:projectTarget()}:{}),
     organizer:extended?organizer.list():undefined,
     savedFilters:filtersService.list(),
     legacyLayout:readLegacyLayoutPreference(db),

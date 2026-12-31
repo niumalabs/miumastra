@@ -343,3 +343,45 @@ test('R18-33 纪要分页不拆字符，校验项目、版本、删除状态',as
   db.exec("UPDATE meetings SET deleted_at=1 WHERE id='m'");
   assert.equal(read().error,'NOT_FOUND');
 });
+
+test('简报分组可独立翻页，严格限本项目，外部摘要不增加条目和元数据',t=>{
+  const {tasks,sales,task,projectId,read,catalog}=setup(t);
+  const other=catalog.createProject({name:'其他项目'}).id;
+  tasks.recordProgress(tasks.create({title:'另一个事项',projectId:other}).id,'其他项目记录',{expectedRevision:1});
+  for(let i=0;i<20;i++)tasks.recordProgress(task.id,'本项目进展 '+i,{expectedRevision:i+1});
+  for(let i=0;i<10;i++)tasks.create({title:'后续任务 '+i,projectId});
+  const {summary}=read();
+  assert.equal(summary.totals.progress,20);
+  const page=(section,page)=>sales.briefPage({projectId,section,page});
+  const rows=Array.from({length:7},(_,i)=>page('progress',i+1).items).flat();
+  assert.equal(new Set(rows.map(r=>r.id)).size,20);
+  assert.ok(rows.every(r=>r.excerpt.startsWith('本项目进展')));
+  assert.deepEqual(summary.progress,rows.slice(0,3));
+  assert.equal(page('progress',99).page,7);
+  assert.equal(page('next',2).items.length,3);
+  assert.throws(()=>page('unknown',2));
+  assert.throws(()=>page('progress',-1));
+  const external=sales.brief({projectId},{external:true});
+  assert.equal(external.progress.length,3);
+  assert.equal(external.totals,undefined);
+});
+
+test('简报同日按原始时间合并听记、微信与手工摘录，翻页保持顺序且不暴露未引用原文',t=>{
+  const {db,tasks,sales,make,quote,projectId}=setup(t);
+  for(let i=0;i<6;i++){
+    const id='visit'+i,at=Date.parse(today+'T01:00:0'+i+'Z');
+    if(i%2)db.prepare("INSERT INTO meetings VALUES(?,?,?,?,?,NULL,NULL)").run(id,id,'现场讨论',new Date(at).toISOString(),'测试记录 '+i);
+    else db.prepare("INSERT INTO messages VALUES (?, 'weixin','demo',?,?,?,'review',NULL)").run(id,id,at,'测试记录 '+i+' 未引用原文');
+    if(i!==4)tasks.create({title:'沟通任务'+i,projectId,source:{kind:i%2?'hearing':'weixin',scope:'demo',id,itemKey:'1'}});
+  }
+  const ref=quote(sales.sources.lookup({kind:'message',id:'visit4',unlinked:true,projectId}).items[0]);
+  ref.quote='测试记录 4';
+  make('log',note,{refs:[ref]});
+  make('log',note,{refs:[ref]});
+  const first=sales.brief({projectId}),second=sales.briefPage({projectId,section:'latest',page:2});
+  assert.equal(first.totals.latest,6);
+  assert.deepEqual([...first.latest,...second.items].map(i=>i.id),[5,4,3,2,1,0].map(i=>'visit'+i));
+  assert.equal(first.latest[1].excerpt,ref.quote);
+  assert.doesNotMatch(JSON.stringify(first.latest[1]),/未引用原文/);
+  assert.ok(!sales.brief({projectId},{external:true}).latest.some(r=>r.id==='visit4'));
+});

@@ -1,7 +1,7 @@
+import {fail} from './workspace-values.mjs';
 import {randomBytes} from 'node:crypto';
 import {reportHeadings,materialSignature,reportModelInput} from './manual-report-material.mjs';
 
-const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
 const lifetime=5*60_000;
 export function createWorkbenchManualReport({reports,body,material,models,templates,clock=Date.now}){
   const requests=new Map();

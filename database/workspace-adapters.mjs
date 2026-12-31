@@ -1,4 +1,6 @@
-import {createHash} from 'node:crypto';
+import {statusLabels as statusName} from './task-contract.mjs';
+import {jsonDigest as hash,beijingDay} from './workspace-values.mjs';
+import intakeRules from '../dist/intake-rules.js';
 import {validMoment} from './task-schedule.mjs';
 import {createTaskService,hearingTaskTitle} from './task-service.mjs';
 import {createCatalogService} from './catalog-service.mjs';
@@ -9,21 +11,11 @@ import {legacyWechatReceiptKey,legacyWechatReceiptOperation} from './legacy-wech
 
 const known = new Set(['weixin','dingtalk','feishu','hearing','harness','mcp']);
 const inputError=(status,message)=>Object.assign(new Error(message),{status});
-const hash = value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const legacyScope='legacy-v1.2.3';
 const text=(s,max)=>typeof s==='string'&&s.trim().length>=1&&s.length<=max;
 const sourceUrlIdentity=value=>typeof value==='string'&&URL.canParse(value)?new URL(value).href:'';
 const cleanTitle=s=>String(s??'').normalize('NFKC').replace(/\s+/gu,'').toLowerCase();
-const statusName={todo:'待处理',doing:'进行中',waiting:'等反馈',done:'已完成',closed:'已关闭'};
 const taskLine=task=>'#'+task.number+'｜'+task.title+'｜'+statusName[task.status]+'｜'+(task.dueDate?[task.dueDate,task.dueTime].filter(Boolean).join(' '):'未设截止');
-
-// Keep parity with the classic WeChat rule: future plans are not evidence of execution.
-function wechatProgressShowsWork(value) {
-  if(typeof value!=="string") return false;
-  const actual=/已(?:经)?\s*(?:开始|启动|跟进|推进|联系|沟通|对接|约|发|提交|同步|确认|核对|验证|测试|完成|处理|排查|收到|回复|安排|整理|更新)|(?:开始|启动|跟进|联系|沟通|对接|确认|核对|验证|测试|发给|发出|提交|回复|处理|讨论|查看|看到|交流)(?:过|完|了)|(?:看到|收到|拿到)(?:了)?(?:对方|客户|前端|研发|产品|通知|回复|反馈|结果|排期|要到)|(?:客户|对方|产品|研发|前端)(?:已)?(?:反馈|回复|确认|给出|告知)/u;
-  const planned=/计划|打算|准备|预计|拟于|尚未|还没|没有|未开始|未跟进|未沟通|未发送|未确认|待开始|后再|之后再|再跟进|将(?:要|于|跟进|沟通|联系|提交|发)|如果|假如|确认是否|是否已|[？?]/u;
-  return value.split(/[，,。；;\n]/u).some(clause=>actual.test(clause)&&!planned.test(clause));
-}
 
 export function createWorkspaceAdapters(db, options={}) {
   const tasks=createTaskService(db,options);
@@ -41,6 +33,11 @@ export function createWorkspaceAdapters(db, options={}) {
     WHERE s.source_kind='hearing' AND (s.source_id=? OR (s.source_id=? AND NOT EXISTS(SELECT 1 FROM meetings WHERE id=s.source_id)))`);
   const messageTasks=db.prepare(`SELECT DISTINCT t.id,t.title,t.deleted_at FROM task_sources s JOIN tasks t ON t.id=s.task_id
     WHERE s.source_kind=? AND s.source_scope=? AND s.source_id=?`);
+  const priorMessages=db.prepare(`SELECT DISTINCT t.id,t.project_id,t.list_id,t.start_date,t.start_time,t.due_date,t.due_time,t.revision,
+      m.body,s.item_key FROM tasks t JOIN task_sources s ON s.task_id=t.id
+      JOIN messages m ON m.channel=s.source_kind AND m.source_scope=s.source_scope AND m.source_id=s.source_id
+    WHERE t.deleted_at IS NULL AND t.status IN ('todo','doing','waiting') AND t.title=?
+      AND m.channel=? AND m.source_scope=? AND m.source_id<>? AND m.deleted_at IS NULL`);
   const browserExtras=db.prepare("SELECT detail_json FROM audit_logs WHERE id='migration:browser-extras'");
   const commandReceipt=db.prepare("SELECT detail_json FROM audit_logs WHERE id=? AND operation='weixin_command'");
   const writeReceipt=db.prepare("INSERT INTO audit_logs VALUES(?,'weixin_command','message',?,?,?)");
@@ -82,7 +79,8 @@ export function createWorkspaceAdapters(db, options={}) {
         if(row.state.startsWith('archived')) return {state:'archived'};
         if(kind!=='hearing') {
           const linked=messageTasks.all(kind,row.source_scope,id);
-          const sameTask=draft?.title&&linked.find(task=>cleanTitle(task.title)===cleanTitle(draft.title));
+          // The parser has already deduplicated items by action AND schedule.
+          const sameTask=!input.linkExisting&&draft?.title&&linked.find(task=>cleanTitle(task.title)===cleanTitle(draft.title));
           if(sameTask) return sameTask.deleted_at!==null?{state:'deleted'}:{state:'duplicate',task:tasks.get(sameTask.id)};
           // Distinct items in a compound message are valid; a missing imported source is not.
           if(row.state==='imported'&&!linked.length) return {state:'reconcile'};
@@ -96,7 +94,7 @@ export function createWorkspaceAdapters(db, options={}) {
       }
       const current=existing??legacy;
       const key=current?.id??hash([kind,scope,id]);
-      if(!current) message.run(key,kind,scope,id,stamp(),body??null,draft?'ready':'review');
+      if(!current) message.run(key,kind,scope,id,input.receivedAt??stamp(),body??null,draft?'ready':'review');
       if(!draft?.title) return {state:'review'};
       const {projectId,listId,aiFields}=catalog.matchAssignment({kind,title:draft.title,notes:draft.notes??body??'',
         projectName:draft.projectName??'',listName:draft.listName??'',
@@ -104,11 +102,30 @@ export function createWorkspaceAdapters(db, options={}) {
         ...(Object.hasOwn(draft,'listId')?{listId:draft.listId}:{})});
       if(input.linkExisting&&['weixin','dingtalk'].includes(kind)){
         const date=draft.date||draft.dueDate||null;
-        const prior=db.prepare(`SELECT id,project_id,list_id,due_date,due_time,revision FROM tasks
-          WHERE deleted_at IS NULL AND status IN ('todo','doing','waiting') AND title=?`).all(draft.title.trim())
-          .filter(t=>(!projectId||t.project_id===projectId)&&(!listId||t.list_id===listId)
-            &&(!date||!t.due_date||t.due_date===date||draft.completedDate||draft.progressDate)
-            &&(!draft.time||t.due_time===draft.time));
+        const matches=t=>(!projectId||t.project_id===projectId)&&(!listId||t.list_id===listId);
+        const progress=draft.completedDate||draft.progressDate;
+        // Explicit progress can refer to a manually created task. Ordinary resends
+        // require matching account, original body, item and resolved schedule.
+        let prior;
+        if(progress){
+          prior=db.prepare(`SELECT t.id,t.project_id,t.list_id,t.revision,
+              EXISTS(SELECT 1 FROM task_sources s WHERE s.task_id=t.id AND s.source_kind IN ('weixin','dingtalk','hearing')
+                AND (s.source_kind<>? OR s.source_scope<>?)) AS other_origin
+            FROM tasks t WHERE t.deleted_at IS NULL AND t.status IN ('todo','doing','waiting') AND t.title=?`)
+            .all(kind,scope,draft.title.trim()).filter(matches);
+          if(!projectId&&prior.some(t=>t.other_origin))
+            throw Object.assign(inputError(409,'同名任务来自其他来源，请核对进展归属'),{ambiguous:true});
+        }else{
+          const candidates=priorMessages.all(draft.title.trim(),kind,scope,id).filter(t=>matches(t)&&
+            t.start_date===(draft.startDate||null)&&t.start_time===(draft.startTime||null)&&
+            t.due_date===date&&t.due_time===(draft.time||draft.dueTime||null));
+          prior=candidates.filter(t=>t.body===body&&t.item_key===itemKey&&
+            (!draft.remindAt||tasks.get(t.id).reminders.some(r=>r.at===draft.remindAt)));
+          if(!prior.length&&candidates.length&&!projectId&&body&&!body.trim().startsWith(draft.title.trim())&&
+            candidates.some(t=>t.body!==body)){
+            throw Object.assign(inputError(409,'标题相同但消息背景不同，请核对关联任务'),{ambiguous:true});
+          }
+        }
         if(prior.length>1)throw Object.assign(inputError(409,'同名任务不唯一'),{ambiguous:true});
         if(prior.length){
           const previous=prior[0];
@@ -116,11 +133,9 @@ export function createWorkspaceAdapters(db, options={}) {
             .run(kind,scope,id,itemKey,previous.id);
           const options={actor:kind,expectedRevision:previous.revision};
           let task=tasks.get(previous.id);
-          if(draft.completedDate||draft.progressDate){
+          if(progress){
             task=tasks.recordProgress(previous.id,draft.progressText??draft.title,
               {...options,occurredOn:draft.progressDate??draft.completedDate,advance:false});
-          }else if(date&&!previous.due_date){
-            task=tasks.update(previous.id,{dueDate:date},options);
           }
           changeMessage.run('imported',key);
           return {state:'linked',task};
@@ -196,10 +211,10 @@ export function createWorkspaceAdapters(db, options={}) {
     if(!text(scope,240)||!text(id,240)||!text(body,4000)) throw inputError(400,'微信指令来源无效');
     return inTransaction(db,()=>{
       if(historicalWechatCommand(id)) return {state:'quarantined',duplicate:true,suppressDelivery:true};
-      const parsed=parseWechatTaskCommand(body.trim());
-      if(!parsed) return null;
       const signature=hash(['weixin-command',scope,id]);
       const old=commandReceipt.get(signature);
+      const parsed=parseWechatTaskCommand(body.trim());
+      if(!parsed) return old?{state:'quarantined',duplicate:true,suppressDelivery:true}:null;
       if(old) return {...JSON.parse(old.detail_json),duplicate:true};
       const save=result=>{
         writeReceipt.run(signature,id,stamp(),JSON.stringify(result));
@@ -220,7 +235,7 @@ export function createWorkspaceAdapters(db, options={}) {
       if(parsed.action==='query') return save({state:'queried',text:taskLine(task)});
       if(task.status==='closed'&&parsed.action!=='finish') return save({state:'rejected',text:'任务 #'+task.number+' 已关闭，未修改。'});
       const occurrence=typeof receivedAt==='string'&&Number.isFinite(Date.parse(receivedAt))?
-        new Date(Date.parse(receivedAt)+28800000).toISOString().slice(0,10):undefined;
+        beijingDay(Date.parse(receivedAt)):undefined;
       const opts=()=>({expectedRevision:task.revision,actor:'weixin',occurredOn:occurrence});
       if(parsed.action==='finish'||parsed.stage==='done') {
         task=tasks.transition(task.id,'complete',{...opts(),result:parsed.finishNote??parsed.progress});
@@ -234,7 +249,7 @@ export function createWorkspaceAdapters(db, options={}) {
       if(task.status==='done') return save({state:'rejected',text:'任务已完成，未修改。'});
       if(parsed.notes||parsed.stage) task=tasks.update(task.id,{...(parsed.notes?{notes:parsed.notes}:{}),...(parsed.stage?{status:parsed.stage}:{})},opts());
       if(parsed.progress) {
-        task=tasks.recordProgress(task.id,parsed.progress,{...opts(),advance:!parsed.stage&&wechatProgressShowsWork(parsed.progress)});
+        task=tasks.recordProgress(task.id,parsed.progress,{...opts(),advance:!parsed.stage&&intakeRules.wechatProgressShowsWork(parsed.progress)});
       }
       return save({state:'updated',text:'已更新 '+taskLine(task)});
     });

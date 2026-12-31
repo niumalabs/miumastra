@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {buildTaskListGroups,taskListPage} from '../frontend/src/workbench/core/task-list-model.ts'
-import {projectClassicWorkspace,classicLegacyPreferences} from '../frontend/src/workbench/workspace-projection.ts'
+import {projectClassicWorkspace,classicLegacyPreferences} from '../frontend/checks/legacy-adapters.ts'
 
 const context={view:'today',today:'2026-12-21',filter:'any',sort:'priority',priorityOrder:['high','medium','low','none']}
 const task=(id,fields={})=>({id,done:false,priority:'none',created:1,...fields})
@@ -53,4 +53,21 @@ test('classic projection retains identity, source, schedules, attachment and rev
  assert.deepEqual(snapshot,original)
  assert.deepEqual(classicLegacyPreferences({workspaceName:'工作',showStats:false,showSidebar:false,sort:'newest'}),{name:'工作',showMetrics:false,showSidebar:false,sort:'newest'})
  assert.deepEqual(classicLegacyPreferences(null),{})
+})
+
+test('北京时间分组不重叠，跨年、跨天、稍后处理和历史任务各有归属',async()=>{
+  const {timeGroups}=await import('../frontend/src/composables/task-time-groups.ts')
+  const today='2026-12-30',now=today+'T15:00'
+  const rows=[task('over',{overdue:true,snoozeUntil:'2026-12-31T12:00'}),
+    task('span',{startDate:'2026-12-29',date:'2027-01-02'}),task('wake',{snoozeUntil:now}),
+    task('tomorrow',{date:'2026-12-31'}),task('near',{startDate:'2027-01-05'}),
+    task('later',{date:'2027-01-06'}),task('start',{startDate:'2026-12-28'}),
+    task('empty'),task('pause',{snoozeUntil:'2026-12-30T15:01'}),task('done',{done:true}),task('closed',{closedAt:1})]
+  const groups=buildTaskListGroups(rows,{...context,view:'all',today})
+  assert.deepEqual(timeGroups(groups,now).map(([id,,items])=>[id,items.map(t=>t.id)]),
+    [['overdue',['over']],['today',['span','wake']],['tomorrow',['tomorrow']],['near',['near']],['later',['later']],
+     ['started',['start']],['undated',['empty']],['snoozed',['pause']],['done',['done']],['closed',['closed']]])
+  assert.equal(timeGroups(groups,now,true)[1][0],'open')
+  const {taskInUpcoming}=await import('../frontend/src/composables/task-scope.ts')
+  assert.equal(taskInUpcoming({startDate:'2026-12-29',date:today,time:'00:00'},today,'2027-01-05'),false)
 })

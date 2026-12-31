@@ -1,7 +1,26 @@
-# 前端工程化（v1.4.0 本地正式版）
+# 牛马罗盘前端 · 2.0
 
-本目录为 v1.3.0 重构分支中提前开展的前端工程化验证，使用 Vue 3、TypeScript、Vite、Pinia 与 Vue Router。页面通过现有 SQLite 预览 HTTP API 读取和修改数据。
+桌面、联调和 Web 从 `src/main.ts` 进入同一个 Vue Router 应用，共用 Pinia、页面、样式和 API 客户端。构建目录是 `frontend/build/`。`build:workbench` 是同一构建命令的兼容别名。访客访问单独的受限页面。数据归属和升级方法见[统一工作台说明](../docs/V2.0-UNIFIED.md)。
 
+在仓库根目录使用 Node.js 24 运行以下命令。浏览器回归使用临时用户目录与合成数据。
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run build
+npm --prefix frontend run test:layout
+node --test --test-concurrency=3
+NIUMA_ROUTER_FORMAL=1 npm --prefix frontend run test:router-workbench
+npm --prefix frontend run test:volume
+npm --prefix frontend run test:settings
+npm --prefix frontend run test:web
+npm --prefix frontend run test:rollback-runtime
+```
+
+历史行为对照所需的适配代码位于 `checks/`，不进入前端构建。维护新功能时直接修改当前页面和共享服务。不要在 Web 端另起桌面派工或消息消费者。
+
+## 历史迁移记录（1.4）
+
+以下仅用于查阅 1.4 的决策和验收场景。文中的经典入口、构建产物和测试命令已过时。
 
 ## 正式入口的原位迁移
 

@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {homedir} from 'node:os';
 import {atomic,cloudFiles,digest,directory,stat} from './cloud-files.mjs';
 import {cloudModels} from './cloud-models.mjs';
+import {cloudLan} from './cloud-lan.mjs';
 import {cloudSchedule} from './cloud-schedule.mjs';
 import {deviceLink} from './cloud-devices.mjs';
 import {cloudMerge} from './cloud-merge.mjs';
@@ -50,16 +51,17 @@ export function canLead({side,now,proof,peer,started,paired,wasLeader}){
 }
 
 export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir(),'Library/Mobile Documents/com~apple~CloudDocs'),
-  deviceName,verify=uploaded,onRole=()=>{},models,onModelChange=()=>{}}){
+  deviceName,lanOptions,verify=uploaded,onRole=()=>{},models,onModelChange=()=>{}}){
   const sharing=cloudModels(models,onModelChange);
   const configPath=join(local,'cloud-pair-v2.json');
   const link=deviceLink({drive,local,clock,deviceName});
   let pending,received=false;
   let config,merge,started=clock(),proof=0,leader=false,peer,last=0,error='',busy=false,broken=false;
   let checked=0,confirmed=0,confirmedAt=0,receivedAt=0,uploadedSeq=0,lastProbe=0,localRevision;
-  const schedule=cloudSchedule({clock,cycle,
+  let running=false,lan,lastDownload=0,lastDirect=0;
+  const schedule=cloudSchedule({local,cycle,
     changed:()=>!!(merge&&!broken&&!config.paused&&!error&&(merge.changed()||localRevision!==models?.revision?.())),
-    retrying:()=>!!(pending||config&&!config.paused&&(error||sharing.retrying()||!received||confirmed<checked||!proof))
+    retrying:()=>!!(pending||config&&!config.paused&&(error||sharing.retrying()||!received||Math.max(confirmed,lan?.status().confirmed||0)<checked||!proof||clock()-proof>=45000))
   });
   const persist=()=>atomic(configPath,JSON.stringify(config));
   function updateConfig(patch){
@@ -134,6 +136,39 @@ export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir
     init();
     if(layout&&!side)put('layout',layout);
   }
+  function disconnect(){
+    if(lan?.status().connected)lastDirect=clock();
+    lan?.stop();lan=undefined;
+  }
+  function direct(files,state,manual){
+    if(!running||!config.peer||lanOptions===false)return;
+    const side=config.side;
+    try{
+      lan??=cloudLan({...lanOptions,config,clock,
+        onChange(){
+          lastDirect=clock();
+          if(side&&lan?.status().connected)role(false);
+          schedule.request();
+        },
+        read:seq=>files.outgoing(side,seq),
+        apply(seq,data){
+          if(!running||busy||error||config.paused)throw Error();
+          const incoming=files.incoming(1-side,seq,data);
+          // Preserve offline edits before merging. The iCloud heartbeat can lag
+          // behind both peers and must retain its own rollback watermark.
+          let cursor=merge.publish(files,checked);
+          if(seq>cursor.seen){
+            cursor=merge.apply(incoming.packet,incoming.files,cursor.announced??cursor.seen,clock());
+            receivedAt=cursor.receivedAt;
+          }
+          checked=cursor.seq;
+          schedule.request();
+          return cursor;
+        }
+      });
+      return lan.update(state,peer,manual);
+    }catch{disconnect();}
+  }
   function cycle(closing=false,manual=false,consent){
     if(broken||(!config&&!pending)||config?.paused||busy||closing&&pending)return;
     busy=true;
@@ -170,7 +205,9 @@ export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir
       if(peer&&!config.peer){config.peer=peer.device;persist();link.advertise(config,files);}
       if(peer&&(!Number.isSafeInteger(peer.seq)||peer.seq<1||!Number.isSafeInteger(peer.time)||!Number.isSafeInteger(peer.seen)||peer.seen<0||peer.time>now+15000))throw Error('请校准两端时间并检查同步版本');
       if(side===1&&!peer)throw Error('等待首选设备发布同步数据');
-      if(peer&&now-peer.time>=90000&&!manual)files.download(other);
+      if(peer&&now-peer.time>=90000&&!manual&&!lan?.status().connected&&(!lastDownload||now-lastDownload>=60000)){
+        files.download(other);lastDownload=now;
+      }
       if(peer&&(peer.seq<(state.announced??state.seen)||peer.seen>state.seq||peer.seen<confirmed))
         throw Error('版本回退，暂停同步以保护数据');
       if(peer){
@@ -178,35 +215,53 @@ export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir
         if(peer.seen>confirmed)confirmedAt=peer.receivedAt||peer.time;
         confirmed=peer.seen;
       }
+      // Send new local batches before probing iCloud upload progress. A
+      // delayed download must not tear down an authenticated direct link.
+      const addresses=closing?undefined:direct(files,state,manual);
       if(confirmed>=checked)uploadedSeq=checked;
       else if(uploadedSeq<checked&&(manual||!lastProbe||now-lastProbe>=12000)){
         lastProbe=now;
         if(verify(files.path(side+'-'+checked)))uploadedSeq=checked;
       }
+      const before=state.seen;
       for(let i=0;peer&&i<25;i++){
         const name=(1-side)+'-'+(state.seen+1);
-        const delta=files.read(name);
-        if(!delta){
-          if(state.seen>=peer.seq)break;
-          files.download(name);
-          throw Error('等待 iCloud 下载第 '+(state.seen+1)+' 批变更，正在重试');
+        try{
+          const delta=files.read(name);
+          if(!delta){
+            if(state.seen>=peer.seq)break;
+            files.download(name);
+            if(lan)break;
+            throw Error('等待 iCloud 下载第 '+(state.seen+1)+' 批变更，正在重试');
+          }
+          state=merge.apply(delta,files,peer.seq,now);
+          receivedAt=now;
+        }catch(e){
+          if(!lan||e.code!=='CLOUD_PENDING')throw e;
+          break;
         }
-        state=merge.apply(delta,files,peer.seq,now);
-        receivedAt=now;
       }
       const modelBeat=sharing.exchange(files,config,peer,updateConfig,consent);
       syncRoutes(true);
       localRevision=models?.revision?.();
-      const next=!closing&&(!peer||state.seen>=peer.seq)&&canLead({side,now,proof,peer,started,paired:!!config.peer,wasLeader:leader});
+      if(lan&&state.seen!==before)direct(files,state,false);
+      // Direct connectivity can veto takeover but can never grant a lease.
+      const hold=side&&(lan?.status().connected||lastDirect&&now-lastDirect<180000);
+      const next=!closing&&!hold&&(!peer||state.seen>=peer.seq)&&
+        canLead({side,now,proof,peer,started,paired:!!config.peer,wasLeader:leader});
       if(!next)role(false);
-      const beat={models:modelBeat,device,receivedAt,name:link.name,allowTakeover:config.allowTakeover!==false,time:now,seq:state.seq,seen:state.seen,leader:next,observed:peer?.time||0};
-      if(closing||!prior||prior.time<started||JSON.stringify(prior.models)!==JSON.stringify(beat.models)||now-prior.time>=30000||prior.seq!==beat.seq||prior.seen!==beat.seen||prior.leader!==next||prior.allowTakeover!==beat.allowTakeover||prior.name!==beat.name)
+      const beat={lan:addresses,models:modelBeat,device,receivedAt,name:link.name,allowTakeover:config.allowTakeover!==false,time:now,seq:state.seq,seen:state.seen,leader:next,observed:peer?.time||0};
+      // Don't continually replace a heartbeat while iCloud is still uploading it.
+      // Changes to role, batch or settings are always advertised immediately.
+      const refresh=prior&&now-prior.time>=(prior.time>proof?60000:30000);
+      if(closing||!prior||prior.time<started||JSON.stringify(prior.lan)!==JSON.stringify(beat.lan)||JSON.stringify(prior.models)!==JSON.stringify(beat.models)||refresh||prior.seq!==beat.seq||prior.seen!==beat.seen||prior.leader!==next||prior.allowTakeover!==beat.allowTakeover||prior.name!==beat.name)
         files.write(mine,beat);
       received=!!peer&&state.seen>=peer.seq;
       checked=state.seq;confirmed=peer?.seen||0;
       error='';last=now;
       role(next);
     }catch(err){
+      disconnect();
       error=/^[\u4e00-\u9fff]/u.test(err.message)?err.message:'同步暂停，正在重试。请检查云盘、空间和文件完整性。'+(err.code||'');
       role(false);
     }finally{busy=false;}
@@ -215,15 +270,18 @@ export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir
     if(broken)return {broken,error};
     if(pending)return {enabled:false,pending:true,name:link.name,error,peerName:pending.peerName,fingerprint:link.fingerprint(pending.publicKey)};
     if(!config)return {enabled:false,name:link.name};
-    const now=clock(),online=peer&&now-peer.time<90000;
+    const direct=lan?.status();
+    const now=clock(),online=!!direct?.connected||peer&&now-peer.time<90000;
     const verified=!!proof&&now>=proof&&now-proof<=75000&&!config.paused&&!error;
     const allowTakeover=(config.side?peer:config)?.allowTakeover!==false;
     const waitSeconds=allowTakeover&&config.side&&peer&&!online&&!active()&&verified?
-      Math.max(0,Math.ceil((Math.max(peer.time+180000,started+30000)-now)/1000)):0;
+      Math.max(0,Math.ceil((Math.max(peer.time+180000,lastDirect+180000,started+30000)-now)/1000)):0;
     return {...sharing.status(config),enabled:true,name:link.name,peerName:peer?.name,approved:!!config.approved,allowTakeover,received,
       canSetTakeover:!config.side&&(!config.peer||typeof peer?.allowTakeover==='boolean'),side:config.side,paused:config.paused,active:active(),peerActive:!!(online&&peer.leader),
       peerOnline:!!online,peerTime:peer?.time||0,paired:!!config.peer,last,error,backup:config.backup,
-      verified,waitSeconds,checked,confirmed,confirmedAt,receivedAt,uploadedSeq,conflicts:merge.conflicts(),preferences:pref('layout')};
+      verified,waitSeconds,checked,lan:direct,cloudConfirmed:confirmed,
+      confirmed:Math.max(confirmed,direct?.confirmed||0),confirmedAt:direct?.confirmed>confirmed?direct.confirmedAt:confirmedAt,
+      receivedAt,uploadedSeq,conflicts:merge.conflicts(),preferences:pref('layout')};
   }
   function command(body){
     if(broken)return status();
@@ -290,7 +348,7 @@ export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir
       put('layout',body.layout);
       return {ok:true};
     }
-    if(action==='pause'){schedule.unwatch();config.paused=true;proof=0;role(false);persist();}
+    if(action==='pause'){disconnect();schedule.unwatch();config.paused=true;proof=0;role(false);persist();}
     else if(action==='resume'){config.paused=false;started=clock();proof=0;persist();cycle();}
     else if(action==='sync')cycle(false,true);
     else throw Error('操作不可用');
@@ -298,12 +356,31 @@ export function createCloudWorkspace({db,local,clock=Date.now,drive=join(homedir
   }
   function start(){
     if(!config&&!pending&&!broken)onRole(true);
+    running=true;
     schedule.start();
   }
   function stop(){
+    running=false;disconnect();
     cycle(true);
     schedule.stop();
     role(false);
   }
-  return {active,command,status,start,stop,cycle};
+  const employeeActive=()=>active()&&(!config||config.side===0&&!merge.conflicts().length);
+  // Only a temporary loss of the preferred Mac's lease may hold an existing
+  // ticket. A deliberate pause, unpaired device or data conflict is a hard stop.
+  function employeeWaiting(){
+    return !broken&&!pending&&config?.side===0&&!config.paused&&!active()&&!merge.conflicts().length;
+  }
+  function employeeBlockReason(){
+    if(broken)return '本机配对配置异常，请检查 iCloud 同步设置。';
+    if(pending)return '两台 Mac 尚未完成配对，请先完成配对。';
+    if(!config)return '';
+    if(config.side!==0)return '这是备用 Mac，数字员工只在首选 Mac 上执行。';
+    if(config.paused)return 'iCloud 同步已暂停，请先恢复同步。';
+    if(error)return 'iCloud 同步异常，请在「iCloud 与备份」中检查并重新同步。';
+    if(merge.conflicts().length)return '两台 Mac 的数据存在冲突，请先在同步详情中解决冲突。';
+    if(!active())return '尚未确认首选 Mac 的主设备状态，请点击「立即同步」后重试。';
+    return '';
+  }
+  return {active,employeeActive,employeeWaiting,employeeBlockReason,command,status,start,stop,cycle};
 }

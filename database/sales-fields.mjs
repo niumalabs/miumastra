@@ -1,13 +1,11 @@
-import {createHash} from 'node:crypto';
+import {usesModel} from './employee-contract.mjs';
+import {validDay,jsonDigest as hashOf,beijingDay as beijing} from './workspace-values.mjs';
 import {fail} from './workspace-request.mjs';
 
-export const hashOf=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
-export const beijing=ms=>new Date(ms+28800000).toISOString().slice(0,10);
 export const shiftDay=(d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10);
 export function day(value,optional=false){
   if(optional&&!value)return '';
-  if(typeof value!=='string'||!/^\d{4}-\d\d-\d\d$/.test(value)||value<'1900-01-01'||value>'9998-12-31'||
-    !Number.isFinite(Date.parse(value))||shiftDay(value,0)!==value)fail(400,'请核对日期');
+  if(!validDay(value)||value<'1900-01-01'||value>'9998-12-31')fail(400,'请核对日期');
   return value;
 }
 export function str(value,max=240,required=false){
@@ -34,7 +32,7 @@ const fields={
   profile:{background:3000,contacts:1500,direction:2000,competition:1500,decisions:3000},
   log:{activity:30,topic:Object.keys(topics),when:'day',detail:3000,next:1000,due:'date',reason:1000,speaker:120,supersedes:64,visibility:['project','personal']},
   promise:{party:['ours','theirs'],owner:120,due:'day',check:'date',detail:1800,basisId:64,basisVersion:64},
-  assignment:{target:['person','agent'],owner:120,mode:20,channel:80,role:80,due:'day',output:2000,instruction:2500,promiseId:64},
+  assignment:{target:['person','agent'],owner:120,mode:20,channel:80,role:80,modelKey:64,upstreamId:32,upstreamVersion:64,handoff:2500,due:'day',output:2000,instruction:2500,promiseId:64},
   poc:{goal:1800,environment:1500,version:300,inputs:1500,metric:1000,target:1200,actual:2000,evidence:2000,owner:120,due:'date'},
   bid:{clause:5000,origin:400,level:['mandatory','scored','general'],response:4000,deviation:['unanswered','none','positive','negative','uncertain'],
     proof:1200,expiry:'date',risk:1200,owner:120,due:'date'},
@@ -55,7 +53,9 @@ export function validateFields(kind,raw,today){
     else data[name]=str(v,type,mandatory[kind]?.includes(name));
   }
   if(kind==='log'&&!['','visit','solution','result'].includes(data.activity))fail(400,'请核对活动类型');
-  if(kind==='assignment'&&data.target==='agent'&&(!['','manual','model','mcp'].includes(data.mode)||
+  if(kind==='assignment'&&data.handoff&&!data.upstreamId)fail(400,'请核对接力来源');
+  if(kind==='assignment'&&data.modelKey&&(data.target!=='agent'||!usesModel(data.mode)||!/^[a-f0-9]{64}$/.test(data.modelKey)))fail(400,'请选择有效模型');
+  if(kind==='assignment'&&data.target==='agent'&&(!usesModel(data.mode)&&!['','manual','mcp'].includes(data.mode)||
     (!data.mode||data.mode==='mcp')&&!/^[a-z][a-z0-9_-]{1,39}$/.test(data.owner)))fail(400,'请核对委派渠道');
   if(kind==='log'&&data.visibility==='personal'&&data.supersedes)fail(400,'个人备忘不能替代项目结论');
   if(kind==='promise'&&!!data.basisId!==!!data.basisVersion)fail(400,'请同时确认承诺依据和版本');
@@ -102,3 +102,4 @@ export function transition(record,{action,note,due},today){
   if(['confirm','approve','pass','fail','return','review','handover'].includes(action))record.review=note;
   record.phase=next;
 }
+export {hashOf,beijing};

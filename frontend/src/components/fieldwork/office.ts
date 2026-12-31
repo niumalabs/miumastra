@@ -70,7 +70,7 @@ export function office(body:string,type:Format){
   add('[Content_Types].xml','<Types xmlns="'+ns+'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'+overrides+'</Types>')
   return zipSync(files)
 }
-export function download(report:Report,type:Format){
+export function download(report:Pick<Report,'title'|'body'>,type:Format){
   const url=URL.createObjectURL(new Blob([new Uint8Array(office(report.body,type))]))
   const a=document.createElement('a')
   a.download=report.title.replace(/[\\/:*?"<>|]/g,'-').slice(0,80)+'.'+type

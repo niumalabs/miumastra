@@ -1,66 +1,97 @@
 # 牛马罗盘
 
-把微信、钉钉和会议听记变成可追溯的任务，再用任务进度整理日报、周报和复盘。桌面版默认在本机运行。
+牛马罗盘是本地优先的**个人智能工作台**。从一条微信、钉钉消息或会议听记开始，追踪任务与项目进度，把需要协助的工作交出去，核对成果，再用有出处的记录整理汇报。
 
 ## 从这里开始
 
-**标准版 1.8.20 · 本地验收**　从「应用程序」打开牛马罗盘本地版。菜单栏可重新打开工作台、设置登录启动与退出。首次切换请先退出旧终端服务，保留原工作区。[切换与升级](docs/QUICKSTART.md#upgrade) · [开物授权](docs/QUICKSTART.md#praxis)
+**macOS 标准版 · Apple Silicon**　打开「应用程序 → 牛马罗盘本地版」，从菜单栏进入工作台。在「个人设置 → 关于牛马罗盘」核对版本。当前仓库对应本机候选 **2.1.10（20110），未公开发布**。[版本依据](database/desktop-local-release.mjs) · [更新记录](CHANGELOG.md)
 
-**[试用 1.8 售前工作流](docs/V1.8-SALES.md)**　选一个已有项目查看拜访简报，记录客户需求，跟踪承诺和验收，在周报里核对本周变化。开物的售前资料和委派权限需另行选择。
+第一次从旧终端版切换，先退出旧服务，保留原工作区。两者使用同一个本机地址 `127.0.0.1:65432`，不能同时运行。关闭浏览器页面后，运行中的桌面服务仍可处理已授权的后台任务。退出服务后，本机接收和调度也会停止。
 
-**[打开使用指南](docs/QUICKSTART.md)** · [备份与恢复](docs/QUICKSTART.md#backup) · [查找任务来源](docs/QUICKSTART.md#sources) · [配置钉钉机器人](docs/V1.6-CHANNELS.md#dingtalk) · [创建第一条任务](docs/QUICKSTART.md#first-task) · [试用 AI 归类和报告](docs/QUICKSTART.md#automation) · [开物权限与有效期](docs/QUICKSTART.md#praxis) · [连接 Harness](docs/QUICKSTART.md#agent)
+[使用指南](docs/QUICKSTART.md) · [切换与升级](docs/QUICKSTART.md#upgrade) · [在线更新](docs/QUICKSTART.md#online-update) · [备份与恢复](docs/QUICKSTART.md#backup) · [版本保留与回退](desktop/macos/ONLINE-UPDATE.md#本机版本保留)
 
-| 本机版本 | 怎么打开 | 适合做什么 |
+## 从收件到汇报
+
+| 想做的事 | 去哪里 | 核对什么 |
 | --- | --- | --- |
-| 1.8.20 标准版 | 应用程序「牛马罗盘本地版」，端口 65432 | 日常任务、听记、客户跟进、协作、资料检索、周报和开物委派 |
-| 1.5.0-rc.1 独立验收版 | 验收包内「启动牛马罗盘验收版.command」，端口 64154 | 试用消息补判、后台归类、归类撤回与 AI 调用记录。首次启动为空库 |
-| 1.6.0-rc.1 联合验收版 | 双击包内「启动牛马罗盘验收版.command」，端口 64156 | 隔离测试自动化、Agent 与渠道。首次为空库，后续保留测试数据 |
-| 1.6 开发版 | `node desktop/macos/tryout.mjs` · [源码试用说明](docs/V1.6-LOCAL-TRYOUT.md) | 个人设置 → Agent 接入。给 Harness 或其他 MCP 客户端单独授权 |
+| 记录工作 | 「个人设置 → 消息接入」、消息收件箱、AI 听记 | 确认原文、日期和项目，选择记工作、关联已有任务或转成任务。可从任务[回看来源](docs/QUICKSTART.md#sources)。 |
+| 安排任务 | [任务管理](docs/QUICKSTART.md#first-task)、[清单](docs/QUICKSTART.md#task-lists)、日历、看板、周计划 | 清单表示分类，项目表示归属。跨日任务可逐日查看，月历有更多事项时可打开当天清单。 |
+| 跟进客户 | [项目工作页](docs/V1.8-SALES.md) | 结合拜访简报、最近沟通、承诺、验证、投标与资料出处，安排下一步。 |
+| 委派与验收 | 任务详情或「项目 → 跟进与协作 → 协作单」 | 选择同事或数字员工，明确资料范围、期限与交付要求。在任务或协作单查看进度、正文和已交回的文件。需要补充时退回，核对后由本人采纳。 |
+| 总结工作 | [工作助理](docs/QUICKSTART.md#work-assistant)、汇报、复盘与灵感 | 核对任务进展、工作记录和引用来源。客户稿只使用所选项目允许披露的已验收内容。采纳成果与完成任务、发送报告分别操作。 |
 
-想在 Harness 里说「帮我查今天到期的任务」时，可在当前桌面版的「个人设置 → Agent 接入」授权。历史 1.4 桌面入口和已打包的 1.5 验收版没有「Agent 接入」。各工作区独立，试用版不会自动带入日常任务。
+任务改名后，可在消息收件箱或 AI 听记里用新标题找回原文。含有待定、否定或归属不明的安排时，请在收件箱核对原文后再转任务。
 
-[版本记录](CHANGELOG.md) · [开发进度](docs/RELEASE-PLAN.md) · [消息接入与听记](docs/V1.6-CHANNELS.md) · [工具接口与权限](docs/V1.6-AGENT-TOOLS.md)
+### 数字员工与外部工具
 
-## 本机版本与维护说明
+**无需安装 NiuMaBot 即可使用罗盘。** 罗盘管理工作、委派和验收。独立项目 NiuMaBot 将集中运行数字员工。远程派工、进度查询和文件回传仍[等待联调](docs/RELEASE-PLAN.md#interop)，现有岗位、渠道、历史交付和授权继续保留。
 
-### 本地标准版 v1.8.20（Apple Silicon）
+- **个人设置 → 数字员工**　管理五个内置岗位及自定义岗位、默认渠道、岗位模型和微信点名派工。修改默认值用于新委派。发消息、识别出任务、获准自动执行是三个不同步骤。
+- **个人设置 → Agent 接入**　管理渠道、客户端权限及操作记录。给[开物](docs/QUICKSTART.md#praxis)或[其他 MCP 客户端](docs/V1.6-AGENT-TOOLS.md)授权时，核对项目、范围和有效期。停用渠道与撤销授权分开处理。
+- 可保留手动交接、内置模型、[本机 Hermes](integrations/hermes/README.md)、[Hermes Agent 与 DeepSeek Harness](integrations/employee-runners/README.md)、开物和自定义 MCP。各渠道依赖各自的安装与授权。遇到执行状态不明，先核对协作单和回执，避免重复派工。手动交接需要自行转交。
+- 在「个人设置 → 模型接口」添加接口并显式测试，再到「功能分配」选择模型。测试只用固定短句。需要模型时，仅向选定接口提供经核对的材料。请先了解[自动处理授权](docs/QUICKSTART.md#automation)和[钉钉配置](docs/V1.6-CHANNELS.md#dingtalk)。
 
-标准版支持[在线自动更新](docs/QUICKSTART.md#online-update)。可在「个人设置 → 关于牛马罗盘」管理，关闭工作台页面后空闲切换。
+### 提醒与自动报告
 
-打开具体清单，顶部直接显示清单名称和统计，任务行保留所属项目。点击「全部任务」可跨清单查看，六个全局视图都在「我的任务」里。详见[清单内查找与切换](docs/QUICKSTART.md#task-lists)。
+到「个人设置 → 任务提醒」设置截止提醒与简报，到「自动报告」设置日报、周报及模板。生成计划和发送授权分别管理。保存计划后核对模板、时间、写作模型、本人微信以及授权状态。停止发送可保留计划。已有人工草稿时保留原稿。发送结果不明先查回执。
 
-在工作总览的「工作助理」直接输入问题并按回车。本机会先找出相关记录，核对后再向已配置的模型提问。详见[工作助理使用方法](docs/QUICKSTART.md#work-assistant)。
+## 数据、同步与回退
 
-开启 AI 直接分类后，重发相同的微信或钉钉消息，若关联到原渠道自动创建、未编辑且项目和清单均为空的任务，系统会补做分类。同一授权下重复发送不会重复建单或重复请求分类。
+- **Mac 标准版**沿用本机 SQLite 工作区。断网可继续编辑。两台 Mac 在「个人设置 → iCloud 与备份」配对，同一局域网优先直连，iCloud 兜底。同步到协作单不会自动授予备机执行权。换机前先校验[历史备份](docs/QUICKSTART.md#icloud-library)，在空工作区恢复。
+- **独立 Web 与 Docker**使用独立数据目录和身份。可在「个人设置 → 数据与备份」开启本浏览器断网编辑，重连后检查冲突。旧私有同步版本仍独立保存。迁移前请保留原浏览器资料、附件和未同步编辑，参见[旧数据迁移](docs/V2.0-UNIFIED.md#从旧版独立-web-迁移)与[离线操作](docs/V2.0-UNIFIED.md#offline)。
+- **程序回退**与业务数据恢复分开。已登记的 Mac 按[保留规则](desktop/macos/ONLINE-UPDATE.md#本机版本保留)维护当前程序和上一版完整回退包。先验证兼容性，不用旧快照覆盖现有工作区。手动备份、配对和开物连接脚本需要保留。
 
-任务编辑和详情弹窗左下角新增「删除任务」。确认时提示未保存的修改，删除后可恢复，保留来源消息。来源消息入口改为紧凑图标按钮。
+## 开发与维护
 
-新增「AI 直接分类（清单与项目）」。授权后，新任务按标题与描述独立匹配清单、项目，跳过关键词归属判断。已有任务可在编辑时点「AI 分类」，核对建议后保存。
+[开发协作指南](AGENTS.md) · [当前计划与代码盘点](docs/RELEASE-PLAN.md#current) · [模块分工](docs/V2.1-ARCHITECTURE.md) · [前端开发](frontend/README.md) · [集成与回归](docs/V1.9-INTEGRATED.md)
 
-换机时可在「个人设置 → iCloud 与备份 → 历史备份」备份当前数据，确认上传后，在同一 iCloud 账户的新 Mac 上校验并恢复到空工作区。新版依赖云盘文件权限，请勿共享备份。详见[换机步骤](docs/QUICKSTART.md#icloud-library)。在「个人设置 → iCloud 与备份」可开启 iCloud 同步。先在日常使用的 Mac 开启，另一台发现首选 Mac 后再开启，核对标识并确认接入。首次使用请阅读[双机配置说明](docs/QUICKSTART.md)。仓库保存源码和构建步骤。
-
-从「应用程序」打开「牛马罗盘本地版」，通过菜单栏进入工作台。沿用原本地正式工作区，保留上一版程序用于回退。新入口只加载 Vue Router 构建产物。正式包使用本机签名，未经 Apple 公证。
-
-以下为维护者构建步骤，日常使用无需执行。请从目标版本对应的源码构建，核对 database/desktop-local-release.mjs 中的版本号。真实渠道、模型和第三方客户端未完成实机验收。构建需 Node.js 24+ 和独立 ARM64 运行时目录（含 bin/node 和 LICENSE）。
+桌面与独立 Web 共用一套 Vue 3 工作台和 SQLite 业务服务，分别管理工作区和权限。桌面负责已授权的本机接收与执行。独立 Web 不接管 Mac 的本机队列。若只需本地开发，请使用 Node.js 24+，在仓库根目录运行以下命令。
 
 ```sh
 npm --prefix frontend ci
 npm --prefix frontend run build
-npm --prefix frontend run test:layout
-npm --prefix frontend run test:catalog
-NIUMA_ROUTER_FORMAL=1 npm --prefix frontend run test:router-workbench
-node --test
-NIUMA_LOCAL_RELEASE=1 bash desktop/macos/build-rc.sh releases /path/to/NODE_RUNTIME
+sh test/isolated.sh node --test
+bash preview/启动预览.command --ui vue
 ```
 
-使用本地规则时，消息收件箱在待确认详情显示建议项目，转成任务时可修改或留空。消息以「物联网」开头且只有「中移物联网」符合时，可识别该简称。
+使用独立预览验证合成数据。前端构建包含类型检查。标准版构建、签名和验证另见 [macOS 维护说明](desktop/macos/ONLINE-UPDATE.md)。本地构建和试用不授权公开发布。
 
-### 自动报告与提醒
+### 从源码运行独立 Web
 
-- 正式本地服务增加独立的 AI 日报/周报后台调度：计划保存后，在个人设置单独确认已配置模型、模板与微信绑定的自动发送授权。修改上述授权条件后重新确认；停止自动发送不删除计划。
-- 日报/周报的 AI 写作支持选区润色、重写与扩写，先预览再采用；工作素材随任务、项目归属联动，周报保留日报手写补充。
-- 提醒与运行只读展示计划与实际运行回执；AI 日报获授权且与简报同时间时才替代普通简报，不改原任务提醒规则。Mac 服务须在线；错过的时点不自动补发。已有人工报告草稿时不覆盖、不自动发送该期。
-- 升级不自动授予发送权限。发布条件和未验收事项见 [版本开发任务清单](docs/RELEASE-PLAN.md)。
+先完成前端构建。为独立实例安全设置至少 24 个字符的 `NIUMA_OWNER_KEY` 和独立的 `NIUMA_DATA_DIR`，再运行 `node server.mjs`。默认只监听 `127.0.0.1:4177`，工作区在该目录的 `workspace-v2` 下。不要使用桌面工作区进行开发验证，勿将本机端口直接暴露到公网。
+
+### 会议听记集成
+
+在独立服务实例上配置专用的 `NIUMA_HEARING_TOKEN`（至少 32 个 URL 安全字符），通过 Bearer 鉴权提交最小必要信息。不要把令牌写到源码或浏览器。
+
+| 接口 | 用途 |
+| --- | --- |
+| `POST /api/collab/hearing/records` | 提交 `idempotencyKey`、`title`、`recordedAt`（含时区）和 `summary`，可附 `sourceUrl`。 |
+| `POST /api/collab/hearing/tasks` | 提交 `confirmed: true`、`idempotencyKey` 和 `title`，用纪要返回的 `recordId` 关联原记录。 |
+| `GET /api/collab/hearing/tasks?id=…` | 核对任务写入状态。`pending` 表示待导入，不代表已出现在任务清单。 |
+
+重试同一条记录时保持键和内容不变。返回 `410 Gone` 时应跳过已删除的会议。
+
+### 跨电脑部署
+
+本人跨设备使用时，优先按[同步说明](#数据同步与回退)配置。已有独立协作部署的维护者请参考 [HTTPS 部署指南](DEPLOY-HTTPS.md)。部署所用的飞书凭据（`NIUMA_FEISHU_*`）和旧版服务端模型变量（`NIUMA_AI_*`）见 [Compose 配置](compose.yaml)。桌面用户在个人设置中配置即可。
+
+[旧版数据盘点](docs/V1.3.0-DATA-INVENTORY.md) · [SQLite 数据契约](docs/V1.3.0-SQLITE.md) · [迁移与对账](docs/V1.3.0-MIGRATION.md) · [历史交接](docs/ENGINEERING-ROADMAP.md) · [独立预览](preview/README.md)
+
+## 历史版本与开发联调
+
+以下按原版本保留操作说明与验证记录，供维护旧环境时查阅。当前用户请使用[标准版入口](#从这里开始)。旧版命令、下载地址、权限与验收结论仅适用于对应时期。
+
+<details>
+<summary>1.5 和 1.6 验收包、开发试用与旧终端版</summary>
+
+| 本机版本 | 怎么打开 | 适合做什么 |
+| --- | --- | --- |
+| 1.5.0-rc.1 独立验收版 | 验收包内「启动牛马罗盘验收版.command」，端口 64154 | 试用消息补判、后台归类、归类撤回与 AI 调用记录。首次启动为空库 |
+| 1.6.0-rc.1 联合验收版 | 双击包内「启动牛马罗盘验收版.command」，端口 64156 | 隔离测试自动化、Agent 与渠道。首次为空库，后续保留测试数据 |
+| 1.6 开发版 | `node desktop/macos/tryout.mjs` · [源码试用说明](docs/V1.6-LOCAL-TRYOUT.md) | 个人设置 → Agent 接入。给 Harness 或其他 MCP 客户端单独授权 |
+
+想在 Harness 里说「帮我查今天到期的任务」时，可在当时桌面版的「个人设置 → Agent 接入」授权。历史 1.4 桌面入口和已打包的 1.5 验收版没有「Agent 接入」。各工作区独立，试用版不会自动带入日常任务。
 
 ### v1.6.0-rc.1 本机验收
 
@@ -82,9 +113,10 @@ bash desktop/macos/build-acceptance.sh releases /path/to/NODE_RUNTIME
 
 仅维护旧终端版时使用 `bash desktop/macos/install-local-launcher.sh <本地版.zip> <SHA256>` 安装已验证的 ARM64 ZIP。
 
-## 历史版本与开发联调
+</details>
 
-以下保留旧版本操作供维护时核对。当前用户请先看[使用指南](docs/QUICKSTART.md)。
+<details>
+<summary>1.3 和 1.4 迁移及验收记录</summary>
 
 ### v1.4.0 迁移历史
 
@@ -103,7 +135,7 @@ bash desktop/macos/build-acceptance.sh releases /path/to/NODE_RUNTIME
 
 内置 Node.js，无需另装依赖。首次启动为空库，可显式导入 JSON 备份副本；不复制正式渠道、AI 配置或数据，请勿绑定正式版正在使用的账号。候选尚未通过真实 Chrome 全模块回归，不替代正式版，不使用正式安装指针。
 
-### 正式测试候选 v1.3.0-rc.6
+### 历史测试候选 v1.3.0-rc.6
 
 下载 macOS Universal 桌面候选版，解压双击「牛马罗盘测试版.app」，已内置 Node.js 24。独立端口 64146，独立应用标识与数据保存在 `~/Library/Application Support/牛马罗盘测试版/workspace`，不影响原版。详细说明见 [候选版说明](preview/RC-RELEASE.md)。源码联调也可双击 `preview/启动测试版.command`，需 Node.js 24+，使用解压目录的 `data-rc1/` 数据。
 
@@ -117,25 +149,22 @@ bash preview/启动预览.command
 
 启动后复制终端显示的 12 位临时预览口令，在浏览器打开本机地址（默认 `http://127.0.0.1:64130/`）。每次启动自动换新口令，不用自行设置。默认使用临时示例库，停服后清除示例编辑。可以另建验收目录导入 v1.2.3 备份副本，参照[预览启动与迁移说明](preview/README.md)。
 
-### Vue 前端工程化预览
-
-在重构分支安装前端锁定依赖并构建：
-
-```sh
-cd frontend
-npm ci
-npm run build
-cd ..
-bash preview/启动预览.command --ui vue
-```
-
-新版预览使用 Vue 3、TypeScript、Pinia、Vue Router 与 Vite，已接通任务、项目、清单、AI 听记、消息收件箱、日历、日报周报、复盘、提醒运行记录及个人显示设置。支持统一日期时间控件、纪要 PNG 下载、SSE 实时更新、消息处理与任务状态联动。打开预览默认定位到北京时间「今日」，也可从侧栏进入近七天、收集箱、四象限、项目看板、周计划、任务模板和灵感管理。真实模型、收件发送、调度和生产迁移仍待正式验收。详细模块职责和运行说明见 [frontend/README.md](frontend/README.md)。
-
 ### 原界面 SQLite 联调
 
 集成分支 `integration/workbench-sqlite` 继续以 v1.2.3 原界面布局为基准，Vue 组件逐步替换旧实现，正式数据尚未切换。执行 `bash preview/打开前后端联调.command` 打开独立的 `127.0.0.1:64142` 临时实例，使用自动生成的 12 位口令。模板、灵感及分类、自定义筛选器已接 SQLite；当前 Schema 008，支持隔离旧库升级和按原 schema 校验旧快照。附件在原任务窗口上传、下载及移除，随任务事务保存，文件内容按 SHA-256 存放并纳入快照。日报周报采用素材与草稿并排布局，侧栏直接进入提醒与运行记录，并显示实际连接状态及版本。原工作台各模块共用顶部标题组件、图标及操作区；全局「新建任务」常驻，项目上下文自动继承，模块专属操作在标题右侧。具体验收范围见 [原界面联调说明](preview/WORKBENCH-SQLITE.md)。 显式合成模式现可验证周期报告自动生成与模拟送达、消息 AI 自动建任务、项目/听记模型路由；正式模型授权、外部渠道、真实数据迁移及发布仍待完成。
 
 AI 模型设置与日报／周报模板契约已抽到 `ai/` 共享模块。模拟工作区支持使用同一份结构化报告模板、按报告类型选择不同的本机 OpenAI／Anthropic 模拟接口，并校验项目及栏目。启用方式见 [合成模型配置](preview/WORKBENCH-SQLITE.md#合成模型配置)；这不是正式模型或微信发送配置。原通知设置支持独立日报/周报计划和模板，保存到 SQLite 并即时刷新后台模拟规则；同周期回执防重，旧设置随显式迁移保留但不复制绑定或触发真实发送。
+
+v1.4 第七批历史记录：独立 Router 已补齐附件事务、任务动态、通知及日报周报计划和 AI 多接口设置；仍需接入授权、听记操作及正式根入口等后续迁移。342 项 Node 用例 341 通过，1 项已知 Unix Socket 沙箱限制；双构建、布局渲染通过。Chrome 交互尚待本机复验，非正式发布。每批详细任务与证据见 [版本任务清单](docs/RELEASE-PLAN.md)。
+
+v1.4 第八批历史记录：补齐 Router 消息接入管理、本人微信发送、钉钉重启状态及听记授权，报告计划与发送授权分离；普通预览明确关闭真实接入。旧钉钉配置需本人重新确认开启，避免擅自恢复未知状态。348 项自动化测试中 347 通过，1 项已知 Unix Socket 限制；浏览器尚待复验，未发布。
+
+v1.4 第九至十二批候选：完成听记证据问询、AI 项目归类、清单归档恢复、项目统计跳转、已保存报告发送微信测试、实际任务提醒、备份恢复、统一标题及正式 Router 登录入口。已通过临时库持久化和经典回退测试；353 项中 352 通过、1 项 Unix Socket EPERM；Chrome 启动受限，正式默认、旧代码退出及发布仍待门禁。详细验证和剩余事项见 [版本任务清单](docs/RELEASE-PLAN.md)。
+
+</details>
+
+<details>
+<summary>1.2.3 安装、微信指令、听记和旧模型配置</summary>
 
 以下日常使用和安装说明适用于 v1.2.3 稳定基线，源码标签为 `1.2.3`。实际可下载的安装包以发布页为准。
 
@@ -219,53 +248,4 @@ AI 模型设置与日报／周报模板契约已抽到 `ai/` 共享模块。模�
 
 1.6 用户请看[从授权到第一次查任务](docs/QUICKSTART.md#agent)。原版服务依赖浏览器同步快照和独立令牌。两种模式的支持范围和切换方法见 [Harness 迁移说明](integrations/deepseek-harness/README.md)。
 
-## 私有同步（旧版服务）
-
-入口为「个人设置 → 数据与备份 → 私有同步」。主设备先备份并上传，再为本人的第二台设备生成一次性配对码。配对不覆盖数据，恢复前请先导出第二台设备要保留的内容。
-
-外出使用需要额外配置**本人可访问的私网 HTTPS 入口**；配对码不会自动建立网络，也不要把本机端口开放到公网。主设备需要开机、联网并运行罗盘。配置和冲突处理见 [私有同步与协作边界](COLLABORATION-ROADMAP.md)。私有同步不是多人共享工作区，也不是端到端加密。
-
-## 从源码运行
-
-需要 Node.js 20 或更新版本，无需安装 npm 依赖。在仓库目录运行：
-
-```sh
-node server.mjs
-```
-
-默认打开 `http://127.0.0.1:4177/`。运行回归测试：`node --test`。单独运行源码与安装桌面版是两种启动方式，不必同时启动。
-
-开发者及自动化 Agent 请先阅读 [AGENTS.md](AGENTS.md)。工程文档：
-
-| 文档 | 内容 |
-| --- | --- |
-| [版本记录](CHANGELOG.md) | 稳定版本及预览变更 |
-| [版本开发计划与任务清单](docs/RELEASE-PLAN.md) | 当前版本主计划：v1.3.x–v1.6.0 任务 ID、优先级、依赖、验收、Agent 认领与交接（2026-12-21） |
-| [工程化路线](docs/ENGINEERING-ROADMAP.md) | 历史架构演进、已完成模块、迁移与验收记录；后续版本顺序以版本开发计划为准 |
-| [旧版数据盘点](docs/V1.3.0-DATA-INVENTORY.md) | v1.2.3 数据格式、写入路径及授权 |
-| [SQLite 数据契约](docs/V1.3.0-SQLITE.md) | Schema、事务、编号和来源约束 |
-| [数据迁移与对账](docs/V1.3.0-MIGRATION.md) | 预演、备份副本、对账及回滚 |
-| [独立预览说明](preview/README.md) | 启动、验收数据、MCP 与通道边界 |
-
-### 会议听记集成
-
-在受控实例上配置独立的 `NIUMA_HEARING_TOKEN`（至少 32 个 URL 安全字符），通过 Bearer 鉴权提交最小必要信息。不要把令牌写到源码或浏览器。
-
-| 接口 | 用途 |
-| --- | --- |
-| `POST /api/collab/hearing/records` | 提交 `idempotencyKey`、`title`、`recordedAt`（含时区）和 `summary`，可附 `sourceUrl`。 |
-| `POST /api/collab/hearing/tasks` | 提交 `confirmed: true`、`idempotencyKey` 和 `title`，用纪要返回的 `recordId` 关联原记录。 |
-| `GET /api/collab/hearing/tasks?id=…` | 核对任务写入状态；`pending` 表示待导入，不代表已出现在任务清单。 |
-
-相同键与内容可以重试；不要换键重投同一条记录。返回 `410 Gone` 时应跳过已删除的会议。
-
-### 跨电脑部署
-
-仅本人跨设备优先使用上面的私有同步。已有独立协作部署的维护者请参考 [HTTPS 部署指南](DEPLOY-HTTPS.md)。部署所用的飞书凭据（`NIUMA_FEISHU_*`）和旧版服务端模型变量（`NIUMA_AI_*`）见 [Compose 配置](compose.yaml)；桌面用户在个人设置中配置即可。
-
-v1.4 第七批开发中：独立 Router 已补齐附件事务、任务动态、通知及日报周报计划和 AI 多接口设置；仍需接入授权、听记操作及正式根入口等后续迁移。342 项 Node 用例 341 通过，1 项已知 Unix Socket 沙箱限制；双构建、布局渲染通过。Chrome 交互尚待本机复验，非正式发布。每批详细任务与证据见 [版本任务清单](docs/RELEASE-PLAN.md)。
-
-v1.4 第八批开发中：补齐 Router 消息接入管理、本人微信发送、钉钉重启状态及听记授权，报告计划与发送授权分离；普通预览明确关闭真实接入。旧钉钉配置需本人重新确认开启，避免擅自恢复未知状态。348 项自动化测试中 347 通过，1 项已知 Unix Socket 限制；浏览器尚待复验，未发布。
-
-
-v1.4 第九至十二批候选：完成听记证据问询、AI 项目归类、清单归档恢复、项目统计跳转、已保存报告发送微信测试、实际任务提醒、备份恢复、统一标题及正式 Router 登录入口。已通过临时库持久化和经典回退测试；353 项中 352 通过、1 项 Unix Socket EPERM；Chrome 启动受限，正式默认、旧代码退出及发布仍待门禁。详细验证和剩余事项见 [版本任务清单](docs/RELEASE-PLAN.md)。
+</details>

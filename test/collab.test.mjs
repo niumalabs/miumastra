@@ -1,3 +1,5 @@
+import {historicalClient} from '../frontend/checks/legacy-client.mjs'
+import {loadClassicModels} from '../frontend/checks/classic-models.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
@@ -78,7 +80,8 @@ test('现有工作台入口与自然语言找人',()=>{
     querySelector:button,querySelectorAll:()=>[],addEventListener(){}};
   const localStorage={value:null,getItem(){return this.value},setItem(_,value){this.value=value}};
   const ctx=createContext({document,crypto:webcrypto,localStorage,clearTimeout(){},setTimeout(){},setInterval(){},assert});
-  for(const name of ['intake-rules.js','app.js','advanced.js','planner.js','reports.js','collab.js'])runInContext(readFileSync(new URL('../dist/'+name,import.meta.url),'utf8'),ctx);
+  loadClassicModels(ctx);
+  for(const name of ['intake-rules.js','app.js','advanced.js','planner.js','reports.js','collab.js'])runInContext(historicalClient(name),ctx);
   runInContext(`
     assert.match($("project-nav").innerHTML,/按需协作/);
     assert.match($("knowledge-nav").innerHTML,/日报/);

@@ -1,3 +1,4 @@
+import {isOpenStatus} from './task-contract.mjs';
 // Rank local evidence before pagination. No question, index or score is stored.
 // Explicit search filters, including the current project/meeting, are applied
 // by the caller first. The same search runs again when verifying a selection.
@@ -93,7 +94,7 @@ export function questionMatcher(question,projects,today){
     const mention=!customer&&!pids.length&&names.find(n=>heading.includes(n)||content.includes(n));
     if(customers.length&&!customer&&!mention)return null;
     const task=type==='task'?linked[0]:null;
-    const active=task&&['todo','doing','waiting'].includes(task.status);
+    const active=task&&isOpenStatus(task.status);
     const overdue=active&&task.dueDate&&task.dueDate<today;
     if(window){
       const [from,until]=window;

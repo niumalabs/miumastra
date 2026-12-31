@@ -1,26 +1,25 @@
-import {createHash,randomUUID} from 'node:crypto';
-import {lstatSync,readFileSync,renameSync,rmSync,writeFileSync} from 'node:fs';
+import {scheduledLane} from './workspace-runner.mjs';
+import {fail,jsonDigest as digest} from './workspace-values.mjs';
+import {readFileSync,rmSync} from 'node:fs';
+import {writePrivateJson,owned,statIfPresent} from './private-config.mjs';
 import {join} from 'node:path';
 import {createReportCandidateWorker} from './report-candidate-worker.mjs';
 import {createReportDeliveryScheduler} from './report-delivery-scheduler.mjs';
 import {makeManualReportMaterial,manualDailyNotes,reportModelInput} from './manual-report-material.mjs';
 
-const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
-const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fingerprint=value=>typeof value==='string'&&/^[a-f0-9]{64}$/u.test(value);
-const getStat=path=>{try{return lstatSync(path);}catch(e){if(e.code==='ENOENT')return null;throw e;}};
-const secure=s=>s&&!(s.mode&0o077)&&(!process.getuid||s.uid===process.getuid());
 const kindNames=['daily','weekly'];
 
 // Production opt-in scheduler. Plan saving is separate from permission to call
 // the saved model and send the result to the fixed, verified WeChat binding.
 export function createWorkbenchReportAutomation(db,{workspace,settings,models,wechat,reports,send,clock=Date.now}){
   const file=join(workspace,'report-delivery-consent.json');
-  if(!secure(getStat(workspace))||!getStat(workspace).isDirectory())fail(409,'报告授权只能在独立本地工作区保存');
+  const root=statIfPresent(workspace);
+  if(!owned(root)||!root.isDirectory())fail(409,'报告授权只能在独立本地工作区保存');
   function read(){
-    const fs=getStat(file);
+    const fs=statIfPresent(file);
     if(!fs)return null;
-    if(!secure(fs)||!fs.isFile()||fs.nlink!==1||fs.size>4096)fail(409,'报告授权文件不安全');
+    if(!owned(fs)||!fs.isFile()||fs.nlink!==1||fs.size>4096)fail(409,'报告授权文件不安全');
     let config;
     try{config=JSON.parse(readFileSync(file,'utf8'));}catch{}
     if(config?.version!==1||!fingerprint(config.signature)||!Number.isSafeInteger(config.since)||config.since<=0)
@@ -48,7 +47,8 @@ export function createWorkbenchReportAutomation(db,{workspace,settings,models,we
     return {ready:true,enabled,signature:option.signature,connected:option.connected,channel:'weixin',
       reports:option.selected.map(({kind,time,weekday,target})=>({kind,time,weekday,destination:target.label,host:target.host}))};
   }
-  let running=false,ticking=false,runner=null,runnerKey=null,timer=null,activeTick=null,modelAbort=null;
+  let runner=null,runnerKey=null,modelAbort=null;
+  const lane=scheduledLane(run,()=>modelAbort?.abort());
   const saveRun=db.prepare(`INSERT INTO audit_logs VALUES(?,'automatic_report_status','report-schedule',?,?,?) ON CONFLICT(id) DO UPDATE SET occurred_at=excluded.occurred_at,detail_json=excluded.detail_json WHERE detail_json<>excluded.detail_json`);
   const readRun=db.prepare(`SELECT occurred_at AS at,detail_json AS detail FROM audit_logs WHERE operation='automatic_report_status' AND entity_type='report-schedule' AND entity_id=? ORDER BY occurred_at DESC LIMIT 1`);
   function recordRun(plan,state,code=null){
@@ -84,22 +84,18 @@ export function createWorkbenchReportAutomation(db,{workspace,settings,models,we
     if(confirmed!==true||!option.ready||!fingerprint(signature)||signature!==option.signature)
       fail(409,'报告时间、模板、模型或收件人已变化，请重新核对后授权。');
     if(read()?.signature===signature)return describe();
-    const temp=file+'.'+randomUUID()+'.tmp';
-    try{
-      writeFileSync(temp,JSON.stringify({version:1,signature,since:clock()}),{flag:'wx',mode:0o600});
-      renameSync(temp,file);
-    }finally{rmSync(temp,{force:true});}
+    writePrivateJson(file,{version:1,signature,since:clock()});
     modelAbort?.abort();runner=null;runnerKey=null;return describe();
   }
   function permission(){
-    if(!running)return null;
+    if(!lane.active())return null;
     const latest=proposal(),granted=read();
     return latest.ready&&latest.connected&&granted?.signature===latest.signature?{...latest,since:granted.since}:null;
   }
   const basis=(kind,day)=>makeManualReportMaterial(reports,kind,day,settings.templateFor(kind),p=>manualDailyNotes(db,reports,p));
-  async function tick(){
+  async function run(){
     const current=permission();
-    if(!current||ticking||models.busy?.())return;
+    if(!current||models.busy?.())return;
     const key=current.signature+':'+current.since;
     if(runnerKey!==key){
       const {signature,recipient,since}=current;
@@ -127,13 +123,7 @@ export function createWorkbenchReportAutomation(db,{workspace,settings,models,we
         },onStatus:recordRun,send:(event,signal)=>allowed()&&!signal.aborted?send(event,recipient,signal):{outcome:'failed',code:'REPORT_CONSENT_REVOKED'}});
       runnerKey=key;
     }
-    ticking=true;
-    try{return await runner.tick();}finally{ticking=false;}
+    return runner.tick();
   }
-  function start({managed=false}={}){
-    if(running)return;running=true;if(managed)return;
-    timer=setInterval(()=>{if(!activeTick)activeTick=tick().catch(()=>{}).finally(()=>{activeTick=null;});},5000);timer.unref?.();
-  }
-  function stop(){running=false;clearInterval(timer);timer=null;modelAbort?.abort();return activeTick??Promise.resolve();}
-  return {describe,planView,authorize,revoke,invalidate,tick,start,stop};
+  return {describe,planView,authorize,revoke,invalidate,start:lane.start,stop:lane.stop,tick:lane.tick};
 }

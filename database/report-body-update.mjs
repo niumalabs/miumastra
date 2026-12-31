@@ -1,8 +1,8 @@
+import {fail} from './workspace-values.mjs';
 import {correctedMaterials} from './report-proof.mjs';
 import {reportMaterialFrame,renderReportCandidate} from './report-candidate-worker.mjs';
 import {inTransaction} from './sqlite.mjs';
 
-const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
 export function createReportBodyUpdate(db,reports,{manual}={}) {
   const byReport=db.prepare('SELECT * FROM report_body_history WHERE report_id=?');
   const persist=db.prepare(`INSERT INTO report_body_history(report_id,generated_block,prior_block,prior_body,applied_revision) VALUES(?,?,?,?,?)

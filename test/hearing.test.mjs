@@ -1,3 +1,5 @@
+import {historicalClient} from '../frontend/checks/legacy-client.mjs'
+import {loadClassicModels} from '../frontend/checks/classic-models.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
@@ -47,8 +49,9 @@ function browser(fetch,stored=new Map(),tab=new Map(),location={hash:"",pathname
   const history={replaceState(){location.hash="";}};
   const ctx=createContext({document,localStorage,sessionStorage,location,history,crypto:webcrypto,fetch,TextEncoder,TextDecoder,Blob,URL,clearTimeout(){},setTimeout(){},setInterval(){}});
   const run=code=>runInContext(code,ctx);
+  loadClassicModels(ctx);
   for(const name of ['intake-rules.js','app.js','advanced.js','planner.js','reports.js','collab.js','hearing.js','private.js']) {
-    run(readFileSync(new URL('../dist/'+name,import.meta.url),'utf8'));
+    run(historicalClient(name));
   }
   return run;
 }
@@ -295,8 +298,8 @@ test('会议听记按时间分页，发布凭据只写入，所有者页面可�
   handler=server({}).listeners('request')[0];
   assert.equal((await write(data)).status,404);
   assert.equal((await owner(path+'?id='+id)).status,200);
-  assert.match(await (await request('/')).text(),/src="hearing\.js"/);
-  assert.equal((await request('/hearing.js')).status,200);
+  assert.match(await (await request('/')).text(),/<script type="module"[^>]+src="\/assets\//);
+  assert.equal((await request('/hearing.js')).status,404);
   const run=browser((url,init)=>init.body?request(url,{headers:{...headers,origin},data:JSON.parse(init.body)}):owner(url));
   assert.match(run('$("task-nav").innerHTML'),/AI 听记<\/span><small>0<\/small>/);
   assert.doesNotMatch(run('$("knowledge-nav").innerHTML'),/data-view="hearing"/);
@@ -686,7 +689,8 @@ test('独立听记总览：关联待办、按项目和清单归类，含糊项�
   const stored=new Map(),localStorage={getItem:k=>stored.get(k)??null,setItem:(k,v)=>stored.set(k,v)};
   const ctx=createContext({document,localStorage,crypto:webcrypto,fetch:web,TextEncoder,TextDecoder,Blob,clearTimeout(){},setTimeout(){},setInterval(){}});
   const run=code=>runInContext(code,ctx);
-  for(const name of ['intake-rules.js','app.js','advanced.js','planner.js','reports.js','collab.js','hearing.js','private.js'])run(readFileSync(new URL('../dist/'+name,import.meta.url),'utf8'));
+  loadClassicModels(ctx);
+  for(const name of ['intake-rules.js','app.js','advanced.js','planner.js','reports.js','collab.js','hearing.js','private.js'])run(historicalClient(name));
   run('data.projects=[{id:"scair",name:"川航"}]; navigate("hearing")');
   await run('loadHearingRecords()');
   assert.match(run('hearingPanel()'),/客户沟通样例/);

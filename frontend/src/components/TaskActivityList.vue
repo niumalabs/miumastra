@@ -3,14 +3,14 @@ import {computed,nextTick,ref} from 'vue'
 import type {Task,TaskActivity} from '../api/types'
 import {activityMessage,activityTime} from '../workbench/core/task-activity-model'
 import {choices,errorMessage,field} from '../api/fieldwork'
-import {useWorkspace} from '../stores/workspace'
 import {useConfirm} from './use-confirm'
+import type {SalesItem} from '../api/sales'
 import SalesEditor from './sales/SalesEditor.vue'
 import Icon from './WorkspaceIcon.vue'
 const props=defineProps<{rows:TaskActivity[];task?:Task;dirty?:boolean;readOnly?:boolean}>()
-const emit=defineEmits<{saved:[]}>()
+const emit=defineEmits<{saved:[];delegated:[record:SalesItem]}>()
 const expanded=ref(false),busy=ref(false),result=ref(''),error=ref('')
-const editor=ref<'assignment'|'log'>(),store=props.task?useWorkspace():undefined,confirm=useConfirm()
+const editor=ref<'assignment'|'log'>(),confirm=useConfirm()
 const recent=computed(()=>[...props.rows].sort((a,b)=>b.whenAt-a.whenAt))
 const shown=computed(()=>expanded.value?recent.value:recent.value.slice(0,3))
 async function summarize(){
@@ -27,12 +27,12 @@ async function summarize(){
  }catch(e){error.value=errorMessage(e)}
  finally{busy.value=false}
 }
-async function saved(){
+async function saved(record:SalesItem){
  const progress=editor.value==='log'
  editor.value=undefined
  await nextTick()
  if(progress)emit('saved')
- else store?.tell('已保存委派，可在项目的「跟进与协作」中查看')
+ else emit('delegated',record)
 }
 </script>
 <template>
@@ -40,7 +40,7 @@ async function saved(){
     <div class="tools"><h3>任务动态</h3>
       <template v-if="task">
         <button v-if="!readOnly&&task.projectId" type="button" :disabled="busy||dirty" @click="editor='log'">记进展</button>
-        <button v-if="!readOnly&&task.projectId" type="button" :disabled="busy||dirty" @click="editor='assignment'">交给协作者</button>
+        <button v-if="!readOnly" type="button" :disabled="busy||dirty" @click="editor='assignment'">交给协作者</button>
         <button type="button" :disabled="busy||dirty" @click="summarize"><Icon name="bolt"/>{{busy?'整理中…':result?'收起总结':'AI 总结'}}</button>
       </template>
     </div>
@@ -53,7 +53,7 @@ async function saved(){
       <p>{{activityMessage(row)}}</p>
     </li></ol>
     <button v-if="rows.length>3" type="button" class="history-more" :aria-expanded="expanded" @click="expanded=!expanded">{{expanded?'收起':'查看全部 '+rows.length+' 条'}}</button>
-    <SalesEditor v-if="editor&&task?.projectId" :kind="editor" :project-id="task.projectId" :task-id="task.id"
+    <SalesEditor v-if="editor&&task" :kind="editor" :project-id="task.projectId||undefined" :task-id="task.id"
       :initial-title="editor==='assignment'?task.title:undefined" @saved="saved" @cancel="editor=undefined"/>
   </section>
 </template>

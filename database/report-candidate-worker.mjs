@@ -1,14 +1,14 @@
+import {statusLabels as lines} from './task-contract.mjs';
+import {jsonDigest as digest} from './workspace-values.mjs';
 import {isEvidence} from './report-proof.mjs';
-import {createHash,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {createJobService} from './job-service.mjs';
 import {createReportService} from './report-service.mjs';
 import {inTransaction} from './sqlite.mjs';
 
 const kindOfJob='report-candidate';
-const lines={todo:'待处理',doing:'进行中',waiting:'等反馈',done:'已完成',closed:'已关闭'};
 const singleLine=(value,max)=>String(value??'').replace(/\s+/g,' ').trim().slice(0,max);
 const cleanBody=value=>typeof value==='string'&&value.trim().length!==0&&value.length<=30000&&!/[\x00-\x08\x0b-\x1f\x7f]/.test(value);
-const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const error=(status,message)=>Object.assign(Error(message),{status});
 const sourceStatus=row=>row.completedInPeriod?'本期完成':row.closedInPeriod?'本期关闭':row.status==='done'?'此前完成':lines[row.status];
 

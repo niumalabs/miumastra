@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { createCollabServer } from '../server.mjs'
 
-test('原界面验收模式只允许回环；生产仍拒绝短口令', async t => {
+test('工作台验收模式只允许回环；生产仍拒绝短口令', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'niuma-review-auth-test-'))
   const env = { NIUMA_BIND: '127.0.0.1', NIUMA_DESKTOP_PERSONAL: '1' }
   const ownerKey = 'reviewKey_12'
@@ -26,9 +26,9 @@ test('原界面验收模式只允许回环；生产仍拒绝短口令', async t 
   gateway.on('request', app.listeners('request')[0])
   const html = await (await fetch(origin)).text()
   assert.match(html, /data-workbench-review="true"/)
-  assert.match(html, /<script defer src="workbench-board\.js"/)
+  assert.match(html, /<script type="module"[^>]+src="\/assets\//)
   assert.doesNotMatch(html, /data-niuma-desktop/)
-  assert.equal((await fetch(origin + '/workbench-board.js')).status, 200)
+  assert.equal((await fetch(origin + '/workbench-board.js')).status, 404)
   const login = await fetch(origin + '/api/collab/owner/login', {
     method: 'POST', headers: { origin, 'Content-Type': 'application/json' },
     body: JSON.stringify({ key: ownerKey }),

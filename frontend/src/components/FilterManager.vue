@@ -55,6 +55,6 @@ async function remove(){
   </div>
   <dialog ref="dialog" class="classic-dialog legacy-task-dialog" aria-label="筛选器编辑" @cancel.prevent="!store.busy&&close()">
     <h2>{{ previous?'编辑筛选器':'新建筛选器' }}</h2>
-    <FilterForm v-if="form" :model="form" managed :busy="store.busy" @save="save" @remove="remove" @cancel="close"/>
+    <FilterForm v-if="form" :model="form" :busy="store.busy" @save="save" @remove="remove" @cancel="close"/>
   </dialog>
 </template>

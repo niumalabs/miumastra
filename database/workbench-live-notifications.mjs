@@ -1,9 +1,10 @@
-import {lstatSync,readFileSync,renameSync,rmSync,writeFileSync} from 'node:fs';
+import {scheduledLane} from './workspace-runner.mjs';
+import {fail} from './workspace-values.mjs';
+import {readFileSync} from 'node:fs';
+import {writePrivateJson,owned,statIfPresent} from './private-config.mjs';
 import {join} from 'node:path';
-import {randomUUID} from 'node:crypto';
 import {createNotificationScheduler} from './notification-scheduler.mjs';
 
-const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
 const refOK=ref=>typeof ref==='string'&&/^[a-f0-9]{64}$/u.test(ref);
 // Shared acknowledgement semantics: an unknown provider outcome is never retried.
 export async function deliverWorkbenchWechat(wechat,{id,text},ref,signal){
@@ -17,9 +18,10 @@ export async function deliverWorkbenchWechat(wechat,{id,text},ref,signal){
 }
 export function createWorkbenchLiveNotifications(db,{workspace,wechat,readPolicy,clock=Date.now}){
   const file=join(workspace,'live-wechat-notifications.json');
-  let chosen=null,runner=null,active=false,timer=null,ticking=false;
-  const existing=()=>{try{return lstatSync(file);}catch(error){if(error.code==='ENOENT')return null;throw error;}};
-  const safe=s=>s.isFile()&&s.nlink===1&&(s.mode&0o077)===0&&s.size<4096&&(!process.getuid||s.uid===process.getuid());
+  let chosen=null,runner=null;
+  const lane=scheduledLane(run);
+  const existing=()=>statIfPresent(file);
+  const safe=s=>s.isFile()&&s.nlink===1&&s.size<4096&&owned(s);
   const current=existing();
   if(current&&safe(current)){
     try {
@@ -40,17 +42,15 @@ export function createWorkbenchLiveNotifications(db,{workspace,wechat,readPolicy
     const prior=existing();
     if(prior&&!safe(prior))fail(409,'微信推送设置文件不安全，未启用推送');
     const next={version:1,enabled,ref:target?.ref??chosen.ref,since:clock()};
-    const temp=file+'.'+randomUUID()+'.tmp';
-    try{writeFileSync(temp,JSON.stringify(next),{flag:'wx',mode:0o600});renameSync(temp,file);}
-    finally{rmSync(temp,{force:true});}
+    writePrivateJson(file,next);
     chosen=next;runner=null;
     return view();
   }
-  const permitted=ref=>active&&chosen?.enabled===true&&chosen.ref===ref&&readPolicy().enabled&&
+  const permitted=ref=>lane.active()&&chosen?.enabled===true&&chosen.ref===ref&&readPolicy().enabled&&
     wechat.deliveryBinding()?.ref===ref&&wechat.deliveryBinding()?.ready===true;
-  async function tick(){
+  async function run(){
     const target=wechat.deliveryBinding();
-    if(!target||!permitted(target.ref)||ticking)return;
+    if(!target||!permitted(target.ref))return;
     const {ref}=target;
     runner??=createNotificationScheduler(db,{binding:{channel:'weixin',ref},clock,deliveryTimeoutMs:14000,
       readPolicy:()=>{const value=readPolicy();return {...value,enabled:permitted(ref),enabledSince:Math.max(value.enabledSince,chosen?.since??0)};},
@@ -58,10 +58,7 @@ export function createWorkbenchLiveNotifications(db,{workspace,wechat,readPolicy
         if(signal.aborted||!permitted(ref))return {outcome:'failed',code:'CHANNEL_UNAVAILABLE'};
         return deliverWorkbenchWechat(wechat,{id,text},ref,signal);
       }});
-    ticking=true;
-    try{return await runner.tick();}finally{ticking=false;}
+    return runner.tick();
   }
-  function start({managed=false}={}){if(active)return;active=true;if(managed)return;timer=setInterval(()=>{void tick().catch(()=>{});},5000);timer.unref?.();}
-  function stop(){active=false;clearInterval(timer);timer=null;}
-  return {view,save,stop,start,tick};
+  return {view,save,start:lane.start,stop:lane.stop,tick:lane.tick};
 }

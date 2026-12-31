@@ -29,6 +29,7 @@ function setup(t){
     if(input.mode==='search')return {ids:['invalid',input.cards[0]?.id]};
     return {title:'记录拜访',taskId:input.candidates?.[0]?.id,projectId,activity:'visit',next:'核对目标',due,topic:'need',evidence:'验证三路',colleague:'杜撰名字'};
   }};
+  modelSettings.assistEmployee=modelSettings.assistFieldwork;
   const service=createFieldwork(db,{...s,modelSettings,clock},{live:true});
   const edit=(kind,data,id)=>service.edit({kind,data,requestId:randomUUID(),id:id?.id,expectedVersion:id?.version});
   const record={confirmed:true,title:'记录验证',projectId,text:'会后确认验证三路',when:date,activity:'visit',next:'核对目标',due,topic:'need'};
@@ -122,12 +123,13 @@ test('数字员工 · 自定义 MCP 仅接收指定委派，可提交与退回�
   assert.throws(()=>f.service.route({roleId:role.id,channelId:'manual',expectedVersion:''}));
   const job={target:'agent',owner:c.agent,channel:c.name,role:role.name,instruction:role.instruction,output:'方案',due,mode:c.mode};
   const a=make('assignment',job);
-  f.service.route({roleId:role.id,channelId:'manual',expectedVersion:selected.version});
+  const offline=f.service.route({roleId:role.id,channelId:'manual',expectedVersion:selected.version});
   assert.equal(sales.records.get(a.id).data.owner,c.agent);
   assert.equal(f.service.options().roles.at(-1).defaultChannel,'manual');
   make('assignment',{...job,owner:'worker-y'});
   make('assignment',{...job,mode:'manual'});
-  const access=createAgentAccess(db,f,clock);
+  let leader=true;
+  const access=createAgentAccess(db,{...f,employeeActive:()=>leader},clock);
   const {token}=await access.settings({confirmed:true,action:'grant',agent:c.agent,delegationOnly:true,reports:false,write:false});
   async function call(name,args={}){
     const req=Readable.from([Buffer.from(JSON.stringify({method:'tools/call',name,arguments:args}))]);
@@ -138,12 +140,40 @@ test('数字员工 · 自定义 MCP 仅接收指定委派，可提交与退回�
   assert.equal((await call('list_tasks')).error,'NOT_ALLOWED');
   assert.deepEqual((await call('list_assignments')).items.map(x=>x.id),[a.id]);
   const submit=(r)=>call('submit_assignment',{id:r.id,expectedRevision:r.revision,expectedVersion:r.version,result:'初步结论',confirmed:true,idempotencyKey:randomUUID()});
+  leader=false;
+  assert.equal((await call('list_assignments')).error,'NOT_ALLOWED');
+  assert.equal((await submit(a)).error,'NOT_ALLOWED');
+  leader=true;
   assert.equal((await submit(a)).status,'submitted');
   assert.equal((await call('approve_assignment')).error,'NOT_ALLOWED');
   const revised=change(sales.records.get(a.id),'return','补充证据');
   assert.equal((await call('list_assignments')).items[0].feedback,'补充证据');
   assert.equal((await submit(revised)).status,'submitted');
   change(change(sales.records.get(a.id),'approve'),'archive');
+  assert.equal((await call('list_assignments')).items.length,0);
+  // Same workflow for an independently configured MCP client. The server queues, never pushes.
+  const {createEmployeeDispatch}=await import('../database/employee-dispatch.mjs');
+  const {channelScope,createTrustedChannelIntake}=await import('../database/trusted-channel-intake.mjs');
+  const {createIntakeAutomation}=await import('../database/intake-automation.mjs');
+  const binding={channel:'weixin',account:'owner',bot:'bot'};
+  const lane=createEmployeeDispatch(db,f,()=>channelScope(binding));
+  const intake=createIntakeAutomation(db,{clock,dispatch:lane.dispatch});
+  const online=f.service.route({roleId:role.id,channelId:c.id,expectedVersion:offline.version});
+  lane.configure({enabled:true,confirmed:true,roleId:role.id,roleName:role.name,routeVersion:online.version,channelId:c.id,
+    projectId:f.projectId,projectName:'样例项目',instruction:role.instruction});
+  const receive=createTrustedChannelIntake({binding,enabledFrom:clock()-1,clock,receive:intake.receive});
+  await receive({message_id:'mcp',from_user_id:'owner',to_user_id:'bot',message_type:1,create_time_ms:clock(),
+    item_list:[{type:1,text_item:{text:'@架构师 样例项目 明早十点整理部署方案'}}]});
+  await lane.tick();
+  assert.match(lane.view().status,/等待授权客户端领取/);
+  const [entry]=(await call('list_assignments')).items;
+  assert.equal(entry.role,'架构师');
+  assert.equal(entry.title,'整理部署方案');
+  assert.deepEqual(entry.materials,[]);
+  const order=sales.records.get(entry.id);
+  assert.equal((await submit(order)).status,'submitted');
+  assert.notEqual((await submit(order)).status,'submitted');
+  assert.equal(sales.records.get(entry.id).deliveryVersion,1);
   assert.equal((await call('list_assignments')).items.length,0);
   advance(3600001);await assert.rejects(call('list_assignments'));
 });
@@ -281,4 +311,213 @@ test('汇报分开保存 · 周期、项目和收件人保留，模板只展开�
   assert.equal(saved.projectId,projectId);
   assert.equal(service.saved(saved).report.body,r.body);
   assert.ok(service.report({date,projectId,audience:'team',period:'week'}).body.includes('项目分布'));
+});
+
+test('独立数字员工模型 · 岗位覆盖、实际网关选择、并发去重、切换设备和目标失效',async t=>{
+  const {createWorkbenchModelSettings}=await import('../database/workbench-model-settings.mjs');
+  const f=setup(t),calls=[];
+  const models=createWorkbenchModelSettings(f.dir,{fetcher:async(url,options)=>{
+    calls.push(JSON.parse(options.body).model);
+    return Response.json({choices:[{message:{content:JSON.stringify({result:'模拟成果'})},finish_reason:'stop'}]});
+  }});
+  const route=model=>({providerId:'mock',model});
+  const config={providers:[{id:'mock',name:'测试',baseUrl:'http://127.0.0.1:65530/v1',format:'openai',apiKey:'',noKey:true,
+    models:['report','employee','specialist']}],defaultRoute:route('report'),routes:{daily:route('report'),employee:route('employee')}};
+  models.save(config);
+  let primary=true;
+  const shared={...f,modelSettings:models,cloud:{employeeActive:()=>primary}};
+  const service=createFieldwork(f.db,shared,{live:true});
+  const {employeeDefault,employeeModels}=service.options();
+  const special=employeeModels.at(-1);
+  assert.notEqual(employeeDefault.target,service.options().target);
+  assert.ok(!JSON.stringify(employeeModels).includes('apiKey'));
+  const pref={roleId:'design',channelId:'model',expectedVersion:'',modelKey:special.key};
+  assert.throws(()=>service.route({...pref,modelKey:'invalid'}));
+  service.route(pref);
+  assert.equal(service.options().roles.find(x=>x.id==='design').modelKey,special.key);
+  const make=modelKey=>f.make('assignment',{target:'agent',owner:'model',role:'方案工程师',mode:'model',output:'方案',due,modelKey});
+  const run=(r,target)=>service.infer({mode:'run',autoSubmit:true,confirmed:true,id:r.id,version:r.version,target},43210,new AbortController().signal);
+  const job=make(special.key);
+  primary=false;
+  await assert.rejects(run(job,special.target),/首选/);
+  primary=true;
+  await assert.rejects(run(job,employeeDefault.target),/数字员工/);
+  const both=await Promise.allSettled([run(job,special.target),run(job,special.target)]);
+  assert.equal(both.filter(r=>r.status==='fulfilled').length,1,JSON.stringify(both));
+  assert.equal(f.sales.records.get(job.id).phase,'submitted');
+  await run(make(''),employeeDefault.target);
+  assert.deepEqual(calls,['specialist','employee']);
+  const stale=make(special.key);
+  config.providers[0].models.pop();
+  models.save(config);
+  await assert.rejects(run(stale,special.target));
+  assert.equal(calls.length,2);
+});
+test('接力 · 退回、补充、改派隔离、历史版本、采纳进入项目汇报与知识候选，客户口径排除',t=>{
+  const {sales,service,make,change,projectId,catalog}=setup(t);
+  const job={target:'person',owner:'甲',output:'提纲',due};
+  const edit=(r,data)=>sales.records.write({id:r.id,requestId:randomUUID(),expectedRevision:r.revision,expectedVersion:r.version,title:r.title,data}).record;
+  const report=audience=>service.report({date,period:'day',audience,projectId});
+  const returned=change(change(make('assignment',job),'submit','仅供内部的初稿'),'return','补充证据');
+  assert.equal(report('lead').sources.length,0);
+  const enriched=edit(returned,{...job,output:'逐条补证'});
+  assert.equal(enriched.review,'补充证据');
+  const next=edit(enriched,{...job,owner:'乙'});
+  assert.equal(next.phase,'offered');
+  assert.equal(next.delivery,undefined);
+  assert.equal(next.review,undefined);
+  assert.throws(()=>change(enriched,'submit'));
+  const approved=change(change(next,'submit','内部终稿'),'approve','本期已核实');
+  assert.deepEqual(sales.records.history(approved).items.filter(e=>e.action==='提交成果').map(e=>e.note),['内部终稿','仅供内部的初稿']);
+  assert.equal(report('lead').sources.length,1);
+  assert.match(report('lead').body,/本期已核实/);
+  assert.doesNotMatch(report('lead').body,/内部终稿/);
+  assert.equal(report('client').sources.length,0);
+  assert.equal(service.overview({scope:'library',projectId}).reusable[0].body,'内部终稿');
+  const relay={...job,upstreamId:approved.id,upstreamVersion:approved.version};
+  assert.throws(()=>make('assignment',relay,'其他项目',catalog.createProject({name:'其他项目'}).id));
+  assert.equal(approved.deliveryVersion,2);
+  const child=make('assignment',{...relay,handoff:'节选'});
+  assert.equal(child.data.upstreamId,approved.id);
+  change(approved,'archive');
+  assert.throws(()=>change(child,'submit'));
+  assert.throws(()=>make('assignment',relay));
+});
+test('微信点名派工 · 单次投递、岗位项目限定、本人单聊、待审核成果、过期与停用',async t=>{
+  const {createEmployeeDispatch}=await import('../database/employee-dispatch.mjs');
+  const {channelScope,createTrustedChannelIntake}=await import('../database/trusted-channel-intake.mjs');
+  const {createIntakeAutomation}=await import('../database/intake-automation.mjs');
+  const f=setup(t),{clock,db,projectId,service,sales}=f;
+  const calls=[];
+  const modelSettings={busy:()=>false,reportTarget:()=>({target:'test'}),assistEmployee:async(t,p,input)=>{calls.push(input);return {result:'草稿'};}};
+  const binding={channel:'weixin',account:'owner',bot:'bot'};
+  let scope=channelScope(binding);
+  const lane=createEmployeeDispatch(db,{...f,modelSettings},()=>scope);
+  const intake=createIntakeAutomation(db,{clock,dispatch:lane.dispatch});
+  const receive=createTrustedChannelIntake({binding,enabledFrom:clock()-1000,clock,receive:intake.receive});
+  const send=(message_id,text,user='owner')=>receive({message_id,from_user_id:user,to_user_id:'bot',message_type:1,create_time_ms:clock(),item_list:[{type:1,text_item:{text}}]});
+  const text='@售前助理 样例项目 明天下午四点准备交流提纲';
+  await send('before',text);
+  service.route({roleId:'follow',channelId:'model',expectedVersion:''});
+  const r=service.options().roles[0];
+  const spec={enabled:true,confirmed:true,roleId:r.id,roleName:r.name,routeVersion:r.routeVersion,channelId:'model',projectId,projectName:'样例项目',target:'test',instruction:r.instruction};
+  lane.configure(spec);
+  await send('before',text);
+  scope=channelScope({...binding,bot:'other'});
+  await send('rebound',text);
+  scope=channelScope(binding);
+  await send('wrong',text.replace('样例项目','另一个项目'));
+  await send('other',text,'other');
+  await send('cancelled',text+'取消');
+  await send('past',text.replace('明天下午四点','今天早上一点'));
+  await send('forward',text+'＠另一岗位');
+  assert.equal(sales.records.all().length,0);
+  await send('ok',text);
+  await send('ok',text);
+  await send('replay',text);
+  await Promise.all([lane.tick(),lane.tick()]);
+  assert.equal(calls.length,1);
+  const [order]=sales.records.all();
+  assert.equal(order.phase,'submitted');
+  const summary=service.overview({scope:'task',taskId:order.taskId,projectId}).assignments;
+  assert.equal(summary[0].label,'待审阅');
+  assert.equal(summary[0].recipient,'售前助理');
+  assert.equal(summary[0].version,1);
+  assert.equal(service.overview({scope:'task',taskId:order.taskId,projectId:'other'}).assignments.length,0);
+  assert.equal(order.data.role,'售前助理');
+  const task=f.tasks.get(order.taskId);
+  const context=service.context({projectId,taskId:task.id,revision:task.revision});
+  assert.equal(context.references[0].quote,text);
+  assert.equal(context.due,due);
+  assert.throws(()=>service.context({projectId:'other',taskId:task.id,revision:task.revision}));
+  f.advance(8*3600000);
+  await send('late',text.replace('提纲','记录'));
+  await lane.tick();
+  assert.equal(lane.view().enabled,false);
+  assert.equal(calls.length,1);
+  lane.stop();
+});
+
+test('从未分项目的任务发起委派，原任务归入所选项目，与创建协作单一同回滚',t=>{
+  const {tasks,projectId,sales,service}=setup(t);
+  const task=tasks.create({title:'复核测试记录',dueDate:due,notes:'按实测记录分组'});
+  const input={kind:'assignment',title:task.title,projectId,taskId:task.id,taskRevision:task.revision,attachProject:true};
+  const write=(owner)=>sales.records.write({...input,requestId:randomUUID(),data:{target:'person',owner,output:'测试报告',due}});
+  assert.throws(()=>write(''));
+  assert.ok(!tasks.get(task.id).projectId);
+  assert.equal(write('同事').record.taskId,task.id);
+  assert.equal(tasks.get(task.id).projectId,projectId);
+  const {references}=service.context({taskId:task.id,revision:tasks.get(task.id).revision,projectId});
+  assert.equal(references[0].quote,'按实测记录分组');
+  assert.throws(()=>write('其他同事'));
+  assert.equal(tasks.list().length,1);
+});
+
+test('微信普通消息直接生成任务，选择项目时只附上本任务来源，确认后可交给数字员工',async t=>{
+  const {createTrustedChannelIntake}=await import('../database/trusted-channel-intake.mjs');
+  const {createIntakeAutomation}=await import('../database/intake-automation.mjs');
+  const {clock,db,service,tasks,sales,projectId}=setup(t);
+  const receive=createTrustedChannelIntake({binding:{channel:'weixin',account:'owner',bot:'bot'},enabledFrom:clock()-1,clock,
+    receive:createIntakeAutomation(db,{clock}).receive});
+  const send=(message_id,text)=>receive({message_id,from_user_id:'owner',to_user_id:'bot',message_type:1,
+    create_time_ms:clock(),item_list:[{type:1,text_item:{text}}]});
+  const request='示例能源集团有限公司西南总部 明天下午四点交流样例平台';
+  await send('elsewhere','明天上午十点整理另一客户资料');
+  const result=await send('one',request);
+  const task=result.tasks[0];
+  assert.ok(!task.projectId);
+  assert.equal(sales.records.all().length,0);
+  const {references}=service.context({projectId,taskId:task.id,revision:task.revision});
+  assert.deepEqual(references.map(r=>r.quote),[request]);
+  const refs=references.map(({kind,id,quote,fingerprint})=>({kind,id,quote,fingerprint}));
+  const input={kind:'assignment',title:task.title,projectId,taskId:task.id,taskRevision:task.revision,attachProject:true,refs,
+    data:{target:'agent',role:'售前助理',mode:'model',owner:'model',output:'列出待确认项',due}};
+  const {record}=sales.records.write({...input,requestId:randomUUID()});
+  assert.equal(record.refs[0].quote,request);
+  assert.equal(tasks.get(task.id).projectId,projectId);
+});
+
+test('按汇报对象编辑栏目 · 各周期生效，冲突保护，恢复默认，客户范围受限',t=>{
+  const {service,make,projectId,change,edit}=setup(t);
+  make('log',{topic:'risk',when:date},'内部风险');
+  make('log',{topic:'progress',when:date},'已完成需求访谈');
+  change(change(make('promise',{owner:'我方',party:'ours',due},'文档交付'),'deliver'),'confirm');
+  const read=audience=>service.overview({scope:'reports',audience}).rules;
+  const save=(audience,template,expectedVersion='')=>service.saveReportRules({audience,template,expectedVersion});
+  const run=(audience,period='day',other={})=>service.report({audience,projectId,date,period,...other});
+  const {stats,...draft}=run('lead');
+  const saved=edit('report',draft);
+  for(const key of ['lead','owner','team','custom']){
+    assert.equal(read(key).customized,false);
+    const template=key+' · 本期重点\n{进展}';
+    const rule=save(key,template);
+    assert.equal(read(key).template,template);
+    for(const period of ['day','week','month','quarter','year']){
+      const {body}=run(key,period,{expectedRuleVersion:rule.version});
+      assert.ok(body.includes(key+' · 本期重点')&&body.includes('需求访谈')&&!body.includes('内部风险'));
+    }
+    assert.throws(()=>save(key,'{风险}'),e=>e.status===409);
+    assert.throws(()=>run(key,'day',{expectedRuleVersion:''}),e=>e.status===409);
+    assert.equal(save(key,rule.defaultTemplate,rule.version).customized,false);
+    assert.match(run(key).body,/内部风险/);
+  }
+  assert.equal(service.saved(saved).report.body,draft.body);
+  assert.throws(()=>save('constructor','{进展}'));
+  for(const value of ['{进展}','{已验收事项}{风险}','内部','{已验收事项}{','{已验收事项}{已验收事项}'])assert.throws(()=>save('client',value));
+  save('client','确认交付\n{已验收事项}');
+  const result=run('client','day',{template:'{风险}'});
+  assert.match(result.body,/确认交付[\s\S]*文档交付/);
+  assert.doesNotMatch(result.body,/内部风险|需求访谈/);
+  assert.deepEqual(result.sources.map(x=>x.title),['文档交付']);
+});
+
+test('汇报页区分日报与每日简报的微信回执，隐藏联系人和原始响应',t=>{
+  const {service,db}=setup(t);
+  assert.deepEqual(service.reportReceipt(),{daily:null,brief:null});
+  const add=db.prepare("INSERT INTO notifications VALUES(?,?,'private',?,?,1,?,'secret',?)");
+  add.run('a','weixin','brief:2026-12-28','sent',1,null);
+  add.run('b','weixin','brief:2026-12-29','failed',2,'WECHAT_REJECTED');
+  add.run('c','simulation','daily:2026-12-29','sent',3,null);
+  add.run('d','weixin','daily:2026-12-28','unknown',4,null);
+  assert.deepEqual(JSON.parse(JSON.stringify(service.reportReceipt())),{daily:{date:'2026-12-28',state:'unknown',rejected:0},brief:{date:'2026-12-29',state:'failed',rejected:1}});
 });

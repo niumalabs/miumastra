@@ -2,8 +2,7 @@
 import type {TaskExtras} from '../workbench/core/task-extras-model'
 import {taskReminderOptions} from '../workbench/core/task-extras-model'
 import UiSelect from './UiSelect.vue'
-import UiDate from './UiDate.vue'
-import UiTime from './UiTime.vue'
+import UiSchedulePicker from './UiSchedulePicker.vue'
 import UiButton from './UiButton.vue'
 const fields=defineModel<TaskExtras>({required:true})
 defineProps<{section:'steps'|'reminders';disabled?:boolean;readOnly?:boolean}>()
@@ -16,7 +15,7 @@ const addReminder=()=>fields.value.reminders.push({id:crypto.randomUUID(),kind:'
     <p v-if="!fields.steps.length" class="muted">暂无子任务</p>
     <div v-for="(step,index) in fields.steps" :key="step.id" class="extra-row">
       <div class="extra-step-title"><input v-model="step.done" type="checkbox" :aria-label="'完成子任务 '+(index+1)" :disabled="disabled||readOnly"><input v-model="step.title" :aria-label="'子任务名称 '+(index+1)" placeholder="子任务名称" required maxlength="120" :disabled="disabled||readOnly"><UiButton v-if="!readOnly" :disabled="disabled" @click="fields.steps.splice(index,1)" :aria-label="'移除子任务 '+(index+1)">×</UiButton></div>
-      <div v-if="!readOnly||step.date" class="extra-moment"><UiDate label="事项提醒日期" :model-value="step.date" @update:model-value="step.date=$event;if(!$event)step.time=''" :disabled="disabled||readOnly"/><UiTime label="事项提醒时间" v-model="step.time" :disabled="disabled||readOnly||!step.date"/></div>
+      <div v-if="!readOnly||step.date" class="extra-moment"><UiSchedulePicker kind="date" label="事项提醒日期" :model-value="step.date" @update:model-value="step.date=$event;if(!$event)step.time=''" :disabled="disabled||readOnly"/><UiSchedulePicker kind="time" label="事项提醒时间" v-model="step.time" :disabled="disabled||readOnly||!step.date"/></div>
     </div>
   </section>
   <section v-else class="task-extra-section">
@@ -24,7 +23,7 @@ const addReminder=()=>fields.value.reminders.push({id:crypto.randomUUID(),kind:'
     <p v-if="!fields.reminders.length" class="muted">未设置提醒</p>
     <div v-for="(reminder,index) in fields.reminders" :key="reminder.id" class="extra-row">
       <div class="extra-reminder-type"><UiSelect :label="'提醒方式 '+(index+1)" v-model="reminder.kind" :options="taskReminderOptions" :disabled="disabled||readOnly"/><UiButton v-if="!readOnly" :disabled="disabled" @click="fields.reminders.splice(index,1)" :aria-label="'移除提醒 '+(index+1)">×</UiButton></div>
-      <div v-if="reminder.kind==='at'" class="extra-moment"><UiDate label="提醒日期" :model-value="reminder.date" @update:model-value="reminder.date=$event;if(!$event)reminder.time=''" :disabled="disabled||readOnly"/><UiTime label="提醒时间" v-model="reminder.time" :disabled="disabled||readOnly||!reminder.date"/></div>
+      <div v-if="reminder.kind==='at'" class="extra-moment"><UiSchedulePicker kind="date" label="提醒日期" :model-value="reminder.date" @update:model-value="reminder.date=$event;if(!$event)reminder.time=''" :disabled="disabled||readOnly"/><UiSchedulePicker kind="time" label="提醒时间" v-model="reminder.time" :disabled="disabled||readOnly||!reminder.date"/></div>
     </div>
   </section>
 </template>

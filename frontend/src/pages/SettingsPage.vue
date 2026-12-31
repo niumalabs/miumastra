@@ -8,6 +8,7 @@ import SettingsOverview from '../components/SettingsOverview.vue'
 import UiButton from '../components/UiButton.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import NotificationPlanSettings from '../components/NotificationPlanSettings.vue'
+import DigitalEmployees from '../components/fieldwork/DigitalEmployees.vue'
 import AgentSettings from '../components/AgentSettings.vue'
 import ModelSettings from '../components/ModelSettings.vue'
 import ChannelConnectionsSettings from '../components/ChannelConnectionsSettings.vue'
@@ -20,15 +21,16 @@ const preferences=usePreferences(),store=useWorkspace()
 const desktop=typeof document!=='undefined'&&document.body.dataset.niumaLocalLaunch==='true'
 const tabs=[
   {key:'home',label:'设置概览',icon:'grid',group:'',hint:'首页'},
-  {key:'workspace',label:'工作区偏好',icon:'panels',group:'',hint:'名称 统计 侧边栏 日历 数量 显示'},
+  {key:'workspace',label:'工作区偏好',icon:'panels',group:'',hint:'统计 侧边栏 日历 数量 显示'},
   {key:'connections',label:'消息接入',icon:'chat',group:'消息与提醒',hint:'微信 钉钉 AI 听记 扫码 绑定 机器人'},
   {key:'notify',label:'任务提醒',icon:'bell',group:'消息与提醒',hint:'通知计划 截止 简报 微信 推送 授权'},
   {key:'reports',label:'自动报告',icon:'report',group:'消息与提醒',hint:'日报 周报 模板 微信 发送授权'},
-  {key:'ai',label:'模型接口',icon:'model',group:'智能助手',hint:'AI 地址 API Key 密钥 服务商'},
+  {key:'ai',label:'模型接口',icon:'model',group:'智能助手',hint:'AI 地址 API Key 密钥 服务商 测试连接 连接测试'},
   {key:'routes',label:'功能分配',icon:'route',group:'智能助手',hint:'AI 默认模型 日报 周报 归类'},
-  {key:'automation',label:'测试与授权',icon:'shield',group:'智能助手',hint:'AI 自动化 后台 连接测试'},
+  ...(desktop?[{key:'employees',label:'数字员工',icon:'robot',group:'智能助手',hint:'岗位 默认渠道 模型 委派 协作'}] as const:[]),
+  {key:'automation',label:'后台授权',icon:'shield',group:'智能助手',hint:'AI 自动化 自动处理 消息任务识别 任务分类 AI 直接分类 项目归类 清单'},
   {key:'backup',label:desktop?'iCloud 与备份':'数据与备份',icon:desktop?'cloud':'archive',group:'数据与安全',hint:'导出 恢复 导入 JSON iCloud 云盘 资料库 校验 换机 备份 同步 配对 主设备 Mac mini 设备与同步 数据与备份'},
-  ...(desktop?[{key:'agents',label:'Agent 接入',icon:'link',group:'数据与安全',hint:'岗位 默认渠道 执行渠道 数字员工 委派 协作 临时授权 最近操作 开物 Praxis MCP 只读 读写 授权 有效期 长期 凭证 权限'}] as const:[]),
+  ...(desktop?[{key:'agents',label:'Agent 接入',icon:'link',group:'数据与安全',hint:'执行渠道 临时授权 最近操作 开物 Praxis MCP 只读 读写 授权 有效期 长期 凭证 权限'}] as const:[]),
   {key:'about',label:'关于牛马罗盘',icon:'info',group:'',hint:'版本 软件更新 自动更新 重启'}
 ] as const
 type Tab=typeof tabs[number]['key']
@@ -40,17 +42,16 @@ const query=ref('')
 const visible=computed(()=>tabs.filter(t=>[t.label,t.group,t.hint].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())))
 const modelTab=computed(()=>current.value==='ai'||current.value==='routes'||current.value==='automation'?current.value:null)
 const counts=ref(preferences.settings.showCounts)
-const name=ref(preferences.settings.workspaceName),stats=ref(preferences.settings.showStats),side=ref(preferences.settings.showSidebar)
-const dirty=computed(()=>counts.value!==preferences.settings.showCounts||name.value!==preferences.settings.workspaceName||stats.value!==preferences.settings.showStats||side.value!==preferences.settings.showSidebar)
+const stats=ref(preferences.settings.showStats),side=ref(preferences.settings.showSidebar)
+const dirty=computed(()=>counts.value!==preferences.settings.showCounts||stats.value!==preferences.settings.showStats||side.value!==preferences.settings.showSidebar)
 const planDirty=ref(false),modelDirty=ref(false),channelDirty=ref(false),backupDirty=ref(false)
 const anyDirty=computed(()=>dirty.value||planDirty.value||modelDirty.value||channelDirty.value||backupDirty.value)
 watch(anyDirty,value=>{store.editing=value},{flush:'sync'})
 onUnmounted(()=>{if(anyDirty.value)store.editing=false})
 const status=ref('')
-function cancel(){counts.value=preferences.settings.showCounts;name.value=preferences.settings.workspaceName;stats.value=preferences.settings.showStats;side.value=preferences.settings.showSidebar;store.editing=false}
+function cancel(){counts.value=preferences.settings.showCounts;stats.value=preferences.settings.showStats;side.value=preferences.settings.showSidebar;store.editing=false}
 function save(){
-  if(!name.value.trim())return
-  preferences.save({workspaceName:name.value.trim(),showStats:stats.value,showSidebar:side.value,showCounts:counts.value})
+  preferences.save({showStats:stats.value,showSidebar:side.value,showCounts:counts.value})
   cancel()
   status.value=preferences.storageAvailable?'设置已保存。':'浏览器存储暂不可用，设置仅本次会话生效。'
 }
@@ -117,12 +118,10 @@ function moveTab(event:KeyboardEvent){
         <p v-if="!visible.length" role="status" class="muted">没找到相关设置</p>
       </div>
       <div :key="modelTab?'models':current" data-picker-scroll id="classic-settings-panel" role="tabpanel" tabindex="0" :aria-label="tabs.find(t=>t.key===current)?.label" class="settings-pane" :data-area="current">
-        <SettingsOverview v-if="current==='home'" :desktop="desktop" :name="preferences.settings.workspaceName" @select="select"/>
+        <SettingsOverview v-if="current==='home'" :desktop="desktop" @select="select"/>
         <template v-else-if="current==='workspace'">
           <h2 class="settings-title"><WorkspaceIcon name="panels"/>工作区偏好</h2>
           <form id="classic-preferences-form" @submit.prevent="save">
-            <label class="settings-row workspace-name"><span>工作区名称</span><input v-model="name" maxlength="30" required :aria-invalid="!name.trim()"></label>
-            <p v-if="!name.trim()" class="field-error" role="alert">请输入工作区名称</p>
             <label class="settings-row"><span>显示任务统计</span><input class="settings-switch" v-model="stats" type="checkbox"></label>
             <label class="settings-row"><span>在今日页显示日历和交付节点</span><input class="settings-switch" v-model="side" type="checkbox"></label>
             <label class="settings-row"><span>侧边栏显示任务数量</span><input class="settings-switch" v-model="counts" type="checkbox"></label>
@@ -152,6 +151,7 @@ function moveTab(event:KeyboardEvent){
           </div>
           <OnlineUpdate v-if="desktop"/>
         </section>
+        <DigitalEmployees v-else-if="current==='employees'" @navigate="select"/>
         <AgentSettings v-else-if="current==='agents'"/>
         <template v-else-if="desktop">
           <CloudWorkspace :inert="backupDirty"/>
@@ -167,7 +167,7 @@ function moveTab(event:KeyboardEvent){
     <footer v-if="current!=='about'" id="settings-actions" class="settings-footer" v-show="anyDirty||status">
       <p class="muted" role="status">{{ channelDirty?'请先完成或取消接入操作。':backupDirty?'请在上方完成或取消备份操作。':anyDirty?'有未保存的修改。':status }}</p>
       <UiButton v-if="dirty" @click="cancel">取消</UiButton>
-      <UiButton v-if="dirty" variant="primary" type="button" :disabled="!name.trim()" @click="save">保存设置</UiButton>
+      <UiButton v-if="dirty" variant="primary" type="button" @click="save">保存设置</UiButton>
     </footer>
   </section>
 </template>

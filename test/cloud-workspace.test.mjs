@@ -10,7 +10,7 @@ import {createTaskService} from '../database/task-service.mjs';
 import {createCloudWorkspace} from '../database/cloud-workspace.mjs';
 import {createWorkbenchModelSettings} from '../database/workbench-model-settings.mjs';
 import {createWorkspaceServices} from '../database/workspace-services.mjs';
-import {digest} from '../database/cloud-files.mjs';
+import {cloudFiles,digest} from '../database/cloud-files.mjs';
 
 function setup(t){
   const dir=mkdtempSync(join(tmpdir(),'nm-cloud-'));
@@ -80,11 +80,15 @@ test('主设备休眠接管、恢复交接、上传中断保护、重启和第�
   const code=pair();
   tick(a,b);tick(a,b);
   assert.ok(a.active()&&!b.active());
+  assert.ok(a.employeeActive()&&!b.employeeActive());
+  assert.equal(a.employeeBlockReason(),'');
+  assert.match(b.employeeBlockReason(),/备用 Mac/);
   assert.throws(()=>mac('c').command({action:'join',code}),/已绑定/);
   for(let i=0;i<5;i++)tick(b);
   assert.ok(!a.active()&&!b.active());
   tick(b);
   assert.ok(b.active());
+  assert.ok(!b.employeeActive()&&!a.employeeActive());
   tick(a,b);
   assert.ok(!b.active()&&!a.active());
   tick(a,b);
@@ -95,6 +99,28 @@ test('主设备休眠接管、恢复交接、上传中断保护、重启和第�
   a.command({action:'pause'});
   const restarted=createCloudWorkspace(a.host);
   assert.ok(restarted.status().paused&&!restarted.active());
+});
+
+test('心跳上传延迟时不连续覆盖，业务变更立即同步且不放宽接管授权',t=>{
+  const {a,b,pair,tick,drive}=setup(t);
+  pair();tick(a,b);tick(a,b);
+  assert.ok(a.active());
+  const config=JSON.parse(readFileSync(join(a.local,'cloud-pair-v2.json')));
+  const files=cloudFiles(drive,a.local,config.secret,false);
+  const beat=()=>files.read('heartbeat-0');
+  const at=beat().time;
+  a.host.online=false;
+  tick(a,b);
+  assert.equal(beat().time,at);
+  a.tasks.create({title:'上传期间新建的任务'});
+  a.cycle();b.cycle();
+  assert.equal(beat().time,at+30000);
+  assert.equal(b.rows('tasks').length,1);
+  tick(a,b);
+  assert.ok(!a.active()&&!b.employeeActive());
+  a.host.online=true;
+  tick(a,b);tick(a,b);
+  assert.ok(a.employeeActive()&&!b.employeeActive());
 });
 
 test('相同听记来源合并，双端离线新建编号分离，旧消息回执不回退',t=>{
@@ -436,4 +462,27 @@ test('服务运行时无需手工同步即可快速发送和确认新任务',asy
     assert.equal(b.rows('tasks').length,1);
     assert.equal(a.status().confirmed,2);
   }finally{a.stop();b.stop();}
+});
+
+test('协作单永久删除优先于另一台 Mac 的离线恢复，不留下迟到的协作历史',t=>{
+  const {a,b,pair,tick}=setup(t);
+  const clock=()=>Date.parse('2026-12-29T04:00Z');
+  for(const d of [a,b])d.services=createWorkspaceServices({db:d.db,workspaceDirectory:d.local,frontendDirectory:d.local,clock});
+  const projectId=a.services.catalog.createProject({name:'双机删除验证'}).id;
+  const primary=a.services.sales.records;
+  const {record}=primary.write({kind:'assignment',projectId,requestId:'dual-create-order',title:'整理测试记录',
+    refs:[],data:{target:'person',owner:'验收同事',output:'交回记录',due:'2026-12-30'}});
+  const args=r=>({id:r.id,expectedRevision:r.revision,expectedVersion:r.version});
+  const trash=primary.write({...args(record),action:'delete',requestId:'dual-trash-order'}).record;
+  pair();tick(a,b);tick(b,a);
+  const secondary=b.services.sales.records;
+  assert.equal(secondary.get(record.id).trashed,true);
+  secondary.purge({...args(trash),confirmed:true});
+  primary.write({...args(trash),action:'undelete',requestId:'dual-restore-order'});
+  tick(a,b);tick(b,a);tick(a,b);
+  for(const d of [a,b]){
+    assert.throws(()=>d.services.sales.records.get(record.id),/不存在/);
+    assert.deepEqual(d.rows('audit_logs').filter(r=>r.entity_id===record.id).map(r=>JSON.parse(r.detail_json)),[{id:record.id,purged:true}]);
+    assert.ok(!JSON.stringify(d.rows('cloud_conflicts')).includes('整理测试记录'));
+  }
 });

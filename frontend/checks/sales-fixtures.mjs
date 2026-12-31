@@ -61,7 +61,10 @@ export async function seed(files){
     add.push(result.token)
   }
   const {task}=await api('tasks/create',{title:'核对推理集群部署方案',projectId,attachments:{keep:[],add},dueDate:today})
-  await api('tasks/progress',{id:task.id,expectedRevision:task.revision,text:'已核对两条产线的部署条件，等待客户提供夜间样本。'})
+  for(let i=0;i<16;i++)await api('tasks/progress',{id:task.id,expectedRevision:task.revision+i,text:'进度记录 '+i})
+  // A timestamp tie sorts by id. Keep this newest progress entry in a later frame.
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+  await api('tasks/progress',{id:task.id,expectedRevision:task.revision+16,text:'已核对两条产线的部署条件，等待客户提供夜间样本。'})
   const put=async(kind,title,data)=>(await api('sales/write',{kind,title,projectId,data,requestId:crypto.randomUUID()})).record
   await put('profile','项目档案',{background:'将视觉质检部署到两条试点产线，先核验弱网环境下的可用性。',contacts:'生产负责人协调现场测试，信息中心组织技术验收。',direction:'边缘推理与增量升级',decisions:'以现场实测记录为准。'})
   for(const [topic,title] of [['need','单路推理延迟需控制在 80 毫秒以内'],['decision','首轮使用脱敏样本，在隔离环境完成验证'],['risk','现场样本覆盖不足，需补齐低照度数据']]){
@@ -73,5 +76,5 @@ export async function seed(files){
   await put('assignment','整理会前提问清单',{target:'agent',owner:'praxis-mac',due:today,output:'引用选定材料，列出待核实项。'})
   const poc=await put('poc','单路推理时延测试',{goal:'验证离线运行效果',environment:'边缘计算节点',version:'测试版 1',inputs:'脱敏图像',metric:'P95 / 毫秒',target:'不超过 80',actual:'76',evidence:'验收报告第 1 页'})
   await put('retro','试点复盘',{outcome:'paused',when:today,reason:'等待第二批样本',lesson:'提前约定数据清单',reusable:'核对样本清单再开始验证。',recipient:'后续责任人',handover:'测试配置及结果'})
-  return {today,projectId,number:task.number,promise:promise.id,assign:assign.id,poc:poc.id}
+  return {today,projectId,taskId:task.id,number:task.number,promise:promise.id,assign:assign.id,poc:poc.id}
 }

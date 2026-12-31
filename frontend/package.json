@@ -8,9 +8,10 @@
   },
   "scripts": {
     "typecheck": "vue-tsc --noEmit",
-    "build": "node checks/sync-design-tokens.mjs && npm run typecheck && vite build && node checks/copy-pdf-cmaps.mjs && vite build --config vite.workbench.config.ts",
-    "build:workbench": "node checks/sync-design-tokens.mjs && npm run typecheck && vite build --config vite.workbench.config.ts",
-    "test:layout": "node checks/sync-design-tokens.mjs --check && node checks/workspace-layout-render.mjs",
+    "build": "npm run typecheck && vite build && node checks/copy-pdf-cmaps.mjs",
+    "build:workbench": "npm run build",
+    "test:volume": "NIUMA_ROUTER_FORMAL=1 NIUMA_VOLUME_CHECK=1 node checks/router-workbench-browser.mjs",
+    "test:layout": "node checks/workspace-layout-render.mjs",
     "test:fieldwork": "NIUMA_ROUTER_FORMAL=1 NIUMA_FIELD_CHECK=1 node checks/router-workbench-browser.mjs",
     "test:sales": "NIUMA_ROUTER_FORMAL=1 NIUMA_SALES_CHECK=1 node checks/router-workbench-browser.mjs",
     "test:settings": "NIUMA_ROUTER_FORMAL=1 NIUMA_SETTINGS_CHECK=1 node checks/router-workbench-browser.mjs",
@@ -18,11 +19,12 @@
     "test:home": "NIUMA_ROUTER_FORMAL=1 NIUMA_HOME_CHECK=1 node checks/router-workbench-browser.mjs",
     "test:catalog": "NIUMA_ROUTER_FORMAL=1 NIUMA_CATALOG_CHECK=1 node checks/router-workbench-browser.mjs",
     "test:router-workbench": "node checks/router-workbench-browser.mjs",
-    "test:board": "node checks/board-browser.mjs",
+    "test:board": "npm run test:catalog",
     "test:rollback-api": "node checks/rollback-runtime.mjs --api-only",
     "test:rollback-runtime": "node checks/rollback-runtime.mjs",
-    "test:sqlite-workbench": "node checks/sqlite-workbench-browser.mjs && node checks/sqlite-reporting-browser.mjs",
-    "test:workbench": "node checks/board-browser.mjs && node checks/planning-browser.mjs && node checks/organizer-browser.mjs && node checks/reporting-browser.mjs && node checks/collaboration-browser.mjs && node checks/task-extras-browser.mjs"
+    "test:sqlite-workbench": "npm run test:router-workbench && npm run test:rollback-runtime",
+    "test:workbench": "npm run test:router-workbench && npm run test:catalog && npm run test:settings && npm run test:web",
+    "test:web": "node checks/web-workbench-browser.mjs"
   },
   "dependencies": {
     "fflate": "0.8.4",

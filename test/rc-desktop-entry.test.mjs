@@ -59,7 +59,7 @@ test('本地版仅接受短时一次性启动凭证；测试版仍使用手输�
   assert.equal((await open(expired)).status,401);
   const html=await (await fetch(local.origin)).text();
   assert.match(html,/data-niuma-local-launch="true"/);
-  assert.match(html,/<img class="brand-mark brand-mark-local" src="\/compass-mark\.svg"/);
+  assert.match(html,/<script type="module"[^>]+src="\/assets\//);
   assert.match(html,/<link rel="icon" href="\/compass-mark\.svg"/);
   assert.doesNotMatch(html,/brand-mark" data-icon="panels"/);
   const icon=await fetch(local.origin+'/compass-mark.svg');
@@ -71,7 +71,7 @@ test('本地版仅接受短时一次性启动凭证；测试版仍使用手输�
   assert.equal(preview.issueDesktopLaunch,undefined);
   const previewHTML=await (await fetch(preview.origin)).text();
   assert.doesNotMatch(previewHTML,/data-niuma-local-launch|compass-mark\.svg/);
-  assert.match(previewHTML,/brand-mark" data-icon="panels"/);
+  assert.match(previewHTML,/<script type="module"[^>]+src="\/assets\//);
   const legacy=await post(preview,'/api/session',{key});
   assert.equal(legacy.status,200);
   assert.match(legacy.headers.get('set-cookie'),/^niuma_preview=/);

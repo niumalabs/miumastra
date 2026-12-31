@@ -48,6 +48,9 @@ test('正式 Router 独立入口保留一次性会话、备份、清单与任务
   assert.equal((await read('/api/workspace')).tasks[0].title,'合成任务');
   await app.close();
   app=await startDesktopCandidate({...config,routed:false});
+  assert.equal(await (await fetch(app.origin)).text(),html);
+  for(const path of ['/workbench-board.js','/app.js','/workbench-sqlite.js'])
+    assert.notEqual((await fetch(app.origin+path)).status,200);
   cookie=(await post('/api/desktop-session',{ticket:app.issueDesktopLaunch()})).headers.get('set-cookie').split(';')[0];
   assert.equal((await read('/api/workspace')).tasks[0].title,'合成任务');
 });

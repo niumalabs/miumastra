@@ -1,30 +1,23 @@
+import {fail,jsonDigest} from './workspace-values.mjs';
 import {createChannelOwner} from './channel-owner.mjs';
 // Independent user-controlled session. Boot restores only the locally enabled
 // receiver. Only the provider transport can supply inbound envelopes.
-import {lstatSync,readFileSync,mkdirSync,writeFileSync,renameSync,rmSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
+import {writePrivateJson,checkConfig,statIfPresent} from './private-config.mjs';
 import {join} from 'node:path';
-import {createHash,randomUUID} from 'node:crypto';
 import {createWeixin} from '../weixin.mjs';
 import {createWorkspaceAdapters} from './workspace-adapters.mjs';
 import {createIntakeAutomation} from './intake-automation.mjs';
-import {createTrustedChannelIntake} from './trusted-channel-intake.mjs';
+import {channelScope,createTrustedChannelIntake} from './trusted-channel-intake.mjs';
 
-const fail=(status,text)=>{throw Object.assign(Error(text),{status});};
-const check=(p)=>{try{return lstatSync(p);}catch(error){if(error.code==='ENOENT')return null;throw error;}};
 export function createWorkbenchWeixin(db,{workspace,receiver,primary=()=>true,clock=Date.now,fetcher=fetch}={}) {
   const directory=join(workspace,'bound-channel');
   const file=join(directory,'weixin.json');
   let current={},activeFrom=0,pairing=null;
-  const root=check(workspace);
-  if(!root?.isDirectory()||root.isSymbolicLink()||(root.mode&0o077)!==0)fail(409,'渠道需要权限受限的独立工作区');
-  function verify(create=false) {
-    let folder=check(directory);
-    if(!folder&&create){mkdirSync(directory,{mode:0o700});folder=check(directory);}
-    if(folder&&(!folder.isDirectory()||folder.isSymbolicLink()||(folder.mode&0o077)!==0))fail(409,'独立渠道配置目录不安全');
-    const record=check(file);
-    if(record&&(!record.isFile()||record.isSymbolicLink()||record.nlink!==1||(record.mode&0o077)!==0||record.size>512*1024))
-      fail(409,'独立渠道配置文件不安全');
-    return record;
+  function verify(create=false){
+    const root=statIfPresent(workspace);
+    if(!root?.isDirectory()||root.mode&0o077)fail(409,'渠道需要权限受限的独立工作区');
+    return checkConfig(file,create,{limit:512*1024,folderError:'独立渠道配置目录不安全',fileError:'独立渠道配置文件不安全'});
   }
   if(verify()){
     try{current=JSON.parse(readFileSync(file,'utf8'));if(!current||typeof current!=='object'||Array.isArray(current))throw Error();}
@@ -41,9 +34,7 @@ export function createWorkbenchWeixin(db,{workspace,receiver,primary=()=>true,cl
       if(next.weixin&&!current.weixin){next.enabledFrom=activeFrom;next.receiveEnabled=true;}
       if(!next.weixin){delete next.enabledFrom;delete next.receiveEnabled;}
       const persist=()=>{
-        const temp=file+'.'+randomUUID()+'.tmp';
-        try{writeFileSync(temp,JSON.stringify(next),{mode:0o600,flag:'wx'});renameSync(temp,file);}
-        finally{rmSync(temp,{force:true});}
+        writePrivateJson(file,next);
         current=next;
       };
       if(next.weixin&&!current.weixin)owner.claim(identity(next.weixin),persist);
@@ -53,7 +44,14 @@ export function createWorkbenchWeixin(db,{workspace,receiver,primary=()=>true,cl
   const intake=receiver??createIntakeAutomation(db,{clock}),commands=createWorkspaceAdapters(db,{clock});
   let outgoing=Promise.resolve();
   const provider=createWeixin({store,fetcher,async receiveBatch(account,messages,signal){
-    if(!primary()||!activeFrom||signal.aborted)return {added:0,context:[]};
+    // Returning normally commits the provider cursor for the entire batch.
+    // Retry from the previous cursor if the lease expires between two messages.
+    // The intake ledger deduplicates any prefix that was already committed.
+    const checkOwner=()=>{
+      signal.throwIfAborted();
+      if(!activeFrom||!primary())fail(409,'主设备状态发生变化，等待恢复后继续接收');
+    };
+    checkOwner();
     const replies=[];
     const expected=deliveryBinding()?.ref;
     const ingest=createTrustedChannelIntake({binding:identity(account),enabledFrom:activeFrom,
@@ -64,7 +62,7 @@ export function createWorkbenchWeixin(db,{workspace,receiver,primary=()=>true,cl
       },clock});
     let added=0;const context=[];
     for(const message of messages){
-      if(!primary()||!activeFrom||signal.aborted)break;
+      checkOwner();
       const result=await ingest(message);
       if(result.state!=='ignored')context.push(message);
       if(['created','review','command'].includes(result.state))added++;
@@ -80,7 +78,7 @@ export function createWorkbenchWeixin(db,{workspace,receiver,primary=()=>true,cl
   function deliveryBinding(){
     const account=current.weixin;
     if(!account||typeof account.user!=='string'||typeof account.bot!=='string')return null;
-    const ref=createHash('sha256').update(JSON.stringify([account.bot,account.user])).digest('hex');
+    const ref=jsonDigest([account.bot,account.user]);
     return {ref,ready:Boolean(primary()&&activeFrom&&current.receiveEnabled===true&&status().outbound==='ready')};
   }
   function sendQueued(body,expected,signal,requireReady=true){
@@ -116,6 +114,11 @@ export function createWorkbenchWeixin(db,{workspace,receiver,primary=()=>true,cl
   }
   return {
     status,pause,boot,stop,deliveryBinding,
+    dispatchBindingSince:()=>current.enabledFrom,
+    dispatchBinding(){
+      if(!primary()||!activeFrom||!current.weixin||current.receiveEnabled!==true)return null;
+      return channelScope(identity(current.weixin));
+    },
     sendScheduled(body,expected,signal){
       const target=deliveryBinding();
       if(target?.ref!==expected||!target?.ready)fail(409,'微信推送连接未就绪');

@@ -1,3 +1,5 @@
+import {historicalClient} from '../frontend/checks/legacy-client.mjs'
+import {loadClassicModels} from '../frontend/checks/classic-models.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
@@ -54,8 +56,9 @@ function browser(client) {
   const localStorage={getItem:k=>stored.get(k)??null,setItem:(k,value)=>stored.set(k,value)};
   const context=createContext({document,localStorage,crypto:webcrypto,fetch:client.fetch,TextEncoder,TextDecoder,Blob,URLSearchParams,files,dispatch,
     clearTimeout(){},setTimeout(){},setInterval(){},assert});
+  loadClassicModels(context);
   for(const name of ['intake-rules.js','app.js','advanced.js','planner.js','reports.js','collab.js','hearing.js','private.js']) {
-    runInContext(readFileSync(new URL('../dist/'+name,import.meta.url),'utf8'),context);
+    runInContext(historicalClient(name),context);
   }
   const run=code=>runInContext(code,context);
   run(`
@@ -407,7 +410,7 @@ test('任务模板页可创建并持久化模板，套用时生成可调整的�
 });
 
 test('工作台各模块统一标题标记；顶部仅保留提醒入口，项目看板不重复创建入口',()=>{
-  const html=readFileSync(new URL('../dist/index.html',import.meta.url),'utf8');
+  const html=historicalClient('index.html');
   assert.doesNotMatch(html,/id="add-task"/);
   assert.match(html,/class="top-actions"[^]*?id="reminder-open"/);
   assert.match(html,/id="quick-title"/);
@@ -648,7 +651,7 @@ test('两台独立设备从真实 HTTP 服务增量同步、检测冲突并恢�
   const {client,dir,base}=await start(t);
   const a=client(), b=client(), stranger=client();
   assert.equal((await stranger.api('private/head')).status,401);
-  assert.equal((await fetch(base+'/private.js')).status,200);
+  assert.equal((await fetch(base+'/transfer.js')).status,200);
   assert.equal((await a.api('owner/login',{key:ownerKey})).status,200);
   assert.equal((await b.api('owner/login',{key:ownerKey})).status,200);
   const first=browser(a), second=browser(b);
@@ -815,7 +818,7 @@ test('离线工作台缓存应用入口，协作与同步接口保持联网',asy
     self:{location:{origin:'https://example.test'},addEventListener:(name,listener)=>{events[name]=listener;},skipWaiting(){}},
     fetch:async()=>{throw Error('Offline');}
   });
-  runInContext(readFileSync(new URL('../dist/offline.js',import.meta.url),'utf8'),ctx);
+  runInContext(historicalClient('offline.js'),ctx);
   let pending;
   events.install({waitUntil:value=>{pending=value;}});
   await pending;
@@ -2604,9 +2607,9 @@ test('前端、缓存、服务和 macOS 版本一致',async t=>{
   const {body}=await client().api('version');
   assert.match(body.version,/^\d+\.\d+\.\d+$/);
   const html=await (await fetch(base+'/')).text();
-  assert.equal(html.match(/sidebar-version[^>]*>v([^<]+)/)[1],body.version);
-  const cache=readFileSync(new URL('../dist/offline.js',import.meta.url),'utf8');
+  assert.equal(html.match(/data-niuma-version="v([^"]+)/)[1],body.version);
+  const cache=await (await fetch(base+'/offline.js')).text();
   assert.ok(cache.includes('niuma-shell-v'+body.version));
-  const plist=readFileSync(new URL('../desktop/macos/Info.plist',import.meta.url),'utf8');
-  assert.equal(plist.match(/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/)[1],body.version);
+  const {localDesktopRelease}=await import('../database/desktop-local-release.mjs');
+  assert.equal(localDesktopRelease.version,body.version);
 });

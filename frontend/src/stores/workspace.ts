@@ -1,12 +1,14 @@
+import {loadWorkspace,rememberDisplayed,syncState} from '../api/offline'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api, ApiError } from '../api/client'
-import type { ReportKind, Workspace } from '../api/types'
+import type { AttachmentDraft } from '../api/attachment-commands'
+import type { ReportKind, Workspace, Task, TaskInput } from '../api/types'
 
 import { beijing } from '../composables/task-focus'
 import { today } from '../composables/dates'
 export { today }
-export const statusLabels = { todo: '待处理', doing: '进行中', waiting: '等反馈', done: '已完成', closed: '已关闭' }
+export {statusLabels} from '../../../database/task-contract.mjs'
 
 export const useWorkspace = defineStore('workspace', () => {
   const data = ref<Workspace | null>(null)
@@ -35,7 +37,8 @@ export const useWorkspace = defineStore('workspace', () => {
       authenticated.value = false
       data.value = null
       editing.value = false
-      tell('请连接本机工作台。', true)
+      const web=typeof document!=='undefined'&&document.body.dataset.niumaWeb==='true'
+      tell(web?(busy.value?'所有者口令有误，请重新输入。':''):'请连接本机工作台。', true)
     } else if (cause instanceof ApiError && cause.status === 409) {
       tell('数据已被其他操作更新。保留当前输入，取消后重新加载最新内容。', true)
     } else {
@@ -52,11 +55,12 @@ export const useWorkspace = defineStore('workspace', () => {
     if (!force && interactionActive()) return false
     const ticket = ++sequence
     try {
-      const next = await api.workspace(kind.value, day.value)
+      const next = await loadWorkspace(()=>api.workspace(kind.value, day.value))
       if (ticket !== sequence || (!force && interactionActive())) return false
+      rememberDisplayed(next)
       data.value = next
       generation.value++
-      online.value=true
+      online.value=!syncState.offline
       authenticated.value = true
       if (!silent) tell('已更新工作台。')
       return true
@@ -86,16 +90,16 @@ export const useWorkspace = defineStore('workspace', () => {
     }
   }
 
-  async function write(operation: () => Promise<unknown>, message: string, onSaved?: () => void) {
+  async function write<T>(operation: () => Promise<T>, message: string, onSaved?: (result: T) => void) {
     if (busy.value) return false
     busy.value = true
     sequence++
     try {
-      await operation()
-      onSaved?.()
+      const result = await operation()
+      onSaved?.(result)
       editing.value = false
       const loaded = await refresh(true, true)
-      if (loaded) tell(message)
+      if (loaded) tell(syncState.pending?'修改已保存在本设备，待同步 '+syncState.pending+' 项。':message)
       else if (authenticated.value) tell(message + ' 刷新失败，请手动刷新。', true)
       return true
     } catch (cause) {
@@ -104,6 +108,12 @@ export const useWorkspace = defineStore('workspace', () => {
     } finally {
       busy.value = false
     }
+  }
+
+  function saveTask(task: Task | undefined, input: TaskInput, attachments?: AttachmentDraft, onSaved?: () => void) {
+    return task
+      ? write(() => api.updateTask(task, input, attachments), '任务已保存。', onSaved)
+      : write(() => api.createTask(input, attachments), '任务已创建。', onSaved)
   }
 
   async function setPeriod(nextKind: ReportKind, nextDay: string) {
@@ -132,5 +142,5 @@ export const useWorkspace = defineStore('workspace', () => {
   }
 
   return { data, minute, generation, online, authenticated, checking, busy, editing, notice, noticeVersion, error, kind, day,
-    tell, refresh, login, write, setPeriod, requestRefresh }
+    tell, refresh, login, write, saveTask, setPeriod, requestRefresh }
 })

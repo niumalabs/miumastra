@@ -1,15 +1,13 @@
+import {hearingRecord,validHearingKey as key,validHearingTask} from './hearing-input.mjs';
+import {fail} from './workspace-values.mjs';
 import {createHash,randomUUID,timingSafeEqual} from 'node:crypto';
 import {createWorkspaceAdapters} from './workspace-adapters.mjs';
 import {hearingTaskTitle} from './task-service.mjs';
 import {inTransaction} from './sqlite.mjs';
 
-const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const digest=value=>hash(JSON.stringify(value));
-const validDay=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
 const required=(value,max)=>typeof value==='string'&&value.trim()&&value.length<=max;
-const optional=(value,max)=>value===undefined||typeof value==='string'&&value.length<=max;
-const key=value=>typeof value==='string'&&/^[A-Za-z0-9:_-]{8,120}$/.test(value);
 const tokenPattern=/^preview_[A-Za-z0-9_-]{32,128}$/;
 export const hearingImportRoutes=new Map([['/api/collab/hearing/records','record'],['/api/collab/hearing/tasks','task']]);
 
@@ -28,6 +26,8 @@ export function createPreviewHearingImport(db,{token,ownerKey,clock=Date.now,sco
   const findEntityReceipt=db.prepare('SELECT detail_json FROM audit_logs WHERE operation=? AND entity_type=? AND entity_id=? LIMIT 1');
   const findRecordSource=db.prepare(`SELECT entity_id FROM audit_logs WHERE operation=? AND entity_type='meeting'
     AND json_extract(detail_json,'$.originalSource')=? LIMIT 1`);
+  const findTaskPayload=db.prepare(`SELECT DISTINCT entity_id FROM audit_logs WHERE operation=? AND entity_type='task'
+    AND json_extract(detail_json,'$.recordId')=? AND json_extract(detail_json,'$.payload')=? LIMIT 2`);
   const guard=(req,port)=>{
     if([64034,64035,4177].includes(port)||req.headers.origin!==undefined||req.headers.cookie!==undefined||
       Object.keys(req.headers).some(name=>name.startsWith('sec-fetch-'))) fail(403,local?'仅允许本机服务接收听记':'仅允许独立预览中的服务端导入');
@@ -41,21 +41,9 @@ export function createPreviewHearingImport(db,{token,ownerKey,clock=Date.now,sco
   };
   function normalized(kind,b) {
     if(!key(b.idempotencyKey)||!required(kind==='task'?hearingTaskTitle(b.title):b.title,120)) fail(400,'无效的导入键或任务标题');
-    if(kind==='record') {
-      const {recordedAt,sourceUrl=''}=b;
-      if(!required(b.summary,12000)||typeof recordedAt!=='string'||!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(recordedAt)||
-        !validDay(recordedAt.slice(0,10))||!Number.isFinite(Date.parse(recordedAt))||!optional(sourceUrl,2048)) fail(400,'无效的听记记录');
-      let source='';
-      if(sourceUrl.trim()) {
-        const url=URL.parse(sourceUrl.trim());
-        if(!url||!['http:','https:'].includes(url.protocol)||url.username||url.password) fail(400,'原始听记链接无效');
-        source=url.href;
-      }
-      return {title:b.title.trim(),recordedAt:new Date(recordedAt).toISOString(),summary:b.summary.trim(),sourceUrl:source};
-    }
+    if(kind==='record')return hearingRecord(b,required,{canonical:true,invalid:'无效的听记记录',invalidUrl:'原始听记链接无效'});
     const dueDate=b.dueDate??'';
-    if(b.confirmed!==true||!optional(b.recordId,36)||scoped&&!key(b.recordId)||!optional(b.assignee,80)||!optional(b.notes,1800)||
-      !optional(b.sourceRef,240)||!optional(b.projectName,80)||!optional(b.listName,80)||dueDate!==''&&!validDay(dueDate)) fail(400,'仅接受已确认且内容有效的听记待办');
+    if(!validHearingTask(b)||scoped&&!key(b.recordId))fail(400,'仅接受已确认且内容有效的听记待办');
     return {title:b.title.trim(),recordId:b.recordId?.trim()??'',assignee:b.assignee?.trim()??'',notes:b.notes?.trim()??'',
       sourceRef:b.sourceRef?.trim()??'',projectName:b.projectName?.trim()??'',listName:b.listName?.trim()??'',dueDate};
   }
@@ -88,10 +76,15 @@ export function createPreviewHearingImport(db,{token,ownerKey,clock=Date.now,sco
         imported=prior?{state:'duplicate',recordId:prior.entity_id}:adapter.acceptMeetingRecord({id:randomUUID(),key:b.idempotencyKey,...input});
       }
       else {
+        // A new key for the same confirmed item must survive a local rename or deletion.
+        const prior=input.recordId?findTaskPayload.all(receiptOperation,input.recordId,payload):[];
+        if(prior.length>1)fail(409,'同一听记待办有多条历史记录，请核对');
         const notes=[input.assignee&&'负责人：'+input.assignee,input.sourceRef&&'听记来源：'+input.sourceRef,input.notes].filter(Boolean).join('\n');
-        imported=adapter.acceptDraft({kind:'hearing',scope,id:input.recordId||receiptId,recordId:input.recordId||undefined,
+        imported=prior.length?{state:'duplicate',task:{id:prior[0].entity_id}}:adapter.acceptDraft({kind:'hearing',scope,id:input.recordId||receiptId,recordId:input.recordId||undefined,
           itemKey:b.idempotencyKey,idempotencyKey:b.idempotencyKey,confirmed:true,draft:{title:input.title,notes,
             dueDate:input.dueDate,projectName:input.projectName,listName:input.listName}});
+        if(!prior.length&&input.recordId&&imported.state==='duplicate'&&findEntityReceipt.get(receiptOperation,'task',imported.task.id))
+          fail(409,'同名听记待办的来源或内容不同，请核对');
       }
       if(imported.state==='deleted') fail(410,'来源或任务已删除，停止同步');
       const id=kind==='record'?imported.recordId:imported.task?.id;

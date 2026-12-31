@@ -5,7 +5,7 @@ import type { CatalogEntry, ProjectInput, ProjectStatus } from '../api/types'
 import CatalogIconPicker from './CatalogIconPicker.vue'
 import WorkspaceEmblem from './WorkspaceEmblem.vue'
 import UiButton from './UiButton.vue'
-import UiDate from './UiDate.vue'
+import UiSchedulePicker from './UiSchedulePicker.vue'
 import UiField from './UiField.vue'
 import UiSelect from './UiSelect.vue'
 
@@ -46,8 +46,8 @@ function save(){
         <CatalogIconPicker v-model="state.icon" class="span-all" kind="project" :name="state.name" :disabled="busy"/>
         <UiField label="负责人"><input v-model="state.owner" maxlength="60" :disabled="busy"></UiField>
         <UiSelect v-model="state.status" label="项目状态" :options="options" :disabled="busy" />
-        <UiDate label="计划开始" v-model="state.startDate" min="1900-01-01" max="9999-12-31" :disabled="busy"/>
-        <UiDate label="计划完成" v-model="state.dueDate" min="1900-01-01" max="9999-12-31" :disabled="busy"/>
+        <UiSchedulePicker kind="date" label="计划开始" v-model="state.startDate" min="1900-01-01" max="9999-12-31" :disabled="busy"/>
+        <UiSchedulePicker kind="date" label="计划完成" v-model="state.dueDate" min="1900-01-01" max="9999-12-31" :disabled="busy"/>
         <UiField label="项目简称" class="span-all"><input v-model="state.aliases" maxlength="180" placeholder="可选，多个简称用逗号分隔" :disabled="busy"></UiField>
         <UiField label="项目目标与说明" class="span-all"><textarea v-model="state.summary" maxlength="1500" :disabled="busy" rows="3"></textarea></UiField>
       </div>

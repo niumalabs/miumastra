@@ -1,7 +1,8 @@
 import {registerDirectMode} from './catalog-service.mjs';
 import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
-import {lstatSync,readFileSync,writeFileSync,renameSync,rmSync} from 'node:fs';
+import {readFileSync,lstatSync} from 'node:fs';
+import {writePrivateJson} from './private-config.mjs';
 import {createJobService} from './job-service.mjs';
 import {createIntakeAutomation} from './intake-automation.mjs';
 import {pruneModelRuns} from './model-runs.mjs';
@@ -11,7 +12,7 @@ const fail=message=>{throw Object.assign(Error(message),{status:409});};
 const kinds=['im','project','smart'];
 const routeFor=kind=>kind==='smart'?'project':kind;
 // Consent is local to this installation. No permission is imported with a backup.
-export function createWorkspaceAi(db,{workspace,models,board,primary=()=>true,clock=Date.now}){
+export function createWorkspaceAi(db,{workspace,models,board,dispatch,primary=()=>true,clock=Date.now}){
   const path=join(workspace,'automatic-ai.json');
   let grants={},stopped=false,nextCleanup=0;
   try{
@@ -39,11 +40,7 @@ export function createWorkspaceAi(db,{workspace,models,board,primary=()=>true,cl
     });
   }
   function save(next){
-    const tmp=path+'.'+randomUUID();
-    try{
-      writeFileSync(tmp,JSON.stringify({...next,version:1}),{mode:0o600,flag:'wx'});
-      renameSync(tmp,path);
-    }finally{rmSync(tmp,{force:true});}
+    writePrivateJson(path,{...next,version:1});
     grants=next;
     for(const [controller,entry] of controllers)if(!kinds.some(kind=>grant(kind)===entry))controller.abort();
     for(const kind of kinds)if(!grant(kind))
@@ -80,7 +77,7 @@ export function createWorkspaceAi(db,{workspace,models,board,primary=()=>true,cl
     jobs.enqueue({kind:'smart-assist',key:smart.id+':'+task.number+':'+fields});
     return true;
   }
-  const intake=createIntakeAutomation(db,{clock,timeoutMs:28000,authorization:()=>grant('im')?.id,
+  const intake=createIntakeAutomation(db,{clock,dispatch,timeoutMs:28000,authorization:()=>grant('im')?.id,
     onLinked(task,event){
       // A new delivery can link to a task created before consent. Only classify
       // untouched receiver-created tasks whose full notes are the new message.

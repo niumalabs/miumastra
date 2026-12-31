@@ -1,6 +1,6 @@
 import type { CatalogIcon } from '../workbench/catalog/name-mark'
 
-export type TaskStatus = 'todo' | 'doing' | 'waiting' | 'done' | 'closed'
+export type TaskStatus = keyof typeof import('../../../database/task-contract.mjs').statusLabels
 export type ReportKind = 'daily' | 'weekly'
 export type TaskAction = 'complete' | 'close' | 'reopen' | 'delete' | 'restore'
 export type CatalogKind = 'projects' | 'lists'
@@ -138,13 +138,14 @@ export interface SavedFilter {id:string;revision:number;name:string;query:string
 export interface TaskAttachment {taskId:string;id:string;name:string;type:string;size:number}
 export interface TaskActivity {taskId:string;origin?:string;kind:string;detail?:string;whenAt:number}
 export interface Workspace {
+  offlineScope?:string
   savedFilters?: SavedFilter[]
   projectAi?: {target:string;label:string;host:string}|null
   backup?: {maxBytes:number}
   attachmentFiles?: boolean
   taskAttachments?: TaskAttachment[]
   hasDeletedTasks?:boolean
-  messageOrigins?: {taskId:string;messageId:string;channel:string;inboxGroup:'task'|'archived';page:number}[]
+  messageOrigins?: {taskId:string;messageId:string;channel:string;receivedAt?:number;inboxGroup:'task'|'archived';page:number}[]
   taskOrigins?: {taskId:string;hearingRecordId:string;hearingRecordTitle:string}[]
   taskActivities?: TaskActivity[]
   legacyLayout?: LegacyLayout | null
@@ -211,6 +212,7 @@ export interface MessageRow {
 }
 export interface MessageDetail {
   reviewReason?:string
+  suggestedTask?:{title:string;startDate:string;dueDate:string}
   suggestedProject?:{id:string;name:string}
   id:string
   channel:string

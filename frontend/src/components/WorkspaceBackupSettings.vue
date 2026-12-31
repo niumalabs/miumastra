@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import OfflinePanel from './OfflinePanel.vue'
+import {hasBrowserBackup,browserBackup} from '../api/browser-backup'
 import {ref,computed,onUnmounted} from 'vue'
 import {requestWorkspaceJson} from '../api/transport'
 import {useWorkspace} from '../stores/workspace'
@@ -7,6 +9,9 @@ import UiButton from './UiButton.vue'
 defineProps<{compact?:boolean}>()
 const emit=defineEmits<{dirty:[boolean]}>()
 const store=useWorkspace()
+const web=typeof document!=='undefined'&&document.body.dataset.niumaWeb==='true'
+const legacy=web&&hasBrowserBackup()
+const includeHistory=ref(false)
 const limit=computed(()=>store.data?.backup?.maxBytes??0)
 const maxMB=computed(()=>limit.value/1024/1024)
 type Check={previewId:string;kind:'workspace'|'legacy';counts:Record<string,number>;warnings:string[]}
@@ -28,18 +33,21 @@ async function exportBackup(){
     notice.value='已请求保存备份文件，请检查下载目录。'
   }catch(cause){if(alive)fail(cause)}finally{if(alive){busy.value=false;emit('dirty',!!check.value)}}
 }
-async function inspect(event:Event){
-  const selected=(event.target as HTMLInputElement).files?.[0]
+async function inspect(event?:Event,historyOnly=false){
+  if(busy.value||!limit.value)return
+  // Keep the File before clearing the picker so the same file can be selected again.
+  const picked=event?(event.target as HTMLInputElement).files?.[0]:undefined
   clear();error.value='';notice.value=''
-  if(!selected||busy.value||!limit.value)return
   busy.value=true;emit('dirty',true)
   try{
+    const selected=historyOnly?new File(['{"lists":[],"tasks":[]}'],'服务端接收记录.json'):event?picked:await browserBackup(limit.value)
+    if(!selected)return
     if(selected.size>limit.value)throw Error('备份超过 '+maxMB.value+' MB，请保留原文件。')
     const text=await selected.text()
     let loaded:unknown
     try{loaded=JSON.parse(text)}catch{throw Error('无法读取 JSON，请选择完整的牛马罗盘备份文件。')}
     if(!loaded||typeof loaded!=='object'||Array.isArray(loaded))throw Error('请选择牛马罗盘导出的 JSON 备份文件。')
-    const result=await requestWorkspaceJson<Check>('/api/legacy-import/check',{backup:loaded})
+    const result=await requestWorkspaceJson<Check>('/api/legacy-import/check',{backup:loaded,includeHistory:includeHistory.value})
     if(!alive)return
     payload=loaded;check.value=result;filename.value=selected.name
   }catch(cause){if(alive){fail(cause);clear()}}finally{if(alive){busy.value=false;emit('dirty',!!check.value)}}
@@ -48,7 +56,7 @@ async function restore(){
   if(!check.value||!payload||busy.value||store.busy)return
   busy.value=true;error.value='';notice.value=''
   try{
-    const result=await requestWorkspaceJson<{counts:Record<string,number>}>('/api/legacy-import/apply',{backup:payload,previewId:check.value.previewId})
+    const result=await requestWorkspaceJson<{counts:Record<string,number>}>('/api/legacy-import/apply',{backup:payload,includeHistory:includeHistory.value,previewId:check.value.previewId})
     if(!alive)return
     clear();notice.value='已恢复 '+(result.counts.tasks??0)+' 条任务及其关联数据。'
     await store.refresh(true,true)
@@ -61,6 +69,24 @@ async function restore(){
     <h2 v-if="!compact" class="settings-title"><WorkspaceIcon name="archive"/>数据与备份</h2>
     <p v-if="!limit" class="muted">当前为独立测试环境，未启用正式备份恢复。</p>
     <template v-else>
+      <OfflinePanel v-if="web"/>
+      <section v-if="web" class="backup-block">
+        <div><h3>旧服务接收记录</h3>
+          <label class="history-choice"><input type="checkbox" v-model="includeHistory" :disabled="busy||!!check">检查旧版数据时一并核对本服务的消息、听记和提醒回执</label>
+          <p v-if="includeHistory" class="muted">有浏览器旧任务时，请在下方一起检查。单独恢复接收记录后，无法再向同一工作区恢复任务。</p>
+        </div>
+        <UiButton v-if="includeHistory&&!legacy" :disabled="busy||store.busy||!!check" @click="inspect(undefined,true)">只检查接收记录</UiButton>
+      </section>
+      <section v-if="legacy" class="backup-block">
+        <div><h3>原浏览器数据</h3>
+          <p class="muted">检查时会将旧任务和附件提交给当前服务器。确认恢复前不会写入工作区，浏览器原件会保留。</p>
+        </div>
+        <UiButton :disabled="busy||store.busy||!!check" @click="inspect()">检查旧数据</UiButton>
+      </section>
+      <section v-if="web" class="backup-block">
+        <div><h3>私有同步</h3><p class="muted">在配对设备上离线编辑私有版本、自动合并、核对冲突或下载历史备份。</p></div>
+        <a href="/transfer.html" target="_blank" rel="noopener">打开私有同步 ↗</a>
+      </section>
       <section class="backup-block">
         <div><h3>导出备份</h3>
           <p class="muted">将任务、项目、清单、报告、复盘和附件等保存为 JSON。文件不含模型密钥与渠道绑定，请妥善保管。</p>
@@ -92,6 +118,8 @@ async function restore(){
   </section>
 </template>
 <style scoped>
+.history-choice{display:flex;align-items:flex-start;gap:8px;margin-top:8px;color:var(--muted);font-size:13px}
+.history-choice input{flex:none;width:16px;height:16px;margin:2px 0 0;accent-color:var(--accent)}
 .backup-settings{display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
 .backup-settings.compact{gap:0;padding:0 18px}
 .backup-settings.compact .backup-block{background:none;padding:16px 0;border:0;border-radius:0;border-top:1px solid var(--setting-divider)}

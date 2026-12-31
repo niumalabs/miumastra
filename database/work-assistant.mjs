@@ -1,12 +1,13 @@
+import {isOpenStatus,statusLabels as status} from './task-contract.mjs';
+import {beijingDay as dayOf} from './workspace-values.mjs';
 import {currentActivity,listSalesRecords} from './sales-records.mjs';
 import {hashOf,topics,phaseNames} from './sales-fields.mjs';
 import {inTransaction} from './sqlite.mjs';
 import {fail} from './workspace-request.mjs';
 import {questionMatcher} from './assistant-relevance.mjs';
 
-const status={todo:'待处理',doing:'进行中',waiting:'等反馈',done:'已完成',closed:'已关闭'};
+
 const kinds=['task','meeting','message','attachment','progress','project','log','promise'];
-const dayOf=ms=>new Date(ms+28800000).toISOString().slice(0,10);
 const normal=s=>s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
 const limit=16;
 const labels={task:'任务',meeting:'听记',message:'消息',attachment:'附件',progress:'进展',project:'项目',log:'工作记录',promise:'客户承诺'};
@@ -133,7 +134,9 @@ export function createWorkAssistant(db,{tasks,catalog,intake,documents,clock=Dat
       add('message',m.id,m.received_at,m.channel==='weixin'?'微信消息':m.channel==='dingtalk'?'钉钉消息':'消息',m.body||'',messages.get(m.id),{group:m.group_name,page:m.position});
     rows.sort((a,b)=>b.score-a.score||b.at-a.at||a.id.localeCompare(b.id));
     const start=(page-1)*limit;
-    const items=scope.all?rows:rows.slice(start,start+limit);
+    // Only internal brief readers supply a window. Public search keeps its fixed limit.
+    const window=scope.window;
+    const items=scope.all?rows:window?rows.slice(window.start,window.end):rows.slice(start,start+limit);
     for(const r of items){
       delete r.score;
       if(!scope.source&&(r.kind==='meeting'||r.kind==='message')){
@@ -153,11 +156,11 @@ export function createWorkAssistant(db,{tasks,catalog,intake,documents,clock=Dat
     return inTransaction(db,()=>{
       if(operation==='progress'){
         const t=tasks.get(id);
-        if(kind!=='task'||!t||t.deletedAt||t.revision!==revision||!['todo','doing','waiting'].includes(t.status))fail(409,'请刷新后核对任务');
+        if(kind!=='task'||!t||t.deletedAt||t.revision!==revision||!isOpenStatus(t.status))fail(409,'请刷新后核对任务');
         return tasks.recordProgress(id,title,{expectedRevision:revision,actor:'web'});
       }
       if(operation!=='create')fail(400,'不支持的操作');
-      const duplicate=tasks.list().find(t=>!t.deletedAt&&['todo','doing','waiting'].includes(t.status)&&normal(t.title)===normal(title)&&(!projectId||projectId===t.projectId));
+      const duplicate=tasks.list().find(t=>!t.deletedAt&&isOpenStatus(t.status)&&normal(t.title)===normal(title)&&(!projectId||projectId===t.projectId));
       if(duplicate)fail(409,'已有同名待办 #'+duplicate.number+'，请核对后再建');
       const draft={title:title.trim(),notes,projectId:projectId||undefined,dueDate:dueDate||null};
       if(kind==='meeting'){

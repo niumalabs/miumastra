@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import CoreIcon from './CoreIcon.vue'
-import icons from './icons.json'
+import { iconPaths as icons } from '../../components/icon-paths'
 
 withDefaults(defineProps<{
   title: string
@@ -16,7 +16,7 @@ withDefaults(defineProps<{
     <div class="page-heading-identity">
       <slot name="mark">
         <span class="visual-mark visual-mark-module" :data-visual-tone="tone" aria-hidden="true">
-          <CoreIcon :name="glyph in icons ? glyph : 'layers'"/>
+          <CoreIcon :name="Object.hasOwn(icons,glyph) ? glyph : 'layers'"/>
         </span>
       </slot>
       <div class="page-heading-copy">

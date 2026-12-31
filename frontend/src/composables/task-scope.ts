@@ -31,7 +31,7 @@ export function taskOnCalendarDay(task: ScopedTask, day: string) {
 }
 export function taskInUpcoming(task: ScopedTask, today:string, through:string) {
   const first=task.startDate||task.date, last=task.date||task.startDate
-  return Boolean(first&&last&&last>=today&&first<=through)
+  return Boolean(first&&last&&first<=through&&(last>today||last===today&&taskOnCalendarDay(task,today)))
 }
 export function taskInToday(task: ScopedTask, today:string) {
   return task.done ? task.completedDate===today : taskOnCalendarDay(task,today)||Boolean(task.date&&task.date<today)

@@ -16,11 +16,10 @@ MAIN_EXACT = {
     'preview/ACCEPTANCE-V1.3-V1.5.md', 'preview/WORKBENCH-SQLITE.md',
     'preview/打开前后端联调.command', 'preview/打开后台调度模拟.command',
     'preview/启动测试版.command', 'preview/RC-RELEASE.md', 'preview/README.md', 'preview/启动预览.command',
-    'preview/index.html', 'preview/app.js', 'preview/style.css', 'test/rc-launch.test.mjs',
+    'test/rc-launch.test.mjs',
     'preview/report-model-probe.mjs',
-    'frontend/checks/rollback-runtime.mjs', 'frontend/checks/sqlite-workbench-browser.mjs',
-    'frontend/checks/sqlite-reporting-browser.mjs', 'frontend/checks/sqlite-catalog-parity.mjs',
-    'frontend/checks/sqlite-organizer-parity.mjs', 'test/report-model-probe.test.mjs',
+    'frontend/checks/rollback-runtime.mjs', 'frontend/checks/browser-driver.mjs',
+    'test/report-model-probe.test.mjs',
 }
 LEGACY_EXACT = {'server.mjs', 'archive-search.mjs', 'background-intake.mjs', 'harness-gateway.mjs',
                 'harness-token-files.mjs', 'im-intake.mjs', 'integrations.mjs', 'private-sync.mjs',
@@ -57,7 +56,7 @@ def entries(commit, scope):
         if len(data) > 4 * 1024 * 1024:
             raise ValueError(f'超出打包上限：{path}')
         result[path] = (int(mode, 8), data)
-    minimum = {'main': {'database/preview-server.mjs', 'dist/workbench-board.js', 'preview/report-model-probe.mjs',
+    minimum = {'main': {'database/preview-server.mjs', 'dist/intake-rules.js', 'preview/report-model-probe.mjs',
                          'preview/ACCEPTANCE-V1.3-V1.5.md', 'frontend/checks/rollback-runtime.mjs'},
                'fallback': {'database/preview-server.mjs', 'dist/workbench-board.js'},
                'legacy': {'server.mjs', 'dist/app.js', 'dist/index.html'}}[scope]
@@ -71,6 +70,12 @@ def write_archive(output, refs):
         base = '' if scope == 'main' else 'rehearsal/' + scope + '/'
         for path, item in entries(commit, scope).items():
             payload[base + path] = item
+    build = REPO / 'frontend/build'
+    if not (build / 'index.html').is_file():
+        raise ValueError('请先运行 npm --prefix frontend run build')
+    for path in [build / 'index.html', *(build / 'assets').iterdir()]:
+        if path.is_file() and not path.is_symlink() and path.suffix in ('.js','.css','.html','.bcmap'):
+            payload[path.relative_to(REPO).as_posix()] = (0o644, path.read_bytes())
     contents = ['# 牛马罗盘预发行测试包；不含真实工作区、账号或凭据。']
     contents += [f'# {key}: {ref}' for key, ref in refs.items()]
     contents += [hashlib.sha256(data).hexdigest() + '  ' + path for path, (_, data) in sorted(payload.items())]

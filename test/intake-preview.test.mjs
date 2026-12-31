@@ -216,6 +216,7 @@ test('微信与钉钉任务双向定位，跨页和状态变化保持来源隔�
     for(const row of links){
       assert.ok(linked.some(x=>x.id===row.taskId));
       assert.equal(row.inboxGroup,group);
+      assert.equal(row.receivedAt,clock());
       assert.equal(row.page,page);
       assert.ok(intake.listMessages({group,page}).items.some(m=>m.id===row.messageId));
     }

@@ -33,3 +33,28 @@ export function createWorkspaceRunner(lanes,{interval=5000,clock=Date.now,onErro
   }
   return {start,stop,tick,health,busy:()=>pending.size>0};
 }
+
+// A managed lane is driven by the workspace runner. Standalone use owns one
+// timer. Both modes stop admitting work before aborting and draining the last tick.
+export function scheduledLane(run,abort){
+  let active=false,timer,pending;
+  async function tick(){
+    if(!active||pending)return;
+    pending=run();
+    try{return await pending;}finally{pending=undefined;}
+  }
+  function start({managed=false}={}){
+    if(active)return;
+    active=true;
+    if(managed)return;
+    timer=setInterval(()=>tick().catch(()=>{}),5000);
+    timer.unref?.();
+  }
+  async function stop(){
+    active=false;
+    clearInterval(timer);
+    abort?.();
+    if(pending)await Promise.allSettled([pending]);
+  }
+  return {start,tick,stop,active:()=>active};
+}

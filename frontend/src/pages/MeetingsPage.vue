@@ -28,12 +28,10 @@ import {meetingReading} from '../composables/meeting-reading'
 import MeetingSummary from '../components/MeetingSummary.vue'
 
 const store=useWorkspace(),route=useRoute()
-const q=ref(queryString(route.query.q)),month=ref(queryString(route.query.month))
-const {result,detail,selected,loading,error,change,load}=useIntakePage<MeetingRow,MeetingDetail,MeetingPage>(
+const {result,detail,selected,loading,error,change,load,q,month,mobileDetail}=useIntakePage<MeetingRow,MeetingDetail,MeetingPage>(
   ()=>api.meetings({focus:queryString(route.query.id),q:queryString(route.query.q),month:queryString(route.query.month),page:queryString(route.query.page,'1')}),
   api.meeting,
 )
-watch(()=>route.query,query=>{q.value=queryString(query.q);month.value=queryString(query.month)})
 const records=ref(false)
 const recordPanel=ref<HTMLElement>()
 function focusRecordsButton(){
@@ -68,7 +66,7 @@ function recordStamp(row:MeetingRow){
   // Hide only a redundant date prefix in the picker. Keep the full title in the document.
   const prefix=match&&match[1]+'-'+match[2]+' '
   const title=prefix&&row.title.startsWith(prefix)?row.title.slice(prefix.length).trim():row.title
-  return {formatted,month:match?.[1],day:match?.[2],time:match?.[3]??formatted,title:title||row.title}
+  return {formatted,time:match?.[3]??formatted,title:title||row.title}
 }
 const focused=ref(false)
 const taskCount=computed(()=>detail.value?.tasks.filter(task=>task.deletedAt===null).length??0)
@@ -86,10 +84,9 @@ async function selectMeeting(id:string){
   await nextTick()
   window.scrollTo(0,0)
 }
-const mobileDetail=computed(()=>Boolean(selected.value)&&queryString(route.query.id)===selected.value&&!error.value)
 const groupedRecords=computed(()=>groupIntakeRows(
   (result.value?.items??[]).map(row=>({...row,stamp:recordStamp(row)})),
-  row=>row.recordedAt,'month',
+  row=>row.recordedAt,'day',
 ))
 const clearSearch=()=>change({q:undefined,month:undefined,page:undefined,id:undefined})
 const months=computed(()=>[{value:'',label:'全部月份'},...(result.value?.months??[]).filter(row=>row.count>0).map(row=>({value:row.month,label:archiveMonthLabel(row.month)+'（'+row.count+'）'}))])
@@ -151,24 +148,17 @@ async function create(draft:TaskInput,attachments?:AttachmentDraft){
       <section ref="recordPanel" id="meeting-records" class="content-panel hearing-list-panel" :class="{expanded:showRecords,'show-detail':mobileDetail}" aria-label="会议记录">
         <div v-if="error" role="alert" class="workspace-notice is-error">{{ error }} <button type="button" class="text-link" @click="load">重试</button></div>
         <div class="intake-list hearing-records">
-          <section v-for="group in groupedRecords" :key="group.key" class="hearing-month" :aria-label="group.label">
-            <h3 v-if="result?.total!==1">{{ group.label }}<span></span></h3>
+          <section v-for="group in groupedRecords" :key="group.key" class="intake-day" :aria-label="group.label">
+            <h3 class="record-date">{{ group.label }}</h3>
             <button v-for="row in group.rows" :key="row.id" type="button" class="intake-row" :class="{active:selected===row.id}" :aria-pressed="selected===row.id" :disabled="store.editing||store.busy" @click="selectMeeting(row.id)">
-              <span class="record-date" aria-hidden="true">
-                <template v-if="row.stamp.day"><small>{{ row.stamp.month }}月</small>{{ row.stamp.day }}</template>
-                <WorkspaceIcon v-else name="calendar"/>
-              </span>
-              <span class="record-copy">
-                <strong :title="row.title">{{ row.stamp.title }}</strong>
-                <time :title="row.stamp.formatted" :aria-label="row.stamp.formatted"><WorkspaceIcon name="clock"/>{{ row.stamp.time }}</time>
-              </span>
-              <svg v-if="selected===row.id" aria-label="当前会议" viewBox="0 0 20 20"><path d="m4 10 4 4 8-9" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/></svg>
+              <strong :title="row.title">{{ row.stamp.title }}</strong>
+              <time v-if="group.key!=='unknown'" :title="row.stamp.formatted" :aria-label="row.stamp.formatted">{{ row.stamp.time }}</time>
               <span v-if="route.query.q&&row.excerpt" class="intake-excerpt">{{ row.excerpt }}</span>
             </button>
           </section>
           <p v-if="!loading&&!result?.items.length" class="muted">没有匹配的会议记录。</p>
         </div>
-        <PaginationBar v-if="result" :page="result.page" :pages="result.pages" :total="result.total" :disabled="store.editing||store.busy" @change="change({page:String($event),id:undefined})" />
+        <PaginationBar jump v-if="result" :page="result.page" :pages="result.pages" :total="result.total" :disabled="store.editing||store.busy" @change="change({page:String($event),id:undefined})" />
       </section>
     </WorkspaceHeader>
     <div class="hearing-archive" :aria-busy="loading" :class="{ 'show-detail':mobileDetail, reading:detail&&!mode, focused }">
@@ -282,24 +272,6 @@ async function create(draft:TaskInput,attachments?:AttachmentDraft){
   .hearing-search:not(:has(.text-link)){grid-template-columns:minmax(0,1fr) auto}
 }
 .hearing-records{position:relative;gap:10px;max-height:min(42dvh,380px);overflow:auto;padding:0;scrollbar-width:thin;overscroll-behavior:contain}
-.hearing-month{display:grid;gap:3px;min-width:0}
-.hearing-month h3{display:flex;align-items:center;gap:10px;margin:0;padding:4px 8px 6px;color:var(--muted);font-size:12px;font-weight:500}
-.hearing-month h3 span{flex:1;height:1px;background:var(--line)}
-.hearing-month .intake-row{
-  display:grid;grid-template-columns:42px minmax(0,1fr) 20px;align-items:center;
-  padding:10px;gap:5px 12px;border:0;background:transparent;font-size:12px;
-}
-.hearing-month .intake-row:hover:not(:disabled){background:#302e3b}
-.hearing-month .intake-row.active{background:linear-gradient(100deg,#37304e,#2a2639)}
-.record-date{display:grid;justify-items:center;align-content:center;border-radius:9px;background:#ffffff0a;color:var(--text);height:46px;font-size:18px;font-weight:650;line-height:1.15}
-.record-date small{font-size:11px;font-weight:500;color:var(--muted);margin-bottom:2px}
-.active .record-date{background:#bdaaff21;color:#e3dcff}
-.active .record-date small{color:#cabbff}
-.record-copy{display:grid;min-width:0;gap:4px}
-.record-copy time{display:flex;gap:5px;align-items:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
-.record-copy time svg{width:13px;height:13px}
-.intake-row>svg{width:19px;height:19px;color:#c0b1ff}
-.hearing-month .intake-excerpt{grid-column:2/-1}
 .hearing-document{min-width:0;padding:0;container-type:inline-size;--hearing-gutter:clamp(15px,2.6cqi,30px);background:#1c1a22}
 .minutes-menu{display:grid;min-width:148px}
 .minutes-menu button{display:flex;align-items:center;gap:10px;padding:10px 12px;font:inherit;color:var(--text);border:0;border-radius:6px;background:none;cursor:pointer}
@@ -363,7 +335,7 @@ async function create(draft:TaskInput,attachments?:AttachmentDraft){
  .hearing-nav h2,.records-toggle:not(.show-detail),.hearing-archive:not(.show-detail){display:none}
  .hearing-list-panel{width:100%}
  .hearing-list-panel:not(.show-detail){display:grid;position:static;width:100%;max-height:none;box-shadow:none;z-index:auto}
- .hearing-list-panel:not(.show-detail) .hearing-records{max-height:none}
+ .hearing-list-panel:not(.show-detail) .hearing-records{max-height:clamp(260px,calc(100dvh - 330px),640px);overscroll-behavior:auto}
  .hearing-heading :deep(.page-heading-actions){display:contents}
  .hearing-heading :deep(.workspace-scene){position:relative;inset:auto;width:auto;flex:1;height:48px}
  .hearing-heading :deep(.page-heading-identity){flex:0 1 130px}

@@ -1,3 +1,5 @@
+import {taskColumns as writable,draftFields,isOpenStatus} from './task-contract.mjs';
+import {beijingDay as dayInBeijing,validDay} from './workspace-values.mjs';
 import { randomUUID } from 'node:crypto';
 import { inTransaction } from './sqlite.mjs';
 import { editSchedule, nextTaskSchedule, taskSchedule, validMoment } from './task-schedule.mjs';
@@ -7,13 +9,11 @@ import { checklistMetadata, taskChecklist } from './task-checklist.mjs';
 const numberLane=new WeakMap();
 export function setNumberLane(db,side){numberLane.set(db,side);}
 
-const open = new Set(['todo', 'doing', 'waiting']);
 const kinds = new Set(['web', 'weixin', 'dingtalk', 'feishu', 'hearing', 'harness', 'mcp', 'legacy']);
 const fields = Object.freeze({ title:'title', notes:'notes', status:'status', listId:'list_id', projectId:'project_id',
   priority:'priority', startDate:'start_date', startTime:'start_time', dueDate:'due_date', dueTime:'due_time',
   completedDate:'completed_date', closedAt:'closed_at', deletedAt:'deleted_at', createdAt:'created_at',
   updatedAt:'updated_at', revision:'revision' });
-const writable = Object.keys(fields).slice(0,10);
 const select = 'SELECT t.id,n.number,' + Object.entries(fields).map(([js,sql])=>'t.'+sql+' AS '+js).join(',') +
   `,t.legacy_json AS checklistSource,
   CASE WHEN substr(t.title,1,1) IN ('{','[') THEN EXISTS(
@@ -43,9 +43,7 @@ function object(value,label) {
 }
 function date(value,label) {
   if (value==null || value==='') return null;
-  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw invalid('Invalid '+label);
-  const ms=Date.parse(value+'T00:00:00Z');
-  if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==value) throw invalid('Invalid '+label);
+  if(!validDay(value))throw invalid('Invalid '+label);
   return value;
 }
 function time(value,label) {
@@ -54,7 +52,6 @@ function time(value,label) {
   return value;
 }
 const optionalId=(value,label)=>value==null||value===''?null:text(value,label,240,true);
-const dayInBeijing=ms=>new Date(ms+8*3600000).toISOString().slice(0,10);
 const asObject=row=>row?{...row}:null;
 function asTask(row) {
   if (!row) return null;
@@ -189,7 +186,7 @@ export function createTaskService(db,{clock=Date.now,id=randomUUID}={}) {
       const now=currentTime();
       const task=taskFields(input);
       task.status??='todo';
-      if(!open.has(task.status)&&task.status!=='done') throw invalid('Invalid initial task status');
+      if(!isOpenStatus(task.status)&&task.status!=='done') throw invalid('Invalid initial task status');
       task.completedDate=date(input.completedDate,'completedDate');
       if((task.status==='done')!==Boolean(task.completedDate)) throw invalid('Completed task requires a completed date');
       verifyRefs(task);
@@ -227,7 +224,7 @@ export function createTaskService(db,{clock=Date.now,id=randomUUID}={}) {
       if(!next) return task;
       const updated={...next,updatedAt:now,revision:task.revision+1};
       if(save.run(...Object.keys(fields).map(key=>updated[key]),task.id,task.revision).changes!==1) throw conflict('Task revision changed');
-      if(task.snoozeUntil && !open.has(updated.status)) {
+      if(task.snoozeUntil && !isOpenStatus(updated.status)) {
         const cleaned=metadata??checklistMetadata(readMetadata.get(task.id)?.legacy_json);
         delete cleaned.snoozeUntil;
         saveMetadata.run(JSON.stringify(cleaned),task.id);
@@ -256,12 +253,12 @@ export function createTaskService(db,{clock=Date.now,id=randomUUID}={}) {
   }
   function update(taskId,patch,options={}) {
     object(patch,'task patch');
-    if(Object.keys(patch).some(k=>!writable.includes(k)&&!['milestone','tags','steps','repeat','reminders'].includes(k))) throw invalid('Unsupported task field');
+    if(Object.keys(patch).some(k=>!draftFields.includes(k))) throw invalid('Unsupported task field');
     if(patch.milestone!==undefined&&typeof patch.milestone!=='boolean') throw invalid('Invalid milestone flag');
     return mutate(taskId,options,task=>{
-      if(task.deletedAt!==null||!open.has(task.status)) throw conflict('Task is not open');
+      if(task.deletedAt!==null||!isOpenStatus(task.status)) throw conflict('Task is not open');
       const next=taskFields(patch,task);
-      if(!open.has(next.status)) throw invalid('Use a transition to complete or close');
+      if(!isOpenStatus(next.status)) throw invalid('Use a transition to complete or close');
       verifyRefs(next,task);
       const changed=writable.filter(k=>task[k]!==next[k]);
       const milestoneChange=patch.milestone!==undefined&&patch.milestone!==task.milestone;
@@ -294,7 +291,7 @@ export function createTaskService(db,{clock=Date.now,id=randomUUID}={}) {
         seen.add(id);
         const options={expectedRevision,actor:'web'};
         const current=get(id);
-        if(!current||current.deletedAt!==null||!open.has(current.status))throw conflict('任务状态已变更，请刷新');
+        if(!current||current.deletedAt!==null||!isOpenStatus(current.status))throw conflict('任务状态已变更，请刷新');
         if(action!==undefined&&!['complete','delete'].includes(action))throw invalid('无效的批量操作');
         if(action==='complete'||action==='delete'){
           if(patch!==undefined)throw invalid('批量完成或删除时不能同时修改字段');
@@ -349,7 +346,7 @@ export function createTaskService(db,{clock=Date.now,id=randomUUID}={}) {
           task.closedAt=null; task.status='done';
         }
         if(action==='reopen') {
-          if(open.has(task.status)) return {};
+          if(isOpenStatus(task.status)) return {};
           task.closedAt=task.completedDate=null; task.status='todo';
         }
       }
@@ -357,7 +354,7 @@ export function createTaskService(db,{clock=Date.now,id=randomUUID}={}) {
     });
   }
   function moveBoardStage(taskId,target,options={}) {
-    if(!open.has(target)&&target!=='done') throw invalid('Invalid board stage');
+    if(!isOpenStatus(target)&&target!=='done') throw invalid('Invalid board stage');
     return mutate(taskId,options,(task,now)=>{
       if(task.deletedAt!==null||task.status==='closed') throw conflict('Task is not on the board');
       if(task.status===target)return {};
@@ -368,7 +365,7 @@ export function createTaskService(db,{clock=Date.now,id=randomUUID}={}) {
   function recordProgress(taskId,progress,options={}) {
     const detail=text(progress,'progress',40000,true);
     return mutate(taskId,options,task=>{
-      if(task.deletedAt!==null||!open.has(task.status)) throw conflict('Task is not open');
+      if(task.deletedAt!==null||!isOpenStatus(task.status)) throw conflict('Task is not open');
       return {next:{...task,status:task.status==='todo'&&options.advance!==false?'doing':task.status},kind:'progress',detail};
     });
   }
@@ -376,7 +373,7 @@ export function createTaskService(db,{clock=Date.now,id=randomUUID}={}) {
     text(stepId,'step id',240,true);
     if(typeof done!=='boolean') throw invalid('Invalid step completion');
     return mutate(taskId,options,task=>{
-      if(task.deletedAt!==null||!open.has(task.status)) throw conflict('Task is not open');
+      if(task.deletedAt!==null||!isOpenStatus(task.status)) throw conflict('Task is not open');
       const step=task.steps.find(item=>item.id===stepId);
       if(!step) throw makeError('NOT_FOUND',404,'Checklist item not found');
       if(step.done===done) return {};
@@ -388,7 +385,7 @@ export function createTaskService(db,{clock=Date.now,id=randomUUID}={}) {
   function recordAttachmentChange(taskId,{added,removed},options={}) {
     if(![added,removed].every(value=>Number.isSafeInteger(value)&&value>=0)||added+removed===0)throw invalid('Invalid attachment change');
     return mutate(taskId,options,task=>{
-      if(task.deletedAt!==null||!open.has(task.status))throw conflict('Task is not open');
+      if(task.deletedAt!==null||!isOpenStatus(task.status))throw conflict('Task is not open');
       return {next:task,kind:'attachments',detail:[added?'新增 '+added+' 个附件':'',removed?'移除 '+removed+' 个附件':''].filter(Boolean).join('，')};
     });
   }

@@ -1,17 +1,13 @@
-import {createHash} from 'node:crypto';
-import {createJobService} from './job-service.mjs';
+import {jsonDigest as sha,beijingDay as localDay,isTime} from './workspace-values.mjs';
 import {legacyWechatScheduleKey} from './legacy-wechat-outbound.mjs';
 import {createTaskService} from './task-service.mjs';
 import {createTaskReminderService} from './task-reminder-service.mjs';
 import {createReportService} from './report-service.mjs';
 import {inTransaction} from './sqlite.mjs';
-import {performNotificationDelivery} from './notification-delivery.mjs';
+import {createDeliveryQueue} from './notification-delivery.mjs';
 
 const minute=60000, day=1440*minute, zone=480*minute;
-const sha=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const localDay=ms=>new Date(ms+zone).toISOString().slice(0,10);
 const moment=(date,time)=>Date.parse(date+'T'+time+':00+08:00');
-const isTime=s=>typeof s==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s);
 const labels={todo:'待处理',doing:'进行中',waiting:'等反馈',done:'已完成'};
 const beijing=ms=>new Date(ms+zone).toISOString().slice(0,16).replace('T',' ');
 const title=value=>String(value).replace(/\s+/g,' ').trim().slice(0,110);
@@ -39,15 +35,12 @@ export function createNotificationScheduler(db,{binding,send,clock=Date.now,poli
     !binding.ref.trim()||binding.ref.length>160||typeof send!=='function')throw new TypeError('需要固定的已验证通知绑定与发送器');
   if(!Number.isInteger(batchSize)||batchSize<1||batchSize>50||!Number.isSafeInteger(deliveryTimeoutMs)||
     deliveryTimeoutMs<=0||deliveryTimeoutMs>=leaseMs||!Number.isInteger(maxAttempts)||maxAttempts<1||maxAttempts>3||retryMs<1)throw new TypeError('无效的通知工作器限制');
-  const {channel,ref}=binding, defaultOptions=policyValues(policy);
+  const {channel}=binding, defaultOptions=policyValues(policy);
   const tasks=createTaskService(db,{clock}), reminders=createTaskReminderService(db,tasks,{clock});
   const reports=createReportService(db,{clock});
-  const jobs=createJobService(db,{clock,retryMs,leaseMs,maxAttempts});
-  const scope=sha([channel,ref])+':', kind='notification-dispatch';
-  const waiting=db.prepare("SELECT id,idempotency_key AS key FROM automation_jobs WHERE kind=? AND substr(idempotency_key,1,?)=? AND (state='queued' OR (state='running' AND lease_until<=?))");
+  const queue=createDeliveryQueue(db,{kind:'notification-dispatch',binding,send,clock,retryMs,leaseMs,maxAttempts,deliveryTimeoutMs});
   const archived=db.prepare('SELECT id FROM lists WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL');
   const personal=db.prepare("SELECT id FROM lists WHERE name='个人事务'");
-  let ticking=false;
 
   function plans(now) {
     const setting=readPolicy?.();
@@ -61,7 +54,7 @@ export function createNotificationScheduler(db,{binding,send,clock=Date.now,poli
     const add=(scheduleKey,at,body,type,alternate)=>{
       const since=Math.max(setting?.enabledSince??0,type==='deadline'?setting?.deadlineSince??0:type==='brief'?setting?.briefSince??0:0);
       if(!Number.isSafeInteger(at)||at>now||at<now-options.grace||(since&&at<=since))return false;
-      const key=scope+sha(scheduleKey);
+      const key=queue.keyFor(scheduleKey);
       if(!plan.has(key))plan.set(key,{key,scheduleKey,at,type,body,alternate,policyIdentity});
       return true;
     };
@@ -114,38 +107,15 @@ export function createNotificationScheduler(db,{binding,send,clock=Date.now,poli
     return plan;
   }
 
-  function reserve(plan) {
-    return inTransaction(db,()=>{
-      if(readPolicy&&JSON.stringify(readPolicy())!==plan.policyIdentity)return null;
-      const job=jobs.enqueue({kind,key:plan.key,runAfter:plan.at});
-      if(!['running','queued'].includes(job.state))return null;
-      const lease=jobs.claim({kind,key:plan.key});
-      if(!lease)return null;
-      const receipt=jobs.queueNotification({channel,bindingRef:ref,scheduleKey:plan.scheduleKey,alternate:plan.alternate});
-      if(!receipt.id||receipt.state==='sent'){jobs.cancel(lease.id,receipt.id?'ALREADY_ACCEPTED':'HISTORICAL_RECEIPT');return null;}
-      if(receipt.state==='unknown'){jobs.fail({...lease,code:'DELIVERY_UNKNOWN',retryable:false});return null;}
-      const reserved=jobs.reserveNotification(receipt.id);
-      if(!reserved){jobs.fail({...lease,code:'RETRY_NOT_READY',retryable:receipt.attempt<maxAttempts});return null;}
-      return {lease,receipt:reserved};
+  function dispatch(plan,attempts) {
+    const latest=attempts?plans(clock()).get(plan.key):plan;
+    if(!latest)return;
+    const body=latest.body();
+    const reserved=inTransaction(db,()=>{
+      if(readPolicy&&JSON.stringify(readPolicy())!==latest.policyIdentity)return null;
+      return queue.enqueue(latest)&&queue.claim(latest);
     });
+    if(reserved)return queue.deliver(latest.type,{body,...reserved});
   }
-  async function tick() {
-    if(ticking)return {busy:true,sentAttempts:0};
-    ticking=true;let attempts=0;
-    try {
-      const due=plans(clock());
-      for(const row of waiting.all(kind,scope.length,scope,clock()))if(!due.has(row.key))jobs.cancel(row.id,'STALE_SCHEDULE');
-      for(const plan of due.values()) {
-        if(attempts>=batchSize)break;
-        const latest=attempts?plans(clock()).get(plan.key):plan;
-        if(!latest)continue;
-        const body=latest.body(), reserved=reserve(latest);
-        if(!reserved)continue;
-        attempts++;
-        await performNotificationDelivery(db,{jobs,send,type:latest.type,body,...reserved,deliveryTimeoutMs});
-      }
-      return {busy:false,sentAttempts:attempts};
-    } finally {ticking=false;}
-  }
-  return {tick};
+  return queue.scheduler(()=>plans(clock()),dispatch,batchSize);
 }

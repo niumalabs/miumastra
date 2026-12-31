@@ -1,3 +1,4 @@
+import {historicalClient} from '../frontend/checks/legacy-client.mjs'
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
@@ -25,7 +26,7 @@ test('original intake transport uses authenticated SQLite, edits and converts wi
       if(!response.ok) throw Object.assign(Error(result.error),{status:response.status});
       return result;
     },refreshWorkbenchSqlite:async()=>{refreshCount++;}};
-  runInNewContext(readFileSync(new URL('../dist/collab.js',import.meta.url),'utf8')+'\nglobalThis.api=collabApi;globalThis.inbox=imInbox;',ctx);
+  runInNewContext(historicalClient('collab.js')+'\nglobalThis.api=collabApi;globalThis.inbox=imInbox;',ctx);
   const {api,inbox}=ctx;
   const meetings=await api('hearing/records?months=1');
   assert.equal(meetings.items[0].title,'测试纪要');

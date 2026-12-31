@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>牛马罗盘 · 私有同步</title><link rel="stylesheet" href="/transfer.css"><script type="module" src="/transfer.js"></script></head>
+<body data-private-remote="true"><main>
+<header><h1>私有同步</h1><p>配对设备可编辑同步版本中的任务。历史版本和附件可下载到本机。</p></header>
+<p id="info" role="status"></p>
+<section id="join" hidden><h2>连接设备</h2><form><label>设备名称<input id="device" required maxlength="80"></label><label>配对码<input id="code" required type="password" autocomplete="off"></label><button class="primary">配对</button></form></section>
+<section id="owner" hidden><h2>已配对设备</h2><div id="devices"></div><button id="initialize" hidden>建立空版本</button><button id="pair">生成配对码</button><output id="proof"></output></section>
+<section id="private-copy" hidden>
+  <div class="row"><h2>设备副本</h2><button id="enable-copy">开启离线编辑</button></div>
+  <p id="sync-state" role="status">开启后，当前私有版本的任务会保存在此浏览器。请只在可信设备使用。</p>
+  <div id="copy-tools" hidden>
+    <div class="row"><label class="auto"><input type="checkbox" id="automatic">自动同步</label>
+      <button id="sync" class="primary">立即同步</button><button id="export-copy">导出本机任务</button></div>
+    <div id="conflicts"></div>
+    <div class="row"><input id="filter" type="search" aria-label="搜索任务" placeholder="搜索标题或备注"><button id="new-task">新增任务</button></div>
+    <form id="edit" hidden><label>任务名称<input id="title" required maxlength="240"></label>
+      <label>备注<textarea id="notes" rows="4" maxlength="12000"></textarea></label>
+      <div class="row"><button type="button" id="cancel">取消</button><button class="primary">保存到本机</button></div>
+    </form>
+    <div id="tasks"></div><button id="next" hidden>显示更多任务</button>
+  </div>
+</section>
+<section id="history" hidden><div class="row"><h2>同步版本</h2><button id="refresh">刷新</button></div><div id="rows"></div><button id="more" hidden>加载更早版本</button></section>
+<section id="save" hidden><h2>新增同步版本</h2><p>仅支持旧浏览器备份，提交前请确认设备和资料。现有版本会保留。</p><form><input type="file" id="file" aria-label="选择旧版备份" required accept=".json"><button>上传备份</button></form></section>
+</main></body></html>

@@ -9,7 +9,7 @@ const object=properties=>({type:'object',properties,additionalProperties:false,r
 const item=object({id:text,kind:text,title:text,date:text,location:text,excerpt:text,numbers:array(num)});
 const list=entry=>object({version,page:num,total:int(Number.MAX_SAFE_INTEGER,0),pages:int(Number.MAX_SAFE_INTEGER,0),items:array(entry)});
 const page={page:int(100000),projectId:str(240)};
-const details=object({id:text,code:text,title:text,revision:num,stamp:text,due:text,phase:text,instruction:text,output:text,
+const details=object({id:text,code:text,title:text,revision:num,stamp:text,due:text,phase:text,role:text,instruction:text,output:text,
   feedback:text,stale:boolean,materials:array(object({location:text,quote:text}))});
 export function salesTools(write){
   const schema={
@@ -62,10 +62,11 @@ export function salesRead(sales,grant,name,a){
     const visible=sales.records.all(projectId).filter(r=>receiptAllowed(r,grant)&&['offered','accepted','rework'].includes(r.phase));
     const result=pageOf(visible,a.page,5);
     result.items=result.items.map(r=>{
-      const current=sales.records.view(r),stale=current.taskLost||current.refs.some(x=>x.stale);
+      const current=sales.records.view(r),stale=current.taskLost||!!current.upstream?.changed||current.refs.some(x=>x.stale);
       return {id:r.id,code:current.code,title:r.title,revision:r.revision,stamp:r.version,phase:r.phase,
-        due:r.data.due,instruction:r.data.instruction,output:r.data.output,feedback:r.review||'',stale,
-        materials:stale?[]:current.refs.map(ref=>({location:ref.location,quote:ref.quote}))};
+        due:r.data.due,role:r.data.role||'',instruction:r.data.instruction,output:r.data.output,feedback:r.review||'',stale,
+        materials:stale?[]:[...(r.data.handoff?[{location:'上游采纳成果',quote:r.data.handoff}]:[]),
+          ...current.refs.map(ref=>({location:ref.location,quote:ref.quote}))]};
     });
     return result;
   }

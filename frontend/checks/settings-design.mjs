@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import {createServer} from 'node:http'
+import {once} from 'node:events'
 import {checkAgentSettings} from './agent-settings.mjs'
 import {mkdir,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
@@ -38,7 +40,7 @@ export async function checkSettings({command,click,waitText,waitFor,textClick,fi
             (el.scrollWidth>el.clientWidth+1||r.left<box(nav).left-1||r.right>box(nav).right+1))issues.push('分类文字不完整 '+el.textContent)
         }
       }
-      for(const el of document.querySelectorAll('dialog.is-settings,.classic-settings,.settings-top,.settings-pane,.settings-footer,.model-card,.notice-card,.connection-card,.backup-block,.updater,.services,.settings-row,.routing-options,.routes,.agent-activity,.agent-summary,.agent-settings li,.temp-permissions,.scope-summary,.praxis-head,.praxis-tools')){
+      for(const el of document.querySelectorAll('dialog.is-settings,.classic-settings,.settings-top,.settings-pane,.settings-footer,.model-card,.connection-test,.notice-card,.connection-card,.backup-block,.updater,.services,.settings-row,.routing-options,.routes,.roster,.employees,.config,.agent-activity,.agent-summary,.agent-settings li,.temp-permissions,.scope-summary,.praxis-head,.praxis-tools')){
         if(el.scrollWidth>el.clientWidth+1)issues.push(el.className+' 溢出 '+(el.scrollWidth-el.clientWidth))
       }
       for(const el of pane.querySelectorAll('button,summary,input:not([type=hidden]),textarea')){
@@ -46,6 +48,14 @@ export async function checkSettings({command,click,waitText,waitFor,textClick,fi
         const r=box(el)
         if(r.right>box(pane).right+1||r.left<box(pane).left-1)issues.push(el.className+' 控件在区域外')
         if(el.matches('button[role=switch],.notice-toggle input,.settings-switch')&&(r.width!==36||r.height!==21))issues.push(el.className+' 开关尺寸')
+      }
+      for(const hint of pane.querySelectorAll('.roster details[open] .handoff')){
+        const left=hint.previousElementSibling,trigger=box(left.querySelector('.picker-trigger'))
+        const title=hint.firstElementChild,explanation=box(hint.querySelector('p'))
+        if(Math.abs(trigger.left-explanation.left)<1){
+          if(title.offsetWidth||explanation.top<trigger.bottom)issues.push('窄屏渠道说明错位')
+        }else if(Math.abs(box(left.firstElementChild).top-box(title).top)>1||
+                 Math.abs(trigger.top-explanation.top)>1||explanation.height<trigger.height)issues.push('渠道与执行方式未对齐')
       }
       if(box(find('dialog.is-settings')).bottom>innerHeight+1||box(find('.classic-settings')).bottom>innerHeight+1)issues.push('窗口被裁切')
       const f=find('.settings-footer')
@@ -57,8 +67,8 @@ export async function checkSettings({command,click,waitText,waitFor,textClick,fi
   await resize(1280)
   await click('.classic-profile')
   await waitText('dialog[open] h1','个人设置')
-  assert.equal(await evaluate("document.querySelectorAll('.settings-nav [role=tab]').length"),11)
-  await fill('.find input','模型接口')
+  assert.equal(await evaluate("document.querySelectorAll('.settings-nav [role=tab]').length"),12)
+  await fill('.find input','测试连接')
   await waitFor(()=>evaluate("document.querySelectorAll('.settings-nav button').length===1"))
   await evaluate("document.querySelector('.find input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));true")
   await waitText('.model-settings','尚未配置模型接口')
@@ -72,6 +82,69 @@ export async function checkSettings({command,click,waitText,waitFor,textClick,fi
   await fill('.model-settings textarea','deepseek-chat\ndeepseek-reasoner')
   await waitText('.provider-head','2 个模型')
   assert.ok(await evaluate("document.querySelector('.settings-top button').disabled&&document.querySelector('#classic-setting-about').disabled"))
+  const requests=[]
+  const server=createServer(async(req,res)=>{
+    const chunks=[]
+    for await(const chunk of req)chunks.push(chunk)
+    const body=JSON.parse(Buffer.concat(chunks).toString())
+    requests.push({url:req.url,key:req.headers.authorization,model:body.model,content:body.messages.at(-1).content})
+    if(body.model==='slow-model')await new Promise(resolve=>setTimeout(resolve,700))
+    if(body.model==='fail-model')return res.writeHead(401,{'content-type':'application/json'}).end('{}')
+    res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({choices:[{message:{content:'OK'}}]}))
+  })
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  try{
+    const endpoint='http://127.0.0.1:'+server.address().port+'/v1'
+    await fill(base,endpoint)
+    await click('.connection-test .picker-trigger')
+    await textClick('deepseek-reasoner','.picker-panel [role=option]')
+    const hintColor=await evaluate("getComputedStyle(document.querySelector('.connection-test .response.idle')).color")
+    await click('.connection-test .test-button')
+    await waitText('.connection-test .response.ok','连接成功')
+    assert.notEqual(await evaluate("getComputedStyle(document.querySelector('.connection-test .response.ok')).color"),hintColor)
+    assert.deepEqual(requests,[{url:'/v1/chat/completions',key:'Bearer synthetic-credential',model:'deepseek-reasoner',content:'Reply OK.'}])
+    assert.equal(await evaluate("fetch('/api/settings/ai-models').then(r=>r.json()).then(r=>r.providers.length)"),0)
+    await capture('draft-multiple')
+    await fill('.model-settings textarea','fail-model')
+    await waitText('.connection-test .single','fail-model')
+    assert.ok(await evaluate("!document.querySelector('.connection-test .ok,.connection-test .picker-trigger')"))
+    await click('.connection-test .test-button')
+    await waitText('.connection-test','重新测试')
+    await waitText('.connection-test [role=alert]','检查 API Key')
+    assert.ok(await evaluate(`(()=>{
+      const el=document.querySelector('.connection-test .error'),tmp=document.createElement('i')
+      tmp.style.color='var(--red)';el.append(tmp)
+      const match=getComputedStyle(tmp).color===getComputedStyle(el).color;tmp.remove();return match
+    })()`))
+    await capture('draft-failed')
+    await click('.key-toggle input')
+    await fill('.model-settings textarea','single-model')
+    await click('.connection-test .test-button')
+    await waitText('.connection-test .response.ok','连接成功')
+    assert.equal(requests.length,3)
+    assert.equal(requests.at(-1).key,undefined)
+    assert.equal(requests.at(-1).model,'single-model')
+    for(const width of [1280,390,320]){
+      await resize(width)
+      await evaluate("document.querySelector('.connection-test').scrollIntoView({block:'center'});true")
+      await bounds('测试单一模型 '+width)
+      await capture('draft-single-'+width)
+    }
+    await resize(1280)
+    await fill('.model-settings textarea','slow-model')
+    await click('.connection-test .test-button')
+    await waitText('.connection-test','正在连接')
+    await waitFor(()=>requests.length===4,'试连已发出')
+    await fill('.model-settings textarea','single-model')
+    await new Promise(resolve=>setTimeout(resolve,800))
+    assert.ok(await evaluate("document.querySelector('.connection-test .response.idle')!==null"))
+    assert.equal(requests.length,4)
+    await click('.key-toggle input')
+    await fill(base,'https://example.com/v1')
+    await fill('.model-settings textarea','deepseek-chat\ndeepseek-reasoner')
+    assert.ok(await evaluate("!document.querySelector('.connection-test .ok')"))
+  }finally{server.closeAllConnections();server.close()}
   await select('routes')
   await click('.default-model .picker-trigger')
   await textClick('DeepSeek · deepseek-chat','.picker-panel [role=option]')
@@ -83,6 +156,11 @@ export async function checkSettings({command,click,waitText,waitFor,textClick,fi
   await select('ai')
   await waitText('.provider','已保存')
   assert.ok(await evaluate("!document.querySelector('#provider-key').value&&!document.querySelector('.model-settings').textContent.includes('synthetic-credential')"))
+  await fill(base,'http://172.16.0.8:8080/v1')
+  await waitText('.address-hint','明文传输')
+  assert.ok(await evaluate("!document.querySelector('.saved-key')&&!document.querySelector('#provider-key').value"))
+  assert.ok(await evaluate("document.querySelector('.connection-test .test-button').disabled"))
+  await capture('private-http')
   await fill(base,'https://new.example.com/v1')
   assert.ok(await evaluate("!document.querySelector('.saved-key')&&document.querySelector('#provider-key').placeholder.includes('重新填写')"))
   await textClick('取消修改','#settings-actions button')
@@ -91,17 +169,71 @@ export async function checkSettings({command,click,waitText,waitFor,textClick,fi
   await textClick('取消修改','#settings-actions button')
   await textClick('新增接口','dialog[open] button')
   await fill(provider,'接口'.repeat(30))
+  await fill('.model-settings textarea','second-provider-model')
+  await waitText('.connection-test .single','second-provider-model')
+  assert.ok(await evaluate("!document.querySelector('.connection-test .picker-trigger')"))
+  await click('.active-provider .picker-trigger')
+  await textClick('DeepSeek','.picker-panel [role=option]')
+  await waitText('.connection-test .picker-trigger','deepseek-chat')
+  await click('.active-provider .picker-trigger')
+  await textClick('接口'.repeat(30),'.picker-panel [role=option]')
+  await waitText('.connection-test .single','second-provider-model')
   await resize(320,600)
   await bounds('长接口名')
   await textClick('取消修改','#settings-actions button')
   await evaluate("document.querySelector('#classic-setting-ai').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));true")
   await waitText('.model-settings','默认模型')
-  const sections={home:'.schedules',workspace:'.workspace-name',connections:'.connection-card',notify:'.plan-row',reports:'.plan-row',ai:'.saved-key',routes:'.feature',automation:'.auth-list',backup:'.library .actions',agents:'#temporary-agent',about:'.updater'}
+  const sections={home:'.schedules',workspace:'#classic-preferences-form .settings-row',connections:'.connection-card',notify:'.plan-row',reports:'.plan-row',ai:'.saved-key',routes:'.feature',employees:'.roster details',automation:'.auth-list',backup:'.library .actions',agents:'#temporary-agent',about:'.updater'}
   for(const [name,selector] of Object.entries(sections)){
     await select(name)
+    if(name==='automation'){
+      await waitText('.model-settings h2','后台授权')
+      assert.ok(await evaluate("!document.querySelector('.connection-test')"))
+    }
+    if(name==='workspace')assert.equal(await evaluate("document.querySelector('#classic-preferences-form').textContent.includes('工作区名称')"),false)
+    if(name==='employees'){
+      assert.equal(await evaluate("document.querySelector('.employees').textContent.includes('默认执行模型')"),false)
+      await waitText('.roster','售前助理')
+      await click('.roster details:first-child summary')
+      await click('.roster details[open] .picker-trigger')
+      await textClick('罗盘内置模型','.picker-panel [role=option]')
+      await waitText('.roster details[open]','岗位模型')
+      await click('.roster details[open] .config>:nth-child(2) .picker-trigger')
+      await textClick('DeepSeek · deepseek-chat · example.com','.picker-panel [role=option]')
+      await waitText('.roster details:first-child .via','deepseek-chat')
+      await select('agents')
+      await select('employees')
+      await click('.wx summary')
+      await waitText('.wx .body','明天下午四点准备交流提纲')
+      assert.equal(await evaluate("document.querySelector('.wx .periods input:checked').value"),'session')
+      await click('.wx .periods input[value=persistent]')
+      await waitText('.wx .policy','重启后自动恢复')
+      for(const width of [1280,390,320]){
+        await resize(width)
+        await evaluate("document.querySelector('.wx').scrollIntoView({block:'center'});true")
+        await capture('dispatch-'+width)
+        await bounds('微信点名派工 '+width)
+      }
+      await resize(1280)
+      await waitText('.roster details:first-child .via','deepseek-chat')
+      await click('.roster details:first-child summary')
+      await click('.wx summary')
+      await click('.roster details:nth-child(2) summary')
+      await click('.roster details:nth-child(2) .picker-trigger')
+      await textClick('开物','.picker-panel [role=option]')
+      await waitText('.roster details:nth-child(2) .handoff','由「开物」领取委派')
+      assert.equal(await evaluate("document.querySelector('.roster details:nth-child(2) .saved').textContent"),'已保存')
+      await click('.roster details:nth-child(3) summary')
+      await waitText('.roster details:nth-child(3) .handoff','登记成果')
+      assert.equal(await evaluate("document.querySelectorAll('.roster details[open] .picker-trigger').length"),4)
+    }
     await waitFor(()=>evaluate('!!document.querySelector('+JSON.stringify(selector)+')'),name+' 界面加载')
     for(const width of [1280,980,780,670,640,390,320]){
       await resize(width)
+      if(name==='employees'){
+        await evaluate("document.querySelector('.roster details:nth-child(2)').scrollIntoView({block:'center'});true")
+        if(width===390)assert.ok(await evaluate("!document.querySelector('.roster details[open] .via').offsetWidth&&document.querySelector('.roster details:not([open]) .via').offsetWidth>0"))
+      }
       if(width===1280||width===390)await capture(name+'-'+width)
       await bounds(name+' '+width)
     }
@@ -121,6 +253,37 @@ export async function checkSettings({command,click,waitText,waitFor,textClick,fi
       await bounds('报告模板')
     }
   }
+  // A bound channel and a saved weekly plan, without a real WeChat connection.
+  await evaluate(`(()=>{
+    const original=window.fetch
+    window.restoreNotifications=()=>{window.fetch=original;delete window.restoreNotifications}
+    window.fetch=async(...args)=>{
+      const response=await original(...args)
+      if(!String(args[0]).endsWith('/api/settings/notifications'))return response
+      const data=await response.json()
+      data.reports.weekly=true
+      data.livePush={enabled:true,bound:true,state:'live'}
+      data.reportAuthorization={ready:true,enabled:false,signature:'synthetic',reports:[
+        {kind:'weekly',time:data.reports.weeklyClock,weekday:data.reports.weeklyDay,destination:'本机接口 · 示例模型',host:'127.0.0.1:8080'}
+      ]}
+      return Response.json(data)
+    }
+    return true
+  })()`)
+  try{
+    for(const [name,phrase] of [['notify','实时推送已开启'],['reports','待本人授权']]){
+      await select(name)
+      await waitText('.notice-settings .delivery',phrase)
+      for(const width of [1280,760,390,320]){
+        await resize(width)
+        await bounds(name+' 已绑定 '+width)
+        if(width===1280||width===390)await capture(name+'-bound-'+width)
+      }
+    }
+  }finally{
+    await evaluate('window.restoreNotifications();true')
+    await resize(1280)
+  }
   await checkAgentSettings({command,click,evaluate,waitFor,waitText,textClick,resize,capture,fill,bounds})
   await select('workspace')
   await click('#classic-preferences-form input[type=checkbox]')
@@ -129,5 +292,5 @@ export async function checkSettings({command,click,waitText,waitFor,textClick,fi
   await click('dialog.is-settings button[aria-label="关闭"]')
   await waitFor(()=>evaluate("!document.querySelector('dialog[open]')"),'关闭个人设置')
   assert.deepEqual(problems,[])
-  console.log('11 个设置页面、8 种窗口尺寸、键盘导航、模型密钥状态与未保存修改保护通过')
+  console.log('12 个设置页面、8 种窗口尺寸、键盘导航、保存前试连、多模型选择、错误重试、模型密钥状态与未保存修改保护通过')
 }

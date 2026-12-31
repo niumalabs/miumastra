@@ -1,3 +1,4 @@
+import {fail} from './workspace-values.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 import {closeSync,constants,fstatSync,lstatSync,linkSync,mkdirSync,mkdtempSync,openSync,readFileSync,rmSync,writeFileSync,fsyncSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
@@ -7,7 +8,6 @@ export const ATTACHMENT_LIMIT=50*1024*1024;
 const STAGE_LIMIT=200*1024*1024,STAGE_COUNT=20,TTL=20*60*1000;
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const sha=/^[a-f0-9]{64}$/;
-const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
 function privateDirectory(path){
   const stat=lstatSync(path);
   if(!stat.isDirectory()||(stat.mode&0o022)!==0||(process.getuid&&stat.uid!==process.getuid()))fail(400,'附件目录不安全');

@@ -1,3 +1,4 @@
+import {beijingDay} from './workspace-values.mjs';
 import {registerFieldwork} from './fieldwork.mjs';
 import {registerSalesRoutes} from './sales-service.mjs';
 import {recentModelRuns} from './model-runs.mjs';
@@ -26,41 +27,13 @@ import {registerSettingsRoutes} from './workspace-settings-routes.mjs';
 const sha=s=>createHash('sha256').update(s).digest();
 const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
   'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"};
-function previewAssets(frontendDirectory, workbenchDirectory, localRelease=false, acceptance=false,tryout=false) {
+export function workspaceAssets(frontendDirectory=fileURLToPath(new URL('../frontend/build/',import.meta.url)), localRelease=false, acceptance=false,tryout=false) {
   const version=tryout?'1.6.0-dev':acceptance?acceptanceRelease.version:localRelease?localDesktopRelease.version:'1.3.0-rc.6';
   const assets=new Map();
   const add=(url,path,mime)=>{
     if(!lstatSync(path).isFile()) throw Error('无效的预览静态文件');
     assets.set(url,{content:readFileSync(path),mime});
   };
-  if(workbenchDirectory) {
-    const names=['intake-rules.js','workbench-board.js','app.js','advanced.js','planner.js','reports.js','collab.js',
-      'hearing.js','private.js','harness.js','workbench-sqlite.js'];
-    for(const name of names) add('/'+name,join(workbenchDirectory,name),'text/javascript');
-    add('/style.css',join(workbenchDirectory,'style.css'),'text/css');
-    const page=join(workbenchDirectory,'index.html');
-    if(!lstatSync(page).isFile()) throw Error('无效的前端入口');
-    let html=readFileSync(page,'utf8')
-      .replace('<body>','<body data-workbench-sqlite="true" data-hearing-personal="true" data-niuma-desktop="true"'+(localRelease?' data-niuma-local-launch="true"':'')+'>')
-      .replace(/(<span class="sidebar-version" id="sidebar-version" title="当前版本">)[^<]+/,(_,label)=>label+('v'+version))
-      .replace('  <script defer src="app.js"></script>', '  <script defer src="workbench-sqlite.js"></script>\n  <script defer src="app.js"></script>');
-    if(localRelease){
-      add('/compass-mark.svg',join(workbenchDirectory,'compass-mark.svg'),'image/svg+xml');
-      const oldBrand='<span class="brand-mark" data-icon="panels"></span>';
-      if(!html.includes(oldBrand))throw Error('缺少工作台品牌入口');
-      html=html.replace(oldBrand,'<img class="brand-mark brand-mark-local" src="/compass-mark.svg" width="34" height="34" alt="">')
-        .replace('</head>','  <link rel="icon" href="/compass-mark.svg" type="image/svg+xml">\n</head>');
-    }
-    if(!html.includes('data-workbench-sqlite')||!html.includes('workbench-sqlite.js')) throw Error('缺少原界面联调入口');
-    assets.set('/',{content:html,mime:'text/html'});
-    return assets;
-  }
-  if(!frontendDirectory) {
-    for(const [url,file,mime] of [['/','index.html','text/html'],['/app.js','app.js','text/javascript'],['/style.css','style.css','text/css']]) {
-      add(url,fileURLToPath(new URL('../preview/'+file,import.meta.url)),mime);
-    }
-    return assets;
-  }
   try {
     const page=join(frontendDirectory,'index.html');
     if(!lstatSync(page).isFile())throw Error('无效的前端入口');
@@ -90,13 +63,14 @@ async function readAttachment(req) {
 
 
 export function createWorkspaceHttpServer(options,compose){
-  const {db,key,clock,frontendDirectory,workbenchDirectory,workspaceDirectory,localRelease=false,acceptance=false,tryout=false}=options;
-  if(typeof key!=='string'||key.length<12||key.length>256) throw Error('请设置 12–256 字符的 NIUMA_PREVIEW_KEY');
-  if(frontendDirectory&&workbenchDirectory) throw Error('前端模式不能叠加');
+  const {db,key,clock,frontendDirectory,fixtureMode,workspaceDirectory,localRelease=false,acceptance=false,tryout=false}=options;
+  if(typeof key!=='string'||key.length<12||key.length>(options.web?2048:256)) throw Error('请设置 12–256 字符的 NIUMA_PREVIEW_KEY');
   if(acceptance&&!localRelease)throw Error('验收版必须启用本地授权模式');
   if(tryout&&(!localRelease||acceptance||!frontendDirectory))throw Error('源码试用入口配置无效');
-  const assets=previewAssets(frontendDirectory,workbenchDirectory,localRelease,acceptance,tryout);
-  const assetHeaders=(workbenchDirectory||frontendDirectory)?{...headers,'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"}:headers;
+  const {web}=options;
+  if(web&&(localRelease||acceptance||tryout||fixtureMode||!frontendDirectory))throw Error('网页工作台不允许桌面授权');
+  const assets=web?new Map():workspaceAssets(frontendDirectory,localRelease,acceptance,tryout);
+  const assetHeaders=(frontendDirectory)?{...headers,'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"}:headers;
   const shared=createWorkspaceServices(options);
   const routes=new Map();
   const services=compose(options,shared,routes);
@@ -115,12 +89,12 @@ export function createWorkspaceHttpServer(options,compose){
     if(!attachmentService)fail(501,'当前预览未启用附件文件服务');
     return attachmentService.save({edit:body.attachments,session,existingId},writeTask);
   };
-  if(workbenchDirectory||frontendDirectory)registerChannelRoutes(routes,services,options);
-  registerTaskRoutes(routes,shared,services,{localRelease,workbenchDirectory,projectTarget,withAttachments});
-  const sessions=createWorkspaceSessions({key,clock,localRelease,acceptance,tryout});
+  if(frontendDirectory)registerChannelRoutes(routes,services,options);
+  registerTaskRoutes(routes,shared,services,{offline:web?.offline,localRelease,fixtureMode,projectTarget,withAttachments});
+  const sessions=createWorkspaceSessions({key,clock,localRelease,acceptance,tryout,web});
   if(frontendDirectory||localRelease){
-    registerSalesRoutes(routes,shared,sessions);
-    registerFieldwork(routes,db,shared,sessions,options);
+    registerSalesRoutes(routes,shared,sessions,services.employeeDispatch);
+    registerFieldwork(routes,db,{...shared,cloud:services.cloud,employeeDispatch:services.employeeDispatch},sessions,options);
   }
   const events=createPreviewEvents(db,{clock,sessionActive:sessions.active});
   const importChecks=new Map(), importByteLimit=workspaceBackupLimit+1024*1024;
@@ -137,10 +111,10 @@ export function createWorkspaceHttpServer(options,compose){
       res.once('close',()=>{requests--;lastActivity=clock();});
     }
     const send=(status,body)=>{res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(body));};
-    const port=server.address()?.port, host='127.0.0.1:'+port, origin='http://'+host;
+    const port=server.address()?.port, host=web?.base.host??'127.0.0.1:'+port, origin=web?.base.origin??'http://'+host;
     try {
-      if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==host||
-        ['forwarded','x-forwarded-for','x-forwarded-host','x-forwarded-proto'].some(h=>req.headers[h])||
+      if(req.headers.host!==host||(!web&&(req.socket.remoteAddress!=='127.0.0.1'||
+        ['forwarded','x-forwarded-for','x-forwarded-host','x-forwarded-proto'].some(h=>req.headers[h])))||
         req.headers.origin&&req.headers.origin!==origin||
         req.headers['sec-fetch-site']&&!['same-origin','none'].includes(req.headers['sec-fetch-site'])) fail(403,'仅允许从本机预览地址访问');
       if(!['GET','POST'].includes(req.method)) fail(405,'请求方式不支持');
@@ -200,8 +174,8 @@ export function createWorkspaceHttpServer(options,compose){
         return send(200,await services.agents.settings(body,()=>sessions.active(token)&&!res.destroyed));
       }
       const handler=routes.get(pathname);
-      if(handler)return await handler({req,res,searchParams,port,token,send});
-      if(localRelease&&req.method==='GET'&&pathname==='/api/workspace-backup'){
+      if(handler)return await handler({req,res,searchParams,port,token,send,active:()=>sessions.active(token)});
+      if((localRelease||web)&&req.method==='GET'&&pathname==='/api/workspace-backup'){
         if(searchParams.size)fail(400,'导出不接受查询参数');
         try{return send(200,exportWorkspaceBackup(db,workspaceDirectory));}catch(error){if(error.status)throw error;fail(422,'无法完整读取备份或附件，未导出。');}
       }
@@ -216,7 +190,7 @@ export function createWorkspaceHttpServer(options,compose){
         catch(e){if(e.status)throw e;fail(409,'无法访问 iCloud 资料库，请检查云盘、可用空间和文件权限。');}
       }
       const fromLibrary=!!services.library&&['/api/icloud-import/check','/api/icloud-import/apply'].includes(pathname);
-      if(localRelease&&req.method==='POST'&&(fromLibrary||['/api/legacy-import/check','/api/legacy-import/apply'].includes(pathname))){
+      if((localRelease||web)&&req.method==='POST'&&(fromLibrary||['/api/legacy-import/check','/api/legacy-import/apply'].includes(pathname))){
         if(searchParams.size)fail(400,'导入不接受查询参数');
         const body=await readBody(req,fromLibrary?2048:importByteLimit);
         if(!sessions.active(token))fail(401,'请从罗盘菜单重新打开工作台');
@@ -249,10 +223,11 @@ export function createWorkspaceHttpServer(options,compose){
         const nativeBackup=backup?.format===workspaceBackupFormat;
         if(!backup||typeof backup!=='object'||!nativeBackup&&(backup.format!==undefined||!Array.isArray(backup.tasks)||!Array.isArray(backup.lists)))
           fail(400,'请选择牛马罗盘导出的 JSON 备份文件');
-        const fingerprint=sha(JSON.stringify(fromLibrary?[body.name,backup]:backup)).toString('hex');
+        const serverHistory=web&&!nativeBackup&&body.includeHistory===true?web.history():undefined;
+        const fingerprint=sha(JSON.stringify(serverHistory?[backup,serverHistory]:fromLibrary?[body.name,backup]:backup)).toString('hex');
         if(pathname.endsWith('/check')){
           let result;
-          try{result=nativeBackup?previewWorkspaceBackup(backup):migrateLegacy({browser:backup});}
+          try{result=nativeBackup?previewWorkspaceBackup(backup):migrateLegacy({browser:backup,server:serverHistory});}
           catch{fail(422,'备份中有无法核对的数据或附件，未写入工作区。请重新导出备份。');}
           if(blocked)return send(200,{blocked,counts:result.counts});
           const id=randomBytes(32).toString('base64url');
@@ -266,7 +241,7 @@ export function createWorkspaceHttpServer(options,compose){
         try{
           services.agents?.beforeRestore();
           const restored=nativeBackup?restoreWorkspaceBackup(db,workspaceDirectory,backup):
-            importLegacyIntoEmptyWorkspace({db,browser:backup,workspace:workspaceDirectory});
+            importLegacyIntoEmptyWorkspace({db,browser:backup,workspace:workspaceDirectory,server:serverHistory});
           services.agents?.clear();
           return send(201,importSummary(restored));
         }
@@ -326,15 +301,17 @@ export function createWorkspaceHttpServer(options,compose){
       }
       if(pathname==='/api/workspace'&&req.method==='GET') {
         const kind=searchParams.get('kind')??'daily';
-        const day=searchParams.get('day')||new Date(now+28800000).toISOString().slice(0,10);
-        return send(200,readWorkspaceSnapshot({
-          db,kind,day,localRelease,projectTarget,extended:Boolean(workbenchDirectory||frontendDirectory)
-        },shared,services));
+        const day=searchParams.get('day')||beijingDay(now);
+        const snapshot=readWorkspaceSnapshot({
+          db,kind,day,localRelease,canBackup:!!web||localRelease,projectTarget,extended:Boolean(frontendDirectory)
+        },shared,services);
+        if(web?.offline)snapshot.offlineScope=web.offline.scope;
+        return send(200,snapshot);
       }
       if(req.method==='POST') {
         const body=await readBody(req);
         const {id,patch}=body;
-        if(pathname==='/api/task-reminders/read'&&(workbenchDirectory||frontendDirectory))return send(200,reminders.mark(body));
+        if(pathname==='/api/task-reminders/read'&&(frontendDirectory))return send(200,reminders.mark(body));
         if(pathname==='/api/attachments/discard') {
           if(!attachmentService)fail(501,'当前预览未启用附件文件服务');
           return send(200,attachmentService.discard(token,body.token));
@@ -359,8 +336,8 @@ export function createWorkspaceHttpServer(options,compose){
         if(pathname==='/api/projects/create') return send(201,{project:catalog.createProject(body)});
         if(pathname==='/api/projects/update') return send(200,{project:catalog.updateProject(id,patch)});
         if(pathname==='/api/lists/create') return send(201,{list:catalog.createList({name:body.name,color:body.color,icon:body.icon})});
-        if((workbenchDirectory||frontendDirectory)&&pathname==='/api/lists/archive') return send(200,{list:catalog.archiveList(id)});
-        if((workbenchDirectory||frontendDirectory)&&pathname==='/api/lists/restore') return send(200,{list:catalog.restoreList(id)});
+        if((frontendDirectory)&&pathname==='/api/lists/archive') return send(200,{list:catalog.archiveList(id)});
+        if((frontendDirectory)&&pathname==='/api/lists/restore') return send(200,{list:catalog.restoreList(id)});
         if(pathname==='/api/lists/update') {
           if(!patch||typeof patch!=="object"||Array.isArray(patch)) fail(400,'缺少清单修改内容');
           return send(200,{list:catalog.updateList(id,{name:patch.name,color:patch.color,icon:patch.icon})});

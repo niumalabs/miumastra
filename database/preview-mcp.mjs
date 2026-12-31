@@ -1,5 +1,5 @@
+import {jsonDigest as hash} from './workspace-values.mjs';
 import { DatabaseSync } from 'node:sqlite';
-import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { serve } from './mcp-stdio.mjs';
@@ -20,7 +20,6 @@ const definitions={
     title:str(120),notes:str(1800,0),projectId:str(240,0),listId:str(240,0),dueDate:day
   },['confirmed','idempotencyKey','title'],true)
 };
-const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 function privateItem(path, directory=false) {
   const st=lstatSync(path);
   if (!(directory?st.isDirectory():st.isFile()) || (st.mode&0o022)!==0 || (process.getuid&&st.uid!==process.getuid())) throw Error('Unsafe preview workspace entry');

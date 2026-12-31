@@ -10,7 +10,7 @@ import {spawn} from 'node:child_process';
 async function main(){
   const args=process.argv.slice(2);
   if(args.some(arg=>!['--classic','--self-test'].includes(arg)))throw Error('未知启动参数');
-  const routed=!args.includes('--classic');
+  const routed=true;
   if(args.includes('--self-test'))return selfTest(true,routed,true);
   const user=userInfo();
   const workspace=join(user.homedir,'Library','Application Support',acceptanceRelease.workspaceFolder);
@@ -28,7 +28,7 @@ async function main(){
     process.exit(0);
   };
   for(const signal of ['SIGINT','SIGTERM','SIGHUP'])process.once(signal,quit);
-  console.log('牛马罗盘 v'+acceptanceRelease.version+' · '+(routed?'新界面':'经典回退'));
+  console.log('牛马罗盘 v'+acceptanceRelease.version+' · '+'Vue 工作台');
   console.log('独立验收地址：'+app.origin+'/');
   console.log('工作区：'+workspace);
   console.log('请勿绑定正在正式版使用的微信或钉钉账号。\n保持此终端运行；停止请按 Control+C。');

@@ -1,11 +1,40 @@
+import {usesModel,runnerNames} from './employee-contract.mjs';
+import {hermesRoles} from './hermes-local.mjs';
 import {inTransaction} from './sqlite.mjs';
 import {praxisAgent} from './praxis-credential.mjs';
 import {allow,day,hashOf,str} from './sales-fields.mjs';
 import {fail} from './workspace-request.mjs';
 
+const progress=['进展','风险','下一步','需协调'];
+const sections=keys=>keys.map(k=>k+'\n{'+k+'}').join('\n\n');
+const layouts={
+  owner:'{统计}\n\n'+sections(progress),
+  lead:'{统计}\n\n'+sections(['需协调','风险','进展','下一步']),
+  team:'{统计}\n\n项目分布\n{项目分布}\n\n'+sections(progress),
+  client:'已验收事项\n{已验收事项}',
+  custom:'本期工作\n{进展}\n\n需要支持\n{需协调}\n\n风险和应对\n{风险}\n\n后续安排\n{下一步}'
+};
+function layoutFor(audience){
+  if(typeof audience!=='string'||!Object.hasOwn(layouts,audience))fail(400,'请选择汇报对象');
+  return {defaultTemplate:layouts[audience],tokens:audience==='client'?['已验收事项']:[...progress,'统计','项目分布']};
+}
+export function validateLayout(audience,value){
+  const {tokens}=layoutFor(audience);
+  const template=str(value,2000,true).replace(/\r\n?/g,'\n');
+  const used=new Set();
+  const rest=template.replace(/\{([^{}]+)\}/g,(_,key)=>{
+    if(!tokens.includes(key))fail(400,'请使用当前汇报对象允许的栏目');
+    if(used.has(key))fail(400,'每个栏目只需插入一次');
+    used.add(key);
+    return '';
+  });
+  if(/[{}]/.test(rest)||!used.size)fail(400,'请插入至少一个完整的栏目，保留两侧的花括号');
+  return template;
+}
+
 const channels=[
   {id:'manual',name:'手动交接',mode:'manual',agent:''},
-  {id:'model',name:'已配置的工作助理模型',mode:'model',agent:''},
+  {id:'model',name:'罗盘内置模型',mode:'model',agent:''},
   {id:'praxis',name:'开物',mode:'mcp',agent:praxisAgent}
 ];
 const roles=[
@@ -33,7 +62,7 @@ export function rankCards(rows,query){
 }
 
 // The existing backup and merge engines replicate audit_logs. Grants and API credentials never go here.
-export function fieldStore(db,{catalog,clock=Date.now}){
+export function fieldStore(db,{catalog,modelSettings,clock=Date.now}){
   const rows=db.prepare("SELECT detail_json FROM audit_logs WHERE entity_type='fieldwork' AND operation=? ORDER BY occurred_at DESC,id");
   const read=db.prepare("SELECT detail_json FROM audit_logs WHERE entity_type='fieldwork' AND id=?");
   const save=db.prepare("INSERT INTO audit_logs VALUES(?,?,'fieldwork',?,?,?) ON CONFLICT(id) DO UPDATE SET occurred_at=excluded.occurred_at,detail_json=excluded.detail_json WHERE audit_logs.entity_type='fieldwork' AND audit_logs.operation=excluded.operation");
@@ -45,21 +74,38 @@ export function fieldStore(db,{catalog,clock=Date.now}){
     if(!save.run(key(kind,id),'field_'+kind+'_v1',id,value.updatedAt,JSON.stringify(value)).changes)fail(409,'编号冲突');
     return value;
   }
-  const channelList=()=>[...channels,...list('channel').filter(r=>!r.archived)];
+  function reportRules({audience}){
+    const layout=layoutFor(audience),row=get('report_layout',audience);
+    return {...layout,audience,version:row?.version||'',customized:!!row?.template,template:row?.template||layout.defaultTemplate};
+  }
+  function saveReportRules({audience,template,expectedVersion}){
+    return inTransaction(db,()=>{
+      const current=reportRules({audience});
+      if(expectedVersion!==current.version)fail(409,'要求已更新，请复制修改内容后重新打开编辑');
+      const next=validateLayout(audience,template);
+      if(next!==current.template)write('report_layout',audience,{template:next===current.defaultTemplate?'':next});
+      return reportRules({audience});
+    });
+  }
+  const local=modelSettings?.assistHermes?[{id:'hermes',name:'Hermes · 本机',mode:'hermes',agent:'',roleIds:Object.keys(hermesRoles)}]:[];
+  if(modelSettings?.assistRunner)for(const [id,name] of runnerNames)local.push({id,name,mode:id,agent:''});
+  const channelList=()=>[...channels,...local,...list('channel').filter(r=>!r.archived)];
   const roleList=()=>{
     const active=new Set(channelList().map(c=>c.id));
     return [...roles,...list('role').filter(r=>!r.archived)].map(r=>{
       const pref=get('route',r.id);
-      return {...r,routeVersion:pref?.version||'',defaultChannel:active.has(pref?.channelId)?pref.channelId:'manual'};
+      return {...r,modelKey:usesModel(pref?.channelId)?pref.modelKey||'':'',routeVersion:pref?.version||'',defaultChannel:active.has(pref?.channelId)?pref.channelId:'manual'};
     });
   };
   // Routing is only a default for new work. It never changes existing assignments or grants.
-  function route({roleId,channelId,expectedVersion}){
+  function route({roleId,channelId,expectedVersion,modelKey=''}){
     return inTransaction(db,()=>{
       const role=roleList().find(r=>r.id===roleId);
       if(!role||!channelList().some(c=>c.id===channelId))fail(400,'岗位或渠道已停用');
       if(role.routeVersion!==expectedVersion)fail(409,'默认渠道已变化，请刷新后重试');
-      return write('route',roleId,{channelId});
+      if(channelId==='hermes'&&hermesRoles[roleId]!==role.name)fail(409,'此岗位未部署 Hermes 容器');
+      if(modelKey&&(!usesModel(channelId)||!modelSettings?.employeeChoices?.().some(m=>m.key===modelKey)))fail(409,'模型不可用，请重新选择');
+      return write('route',roleId,{channelId,modelKey});
     });
   }
   const activeCards=at=>list('card').filter(r=>!r.archived&&(!r.expiry||r.expiry>=at));
@@ -107,5 +153,5 @@ export function fieldStore(db,{catalog,clock=Date.now}){
       return write(kind,target,row);
     });
   }
-  return {edit,route,get,list,write,roleList,channelList,activeCards};
+  return {edit,route,reportRules,saveReportRules,get,list,write,roleList,channelList,activeCards};
 }

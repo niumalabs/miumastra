@@ -5,7 +5,7 @@ import {today,useWorkspace} from '../../stores/workspace'
 import SalesDialog from '../sales/SalesDialog.vue'
 import UiButton from '../UiButton.vue'
 import UiField from '../UiField.vue'
-import UiDate from '../UiDate.vue'
+import UiSchedulePicker from '../UiSchedulePicker.vue'
 import UiSelect from '../UiSelect.vue'
 import {useConfirm} from '../use-confirm'
 type Origin={id:string;kind:'meeting'|'message';fingerprint?:string}
@@ -88,7 +88,7 @@ async function save(){
       <blockquote v-if="evidence" class="wide">{{evidence}}</blockquote>
       <UiField class="wide" label="工作摘要"><input maxlength="240" placeholder="留空使用原文首行" v-model="form.title"></UiField>
       <UiSelect v-model="form.projectId" label="项目 *" :disabled="locked" :options="projects"/>
-      <UiDate v-model="form.when" label="发生日期" :clearable="false" :max="today()"/>
+      <UiSchedulePicker kind="date" v-model="form.when" label="发生日期" :clearable="false" :max="today()"/>
       <UiSelect label="任务处理" :options="taskOptions" v-model="task"/>
       <UiSelect v-if="task==='new'" v-model="form.listId" label="清单" :options="lists"/>
       <p v-else-if="selected" class="hint">追加进展，保留任务状态和原期限</p>
@@ -98,7 +98,7 @@ async function save(){
       <UiSelect v-model="form.activity" label="汇报统计" :options="activities"/>
       <UiField class="wide" label="需求与结论"><textarea rows="2" maxlength="3000" v-model="form.detail"/></UiField>
       <UiField label="下一步"><input maxlength="240" v-model="form.next" :required="task==='new'||form.promise||form.delegate"></UiField>
-      <UiDate v-model="form.due" label="交付期限"/>
+      <UiSchedulePicker kind="date" v-model="form.due" label="交付期限"/>
       <div class="choices wide"><label><input type="checkbox" v-model="form.promise"> 记录承诺</label><label><input type="checkbox" v-model="form.delegate"> 生成同事协作单</label></div>
       <template v-if="form.promise"><UiSelect v-model="form.party" label="承诺方" :options="parties"/><UiField label="负责人"><input required maxlength="120" v-model="form.owner"></UiField></template>
       <template v-if="form.delegate"><UiField label="协作人"><input required maxlength="120" v-model="form.colleague"></UiField><UiField label="协作交付物"><input required maxlength="240" v-model="form.output"></UiField></template>

@@ -56,16 +56,13 @@ async function inbox() {
     const {requests}=await api("inbox");
     const ordered=[...requests.filter(r=>r.id===selectedId),...requests.filter(r=>r.id!==selectedId)];
     const target=byId("guest-requests");
-    const ui=globalThis.NiumaBoardUI;
-    if(typeof ui?.renderGuestRequests==="function") ui.renderGuestRequests(target,
-      ordered.map(r=>({id:r.id,title:r.title,detail:r.detail,reply:r.reply?{text:r.reply.text}:undefined})),submitGuestReply);
-    else target.replaceChildren(...ordered.map(displayRequest));
+    target.replaceChildren(...ordered.map(displayRequest));
     byId("guest-status").textContent=requests.length?"":"暂无协作请求";
   } catch(error) {
     byId("guest-status").textContent=error.message;
   }
 }
-globalThis.NiumaBoardUI?.renderGuestAccess?.(byId("guest-access"));
+
 if(token) {
   byId("invite-section").hidden=false;
   byId("invite-form").onsubmit=async e=>{

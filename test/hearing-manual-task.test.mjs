@@ -1,3 +1,5 @@
+import {historicalClient} from '../frontend/checks/legacy-client.mjs'
+import {loadClassicModels} from '../frontend/checks/classic-models.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -25,9 +27,10 @@ function setup(storage=new Map()) {
     location:{hash:"",pathname:"/hearing-workbench"},clearTimeout(){},setTimeout(){},setInterval(){}});
   const run=code=>runInContext(code,ctx);
   let hearingClicks=[];
+  loadClassicModels(ctx);
   for(const name of ['intake-rules.js','app.js','advanced.js','planner.js','reports.js','collab.js','hearing.js','private.js']) {
     const from=handlers.length;
-    run(readFileSync(new URL('../dist/'+name,import.meta.url),'utf8'));
+    run(historicalClient(name));
     if(name==="hearing.js") hearingClicks=handlers.slice(from).filter(x=>x.type==="click");
   }
   const click=(id,dataset={})=>hearingClicks.forEach(x=>x.handler({target:{closest:()=>({id,dataset,isConnected:true})}}));

@@ -1,3 +1,6 @@
+import {taskDraft} from './task-draft.mjs';
+import {draftFields,isOpenStatus} from './task-contract.mjs';
+import {fail} from './workspace-values.mjs';
 import { randomUUID } from 'node:crypto';
 import { inTransaction } from './sqlite.mjs';
 
@@ -7,7 +10,6 @@ const builtin = [
  ['poc','POC 测试推进','poc','POC',['明确测试范围和验收标准','落实环境、数据与测试用例','记录阻塞项与复测结果','输出测试报告']],
  ['weekly','售前周报整理','knowledge','周报',['售前项目支撑','产品需求与迭代','产品方案建设','内外部赋能','知识沉淀','行业洞察']],
 ].map(([id,name,listId,tags,steps])=>({id:'builtin:'+id,name,listId,tags,steps,title:'',projectId:null,priority:'none',dueAfter:null,notes:'',revision:0}));
-const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
 function field(value,label,max,required=false){
   if(value===undefined&&!required)return '';
   if(typeof value!=='string'||value.length>max||required&&!value.trim())fail(400,label+'无效');
@@ -143,15 +145,13 @@ export function createOrganizer(db,{tasks,catalog,clock=Date.now}={}) {
       // Accept only task fields; provenance and request key are server-owned.
       let draft=defaults;
       if(b.draft!==undefined){
-        const allowed=['title','notes','tags','listId','projectId','priority','dueDate','dueTime','startDate','startTime','status','milestone','steps','repeat','reminders'];
-        if(!b.draft||typeof b.draft!=='object'||Array.isArray(b.draft)||Object.keys(b.draft).some(k=>!allowed.includes(k)))fail(400,'任务表单无效');
+        if(!b.draft||typeof b.draft!=='object'||Array.isArray(b.draft)||Object.keys(b.draft).some(k=>!draftFields.includes(k)))fail(400,'任务表单无效');
         // In an explicit editor submission, an omitted list means automatic classification.
         draft={...defaults,...b.draft,listId:b.draft.listId,projectId:b.draft.projectId};
       }
-      if(draft.status!==undefined&&!['todo','doing','waiting'].includes(draft.status))fail(400,'任务状态无效');
+      if(draft.status!==undefined&&!isOpenStatus(draft.status))fail(400,'任务状态无效');
       if(!['none','low','medium','high'].includes(draft.priority))fail(400,'优先级无效');
-      const assignment=catalog.matchAssignment({kind:'web',title:draft.title,notes:draft.notes??'',projectId:draft.projectId,listId:draft.listId});
-      return tasks.create({...draft,...assignment,manualProjectChoice:draft.projectId===null,actor:'web',source:linkedSource});
+      return tasks.create({...taskDraft(catalog,draft),source:linkedSource});
     });
   }
   return {list,saveTemplate,saveIdea,saveCategory,deleteTemplate:b=>remove('task_templates',b),deleteIdea:b=>remove('ideas',b),deleteCategory:b=>remove('idea_categories',b),fromOrganizer};

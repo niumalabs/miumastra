@@ -1,3 +1,4 @@
+import {createEmployeeDispatch} from './employee-dispatch.mjs';
 import {createICloudLibrary} from './icloud-library.mjs';
 import {createCloudWorkspace} from './cloud-workspace.mjs';
 import {createAgentAccess} from './agent-access.mjs';
@@ -18,11 +19,11 @@ import {createWorkspaceHttpServer} from './workspace-http.mjs';
 
 // Desktop builds never load the CLI, simulated receivers or model fixtures.
 export function createDesktopServer(options={}){
-  const {db,key,updates,clock=Date.now,frontendDirectory,workbenchDirectory,workspaceDirectory,
+  const {db,key,updates,clock=Date.now,frontendDirectory,workspaceDirectory,
     localRelease=false,acceptance=false,tryout=false,...unknown}=options;
   if(Object.keys(unknown).length)throw Error('本地版不得启用联调或模拟调度');
-  if(!workspaceDirectory||!(frontendDirectory||workbenchDirectory))throw Error('桌面版需要工作区和前端目录');
-  return createWorkspaceHttpServer({db,key,updates,clock,frontendDirectory,workbenchDirectory,
+  if(!workspaceDirectory||!frontendDirectory)throw Error('桌面版需要工作区和前端目录');
+  return createWorkspaceHttpServer({db,key,updates,clock,frontendDirectory,
     workspaceDirectory,localRelease,acceptance,tryout},desktopServices);
 }
 
@@ -31,7 +32,8 @@ function desktopServices(options,shared){
   const {modelSettings,reports,notificationSettings}=shared;
   const reportSettings=createReportDeliverySettings(db,{clock});
   if(!localRelease)return {reportSettings,reportBody:createReportBodyUpdate(db,reports)};
-  const agents=createAgentAccess(db,shared,clock,localPraxisAccess(options));
+  let cloud=null;
+  const agents=createAgentAccess(db,{...shared,employeeActive:()=>!cloud||cloud.employeeActive()},clock,localPraxisAccess(options));
   const hearingReceiver=createWorkbenchHearingReceiver(db,{workspace:workspaceDirectory,clock});
   const manualMaterial=(kind,day)=>makeManualReportMaterial(reports,kind,day,
     reportSettings.templateFor(kind==='daily'||kind==='day'?'daily':'weekly'),period=>manualDailyNotes(db,reports,period),true);
@@ -49,7 +51,7 @@ function desktopServices(options,shared){
   const hearingSummary=
     createHearingSummaryService(db,{clock,timeoutMs:68000,resolveTarget:hearingTarget,assist:(input,signal,{target,port})=>modelSettings.assistHearing(target,port,input,signal)});
   const library=options.acceptance?null:createICloudLibrary({db,local:workspaceDirectory,clock});
-  const cloud=options.acceptance?null:createCloudWorkspace({db,local:workspaceDirectory,clock,models:modelSettings,
+  cloud=options.acceptance?null:createCloudWorkspace({db,local:workspaceDirectory,clock,models:modelSettings,
     onModelChange(){invalidateReportAuthorization();automation.reset();},
     onRole(active){
       for(const channel of [personalWechat,personalDingtalk]){
@@ -57,7 +59,9 @@ function desktopServices(options,shared){
       }
     }});
   const primary=()=>!cloud||cloud.active();
-  const automation=createWorkspaceAi(db,{workspace:workspaceDirectory,models:modelSettings,board:shared.board,clock,primary});
+  const employeeDispatch=options.acceptance?null:createEmployeeDispatch(db,{...shared,clock,cloud,workspaceDirectory,
+    bindingSince:()=>personalWechat.dispatchBindingSince()},()=>personalWechat.dispatchBinding());
+  const automation=createWorkspaceAi(db,{dispatch:employeeDispatch?.dispatch,workspace:workspaceDirectory,models:modelSettings,board:shared.board,clock,primary});
   const personalWechat=createWorkbenchWeixin(db,{workspace:workspaceDirectory,clock,receiver:automation,primary});
   const personalDingtalk=createWorkbenchDingtalk(db,{workspace:workspaceDirectory,clock,receiver:automation,primary});
   const reportAutomation=createWorkbenchReportAutomation(db,{workspace:workspaceDirectory,settings:reportSettings,models:modelSettings,wechat:personalWechat,reports,clock,
@@ -66,8 +70,16 @@ function desktopServices(options,shared){
   const liveNotifications=createWorkbenchLiveNotifications(db,{workspace:workspaceDirectory,wechat:personalWechat,clock,
     readPolicy:()=>{const policy=notificationSettings.schedulerPolicy();return suppressBrief()?{...policy,dailyBriefTime:null}:policy;}});
   const invalidateReportAuthorization=()=>{try{reportAutomation.invalidate();}catch{/* An invalid authorization already fails closed. */}};
-  const gated=lane=>({start:lane.start,stop:lane.stop,tick:()=>primary()?lane.tick():undefined});
-  const runner=createWorkspaceRunner({reports:gated(reportAutomation),reminders:gated(liveNotifications),ai:gated(automation)},{clock});
+  const primaryLane=(lane,ready=primary)=>({
+    start:lane.start,stop:lane.stop,tick:()=>ready()?lane.tick():undefined
+  });
+  const runner=createWorkspaceRunner({
+    reports:primaryLane(reportAutomation),
+    reminders:primaryLane(liveNotifications),
+    ai:primaryLane(automation,()=>primary()&&!employeeDispatch?.busy()),
+    // Employee jobs perform their own ownership and handoff checks.
+    ...(employeeDispatch?{employees:employeeDispatch}:{})
+  },{clock});
   function attach(server){
     if(cloud){
       server.once('listening',library.start);
@@ -85,7 +97,7 @@ function desktopServices(options,shared){
     server.once('close',runner.stop);
     server.stopReportAutomation=runner.stop;
   }
-  return {attach,cloud,library,runner,updateIdle:()=>!runner.busy()&&!modelSettings.busy(),automation,agents,hearingReceiver,hearingImport:hearingReceiver.receiver,allowHearingTaskRead:true,
+  return {attach,cloud,employeeDispatch,library,runner,updateIdle:()=>!runner.busy()&&!employeeDispatch?.busy()&&!modelSettings.busy(),automation,agents,hearingReceiver,hearingImport:hearingReceiver.receiver,allowHearingTaskRead:true,
     hearingTarget,hearingSummary,personalWechat,personalDingtalk,reportSettings,
     reportAutomation,suppressBrief,liveNotifications,invalidateReportAuthorization,reportBody,manualReport};
 }

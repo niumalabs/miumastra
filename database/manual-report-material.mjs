@@ -1,7 +1,6 @@
+import {jsonDigest as digest} from './workspace-values.mjs';
 import {isEvidence,correctedMaterials} from './report-proof.mjs';
-import {createHash} from 'node:crypto';
 import {dailyTemplate,effectiveWeeklyTemplate} from '../ai/report-template.mjs';
-const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const line=(value,max=280)=>String(value??'').replace(/[\s\x00-\x1f]+/gu,' ').trim().slice(0,max);
 const directions=[
   ['presales',/售前|项目支撑|客户支撑|交付|实施|验收/u],

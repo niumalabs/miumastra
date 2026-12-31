@@ -12,6 +12,7 @@ export function notificationSettingsWrite(settings:NotificationSettings,reports?
   return {...result,reports:{expectedRevision:reportRevision,daily,dailyClock,dailyTemplate,weekly,weeklyClock,weeklyDay,weeklyTemplate}}
 }
 export const notificationPlanApi={
+  saveTemplate:(kind:'day'|'week',template:string,expectedRevision:number)=>requestWorkspaceJson<ReportDeliverySettings>('/api/reports/template',{kind,template,expectedRevision}),
   read:()=>requestWorkspaceJson<NotificationPlanSettings>('/api/settings/notifications'),
   push:(enabled:boolean,confirmed:boolean)=>confirmed?requestWorkspaceJson<LivePushStatus>('/api/settings/wechat-live-push',{enabled,confirmed:true}):Promise.reject(Error('请确认推送授权操作。')),
   authorize:(action:'authorize'|'revoke',confirmed:boolean,signature?:string)=>{

@@ -1,10 +1,10 @@
+import {boardStages,isOpenStatus} from './task-contract.mjs';
+import {fail,beijingDay} from './workspace-values.mjs';
 import { randomUUID } from 'node:crypto';
 import { inTransaction } from './sqlite.mjs';
 import rules from '../dist/intake-rules.js';
 import { checklistMetadata } from './task-checklist.mjs';
 
-const liveStates=new Set(['todo','doing','waiting','done']);
-const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
 
 export function createBoardService(db,{tasks,catalog,clock=Date.now}){
   const listUnassigned=db.prepare(`SELECT t.id,t.title,t.notes,t.list_id,t.revision,t.legacy_json
@@ -37,9 +37,9 @@ export function createBoardService(db,{tasks,catalog,clock=Date.now}){
   const addUndo=db.prepare(`UPDATE audit_logs SET detail_json=? WHERE id=? AND operation='board_project_assignment'`);
   function quickCreate(input) {
     const {title,projectId,listId,status}=input;
-    if(!liveStates.has(status)) fail(400,'无效的看板状态');
+    if(!boardStages.includes(status)) fail(400,'无效的看板状态');
     const assignment=catalog.matchAssignment({kind:'web',title,projectId,listId});
-    const completedDate=status==='done'?new Date(clock()+28800000).toISOString().slice(0,10):undefined;
+    const completedDate=status==='done'?beijingDay(clock()):undefined;
     return tasks.create({title,status,completedDate,...assignment,actor:'web'});
   }
   function assignUnassigned(only){
@@ -181,7 +181,7 @@ export function createBoardService(db,{tasks,catalog,clock=Date.now}){
       const applied=[];
       for(const row of items){
         const t=typeof row?.id==='string'&&tasks.get(row.id);
-        if(!t||t.deletedAt||t.revision!==row.revision||!['todo','doing','waiting'].includes(t.status))
+        if(!t||t.deletedAt||t.revision!==row.revision||!isOpenStatus(t.status))
           fail(409,'任务已变化，请重新预览');
         const patch={};
         if(row.listId&&!t.listId&&catalog.listLists().some(l=>l.id===row.listId))patch.listId=row.listId;
@@ -206,6 +206,16 @@ export function createBoardService(db,{tasks,catalog,clock=Date.now}){
     const task=tasks.get(id);
     if(!task||task.revision!==1||task.deletedAt||!allowed())return false;
     const patch=await suggestAssignment({...task,fields},classify);
+    // A model must not assign one client's explicit name/alias to another project.
+    // Never infer a new destination here. Keep a separately supported list choice.
+    if(patch.projectId){
+      const source=[normalize(task.title),normalize(task.notes)];
+      const mentioned=catalog.listProjects().filter(p=>[p.name,...p.aliases||[]].some(label=>{
+        const word=normalize(label);
+        return word.length>=2&&source.some(text=>text.includes(word));
+      }));
+      if(mentioned.length>1||mentioned.length===1&&mentioned[0].id!==patch.projectId)delete patch.projectId;
+    }
     return inTransaction(db,()=>{
       const current=tasks.get(id);
       if(!allowed()||!current||current.revision!==task.revision||current.deletedAt||
@@ -227,7 +237,7 @@ export function createBoardService(db,{tasks,catalog,clock=Date.now}){
       let undone=0,skipped=0;
       for(const item of record.applied){
         const current=tasks.get(item.id);
-        if(!current||current.revision!==item.revision||current.projectId!==item.projectId||current.deletedAt!==null||!['todo','doing','waiting'].includes(current.status)) {skipped++;continue;}
+        if(!current||current.revision!==item.revision||current.projectId!==item.projectId||current.deletedAt!==null||!isOpenStatus(current.status)) {skipped++;continue;}
         const revert=item.revert?{
           ...(Object.hasOwn(item.revert,'projectId')?{projectId:null}:{}),
           ...(Object.hasOwn(item.revert,'listId')?{listId:null}:{})

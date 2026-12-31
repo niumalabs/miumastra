@@ -22,6 +22,7 @@ export function createModelGateway({fetcher=fetch,record,clock=Date.now}={}){
     }
     signal.throwIfAborted();
     const response=await fetcher(url,{...options,redirect:'error',signal});
+    call.responseStatus=response.status;
     if(response.status===429){
       call.limited=true;
       await response.body?.cancel();
@@ -47,6 +48,14 @@ export function createModelGateway({fetcher=fetch,record,clock=Date.now}={}){
       if(signal?.aborted)fail(status,'操作已取消，已忽略模型结果。');
       if(call.transportSignal?.aborted)fail(504,'模型响应超时，请稍后重试。');
       if(call.limited)fail(429,'模型服务请求过于频繁，请稍后再试。');
+      // Do not forward an upstream error body. It may echo the API key.
+      if(feature==='test'){
+        const code=call.responseStatus;
+        if(code===401||code===403)fail(502,'接口拒绝访问，请检查 API Key 和模型权限。');
+        if(code===404)fail(502,'未找到接口或模型，请核对 API 地址和模型名称。');
+        if(code===400||code===422)fail(502,'接口不接受本次请求，请核对接口协议和模型名称。');
+        if(code>=500)fail(502,'模型服务暂时不可用，请稍后重试。');
+      }
     }
     try{
       let value;

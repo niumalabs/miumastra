@@ -18,11 +18,13 @@ import SourceTasks from '../components/SourceTasks.vue'
 import TaskEditor from '../components/TaskEditor.vue'
 import type {AttachmentDraft} from '../api/attachment-commands'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
-import {channelApi,wechatStates,dingStates,type ChannelConnections} from '../api/channel-commands'
+import {wechatStates,dingStates} from '../api/channel-commands'
+import {useChannelConnections} from '../composables/useChannelConnections'
 import WechatSendForm from '../components/WechatSendForm.vue'
 
 const route=useRoute(),router=useRouter(),store=useWorkspace()
-const connections=ref<ChannelConnections|null>(null),composer=ref(false),sendDialog=ref<HTMLDialogElement>()
+const {connections,loadChannels}=useChannelConnections()
+const composer=ref(false),sendDialog=ref<HTMLDialogElement>()
 const channelSettings={name:'settings',query:{section:'connections'}}
 const compactStates:Record<string,string>={connected:'已连接',paused:'已暂停',retrying:'重连中',connecting:'连接中',expired:'授权失效',disconnected:'已断开'}
 const channelStatus=computed(()=>{
@@ -38,15 +40,9 @@ const channelStatus=computed(()=>{
       hint:name+' · '+((wechat?wechatStates:dingStates)[state]??'请检查接入设置')}]
   })
 })
-let channelEpoch=0
-async function loadChannels(){
-  const ticket=++channelEpoch
-  try{const result=await channelApi.read();if(ticket===channelEpoch)connections.value=result}
-  catch{if(ticket===channelEpoch)connections.value=null}
-}
 onMounted(loadChannels)
 watch(()=>router.currentRoute.value.name,name=>{if(name==='messages')void loadChannels()})
-onUnmounted(()=>{channelEpoch++;if(composer.value)store.editing=false})
+onUnmounted(()=>{if(composer.value)store.editing=false})
 async function openComposer(){
   if(store.busy||store.editing||connections.value?.wechat?.outbound!=='ready')return
   composer.value=true;store.editing=true
@@ -60,24 +56,32 @@ type VisibleGroup=Exclude<MessageGroup,'reconcile'>
 const labels:Record<VisibleGroup,string>={task:'任务记录',pending:'待确认',archived:'已归档'}
 const sourceName=(value:string)=>({weixin:'微信机器人',wechat:'微信',dingtalk:'企业钉钉',feishu:'飞书'} as Record<string,string>)[value]??value
 const group=computed<VisibleGroup>(()=>Object.hasOwn(labels,queryString(route.query.group))?queryString(route.query.group) as VisibleGroup:'task')
-const q=ref(queryString(route.query.q)),channel=ref(queryString(route.query.channel)),month=ref(queryString(route.query.month))
-const {result,detail,selected,loading,error,change,load}=useIntakePage<MessageRow,MessageDetail,MessagePage>(
+const channel=ref(queryString(route.query.channel))
+const {result,detail,selected,loading,error,change,load,q,month,mobileDetail}=useIntakePage<MessageRow,MessageDetail,MessagePage>(
   ()=>api.messages({q:queryString(route.query.q),channel:queryString(route.query.channel),month:queryString(route.query.month),group:group.value,page:queryString(route.query.page,'1')}),
   api.message,
 )
 // The category counts cover the whole inbox. Keep them stable while a new page loads.
 const categoryCounts=computed<MessagePage['counts']|undefined>(previous=>result.value?.counts??previous)
-watch(()=>route.query,query=>{q.value=queryString(query.q);channel.value=queryString(query.channel);month.value=queryString(query.month)})
+watch(()=>route.query,query=>{channel.value=queryString(query.channel)})
 const channels=computed(()=>[{value:'',label:'全部来源'},...(result.value?.channels??[]).map(value=>({value,label:sourceName(value)}))])
-const mobileDetail=computed(()=>Boolean(selected.value)&&queryString(route.query.id)===selected.value&&!error.value)
 const months=computed(()=>[{value:'',label:'全部月份'},...(result.value?.months??[]).map(value=>({value,label:archiveMonthLabel(value)}))])
 const timeFormat=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hour12:false})
 function formatMessagePart(value:number,formatter:Intl.DateTimeFormat){
   const d=new Date(value)
   return Number.isFinite(d.getTime())?formatter.format(d):'日期待核对'
 }
-const groupedMessages=computed(()=>groupIntakeRows(result.value?.items??[],row=>row.receivedAt,'day').map(group=>({day:group.label,rows:group.rows})))
+const groupedMessages=computed(()=>groupIntakeRows(result.value?.items??[],row=>row.receivedAt,'day').map(({label,rows})=>{
+  const channel=rows[0]?.channel
+  return {day:label,rows,source:channel && rows.every(row=>row.channel===channel)?sourceName(channel):''}
+}))
 const clearSearch=()=>change({q:undefined,channel:undefined,month:undefined,page:undefined,id:undefined})
+function rowTitle(row:MessageRow){
+  const term=queryString(route.query.q).trim().toLowerCase()
+  const visible=row.tasks.filter(task=>task.deletedAt==null)
+  const match=term?visible.find(task=>task.title.toLowerCase().includes(term)):undefined
+  return match?.title||(row.group==='task'&&visible[0]?.title)||row.excerpt||'消息内容为空'
+}
 const original=ref<MessageDetail|null>(null)
 const taskDialog=ref<HTMLDialogElement>()
 const taskEditor=ref<InstanceType<typeof TaskEditor>>()
@@ -128,7 +132,7 @@ async function removeArchived(){
       </div>
     </WorkspaceHeader>
     <dialog v-if="original" ref="taskDialog" class="classic-dialog legacy-task-dialog" aria-label="确认任务" @cancel.prevent="taskEditor?.requestCancel()">
-      <TaskEditor ref="taskEditor" heading="确认任务" :project-id="original.suggestedProject?.id" :initial="{title:original.body.slice(0,240),notes:original.body.slice(0,40000)}" @save="convert" @cancel="close" />
+      <TaskEditor ref="taskEditor" heading="确认任务" :project-id="original.suggestedProject?.id" :initial="{title:original.body.slice(0,240),notes:original.body.slice(0,40000),...original.suggestedTask}" @save="convert" @cancel="close" />
     </dialog>
     <dialog v-if="composer" ref="sendDialog" class="classic-dialog" aria-label="发到微信" @cancel.prevent="closeComposer"><WechatSendForm @close="closeComposer"/></dialog>
     <section class="content-panel inbox-workbench" aria-label="消息收件箱">
@@ -149,16 +153,21 @@ async function removeArchived(){
         <div v-if="groupedMessages.length" class="inbox-columns">
           <section class="inbox-list" aria-label="消息列表">
             <div class="intake-list inbox-rows">
-              <section v-for="cluster in groupedMessages" :key="cluster.day" class="inbox-day">
-                <h3>{{ cluster.day }}</h3>
+              <section v-for="cluster in groupedMessages" :key="cluster.day" class="intake-day">
+                <h3>{{ cluster.day }}<span v-if="cluster.source">{{ cluster.source }}</span></h3>
                 <button v-for="row in cluster.rows" :key="row.id" type="button" class="intake-row" :class="{active:selected===row.id}" :aria-pressed="selected===row.id" :disabled="store.editing||store.busy" @click="change({id:row.id})">
-                  <span class="inbox-source-mark" :class="row.channel" aria-hidden="true">{{ row.channel==='weixin'||row.channel==='wechat'?'微':row.channel==='dingtalk'?'钉':'信' }}</span>
-                  <span class="inbox-row-copy"><strong>{{ row.group==='task'&&row.tasks[0]?.title||row.excerpt||'消息内容为空' }}</strong><span class="muted">{{ sourceName(row.channel) }}<template v-if="row.tasks.length"> · {{ row.tasks.length }} 项关联任务</template></span></span>
+                  <span class="inbox-row-copy">
+                    <strong>{{ rowTitle(row) }}</strong>
+                    <small v-if="!cluster.source||row.tasks.length" class="muted">
+                      <span v-if="!cluster.source">{{ sourceName(row.channel) }}</span>
+                      <span v-if="row.tasks.length">{{ row.tasks.length }} 项关联任务</span>
+                    </small>
+                  </span>
                   <time class="muted">{{ formatMessagePart(row.receivedAt,timeFormat) }}</time>
                 </button>
               </section>
             </div>
-            <PaginationBar v-if="result" :page="result.page" :pages="result.pages" :total="result.total" :disabled="store.editing||store.busy" @change="change({page:String($event),id:undefined})" />
+            <PaginationBar jump v-if="result" :page="result.page" :pages="result.pages" :total="result.total" :disabled="store.editing||store.busy" @change="change({page:String($event),id:undefined})" />
           </section>
           <section v-if="detail" class="inbox-detail" aria-label="消息详情">
             <UiButton v-if="mobileDetail" class="inbox-back" :disabled="store.editing||store.busy" @click="change({id:undefined})">‹ 消息列表</UiButton>
@@ -210,14 +219,8 @@ async function removeArchived(){
 .inbox-columns{display:grid;grid-template-columns:minmax(220px,.9fr) minmax(0,1.45fr);align-items:start;border:1px solid var(--line);border-radius:11px}
 .inbox-list{min-width:0;padding:9px;border-inline-end:1px solid var(--line)}
 .inbox-rows{gap:7px}
-.inbox-day{display:grid;gap:3px;min-width:0}
-.inbox-day h3{font-size:11px;color:var(--muted);margin:0;padding:4px 7px}
-.inbox-day .intake-row{grid-template-columns:auto minmax(0,1fr) auto;align-items:start;background:transparent;border-color:transparent;gap:7px;padding:7px 6px}
-.inbox-day .intake-row.active,.inbox-day .intake-row:hover{background:#302940;border-color:#655585}
-.inbox-source-mark{border-radius:9px;background:#303455;color:#bfcafb;font-size:11px;font-weight:650;display:grid;place-items:center;width:28px;height:28px}
-.inbox-source-mark.weixin,.inbox-source-mark.wechat{background:#244537;color:#c0f0cc}
 .inbox-row-copy{min-width:0;display:grid;gap:3px}
-.inbox-row-copy .muted,.inbox-day time{font-size:11px}
+.inbox-row-copy small{display:flex;gap:10px;flex-wrap:wrap;font-size:11px}
 .inbox-detail{padding:18px;min-width:0;display:grid;gap:14px}
 .inbox-meta{font-size:12px;justify-content:space-between}
 .inbox-original{border:1px solid var(--line);border-radius:9px;padding:11px 13px;min-width:0}
@@ -231,6 +234,7 @@ async function removeArchived(){
 @container (max-width:640px){
  .inbox-columns{display:block}
  .inbox-list{border-inline-end:0}
+ .inbox-list .inbox-rows{max-height:clamp(255px,calc(100dvh - 420px),580px)}
  .inbox-body:not(.show-detail) .inbox-detail,.inbox-body.show-detail :is(.inbox-list,.inbox-search,.inbox-search-status){display:none}
  .inbox-detail .inbox-back{display:inline-flex;justify-self:start}
 }

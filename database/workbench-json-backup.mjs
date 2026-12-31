@@ -1,5 +1,7 @@
+import {writeNewFile} from './private-files.mjs';
+import {fail} from './workspace-values.mjs';
 import {createHash} from 'node:crypto';
-import {constants,closeSync,fstatSync,fsyncSync,lstatSync,openSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {constants,closeSync,fstatSync,fsyncSync,lstatSync,openSync,readFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {assertEmptyLegacyImport} from './legacy-import.mjs';
 import {inTransaction,migrations,openDatabase} from './sqlite.mjs';
@@ -12,7 +14,6 @@ const tables=Object.freeze(['projects','lists','task_numbers','task_number_seque
   'idea_categories','ideas','task_templates','saved_filters','notification_settings','report_candidates','report_body_history','report_delivery_settings']);
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const validDigest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/u.test(x);
-const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
 const corrupt=()=>fail(422,'备份不完整、版本不兼容或附件校验失败，未写入工作区。');
 const counts=rows=>Object.fromEntries(tables.map(name=>[name,rows[name].length]));
 const object=value=>value&&typeof value==='object'&&!Array.isArray(value);
@@ -105,8 +106,9 @@ export function restoreWorkspaceBackup(db,workspace,value){
     insertRows(db,rows);
     const dir=safeBlobs(workspace);
     for(const [key,bytes] of decoded){
-      const file=join(dir,key),fd=openSync(file,'wx',0o600);files.push(file);
-      try{writeFileSync(fd,bytes);fsyncSync(fd);}finally{closeSync(fd);}
+      const file=join(dir,key);
+      writeNewFile(file,bytes);
+      files.push(file);
       readBlob(dir,key,bytes.length);
     }
     if(files.length){const fd=openSync(dir,'r');try{fsyncSync(fd);}finally{closeSync(fd);}}

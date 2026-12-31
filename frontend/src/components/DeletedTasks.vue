@@ -2,8 +2,11 @@
 import {ref,watch,onUnmounted} from 'vue'
 import {api} from '../api/client'
 import {useWorkspace,statusLabels} from '../stores/workspace'
+import {useRouter} from 'vue-router'
+import {projectLink} from '../api/fieldwork'
+import TaskDelegations from './fieldwork/TaskDelegations.vue'
 import UiButton from './UiButton.vue'
-const store=useWorkspace()
+const store=useWorkspace(),router=useRouter(),opened=ref('')
 type Result=Awaited<ReturnType<typeof api.deletedTasks>>
 const result=ref<Result>(),loading=ref(false),error=ref('')
 let ticket=0
@@ -41,7 +44,13 @@ onUnmounted(()=>{ticket++})
       <article v-for="task in result?.items" :key="task.id">
         <span>#{{task.number}} · {{statusLabels[task.status]}}</span>
         <b>{{task.title}}</b>
+        <UiButton v-if="task.deliveryProject" class="view-result" :aria-expanded="opened===task.id"
+          @click="opened=opened===task.id?'':task.id">{{opened===task.id?'收起成果':'查看成果'}}</UiButton>
         <UiButton :disabled="loading||store.busy||store.editing" :aria-label="'恢复任务 #'+task.number" @click="restore(task)">恢复</UiButton>
+        <div v-if="task.deliveryProject&&opened===task.id" class="deleted-results">
+          <TaskDelegations deleted :task-id="task.id" :project-id="task.deliveryProject" recent=""
+            @open="id=>router.push(projectLink(task.deliveryProject||'',id))"/>
+        </div>
       </article>
     </div>
   </section>
@@ -50,7 +59,11 @@ onUnmounted(()=>{ticket++})
 .deleted-tasks{margin-bottom:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:12px 16px;font-size:13px}
 header,article{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 strong{margin-right:auto}
-.deleted-list{max-height:40vh;overflow:auto}
+.deleted-list{max-height:52vh;overflow:auto;padding-right:4px}
+.deleted-list:has(.deleted-results){max-height:none;overflow:visible}
+.deleted-results{flex:0 0 100%;min-width:0;padding:2px 0 8px}
+.view-result{color:var(--green);border-color:color-mix(in srgb,var(--green) 35%,var(--line))}
+.view-result:hover,.view-result[aria-expanded=true]{background:color-mix(in srgb,var(--green) 12%,var(--surface))}
 article{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
 span{color:var(--muted)}
 b{flex:1;min-width:6em;overflow-wrap:anywhere}

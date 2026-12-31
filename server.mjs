@@ -1,3 +1,4 @@
+import {hearingRecord,validHearingKey,validHearingTask} from './database/hearing-input.mjs';
 import {harnessEnvironment} from "./harness-token-files.mjs";
 import {createHarnessGateway} from './harness-gateway.mjs';
 import {normalizeArchiveSearch,archiveSearchTerms,matchArchiveFields} from './archive-search.mjs';
@@ -14,7 +15,9 @@ import {createWeixin} from './weixin.mjs';
 import {createWechatReminders} from './wechat-reminders.mjs';
 import {captureBackgroundTasks,saveIntakeContext,ensureTaskNumbers} from './background-intake.mjs';
 
-const releaseVersion = '1.2.3';
+import {localDesktopRelease} from './database/desktop-local-release.mjs';
+import {webWorkbench} from './database/web-workbench.mjs';
+const releaseVersion=localDesktopRelease.version;
 const day = 86400000;
 const digest = value => createHash('sha256').update(value).digest('hex');
 const secret = () => randomBytes(32).toString('base64url');
@@ -24,7 +27,7 @@ const fail = (status,message) => { throw Object.assign(new Error(message),{statu
 const now = () => new Date().toISOString();
 const relative = file => fileURLToPath(new URL(file,import.meta.url));
 
-function storage(dir,capture) {
+function storage(dir,capture,onCommit) {
   mkdirSync(dir,{recursive:true,mode:0o700});
   const path=join(dir,'collab.json');
   let current=existsSync(path)?JSON.parse(readFileSync(path,'utf8')):{members:[],invites:[],requests:[],sessions:[]};
@@ -36,7 +39,9 @@ function storage(dir,capture) {
       capture?.(next);
       writeFileSync(path+'.tmp',JSON.stringify(next),{mode:0o600});
       renameSync(path+'.tmp',path);
+      const previous=current;
       current=next;
+      onCommit(previous,next);
       return value;
     }
   };
@@ -81,9 +86,6 @@ function recordReply(record,text,source) {
   record.status='replied';
 }
 const replyView=r=>({id:r.id,title:r.title,detail:r.detail,created:r.created,status:r.status,reply:r.reply??null});
-const validHearingKey=value=>typeof value==='string'&&/^[A-Za-z0-9:_-]{8,120}$/.test(value);
-const validHearingDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
-  Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
 const hearingRecordView=({id,title,recordedAt})=>({id,title,recordedAt});
 function matchHearingRecord(record,tasks,terms) {
   return matchArchiveFields([['',record.title],['纪要',record.summary],...tasks.flatMap(task=>[
@@ -93,30 +95,6 @@ function matchHearingRecord(record,tasks,terms) {
 const hearingTaskIdentity=value=>(value??'').normalize('NFKC').replace(/\s+/g,'').toLowerCase();
 const hearingReceipt=({id,status,updated,intakeTask})=>({id,status,updated,...(intakeTask?{taskCreated:true}:{})});
 const hearingSourceIdentity=value=>value&&URL.canParse(value)?new URL(value).href:'';
-
-function readHearingRecord(body) {
-  const {idempotencyKey,title,recordedAt,summary,sourceUrl=''}=body;
-  if(!validHearingKey(idempotencyKey)||!okString(title,120)||!okString(summary,12000)||
-    typeof recordedAt!=='string'||!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(recordedAt)||
-    !validHearingDate(recordedAt.slice(0,10))||!Number.isFinite(Date.parse(recordedAt))||
-    typeof sourceUrl!=='string'||sourceUrl.length>2048) fail(400,'请提供有效的听记录入键、标题、记录时间和纪要');
-  const source=sourceUrl.trim();
-  if(source) {
-    if(!URL.canParse(source)) fail(400,'原始听记须使用有效的网页链接');
-    const url=new URL(source);
-    if(!['https:','http:'].includes(url.protocol)||url.username||url.password) fail(400,'原始听记须使用有效的网页链接');
-  }
-  return {title:title.trim(),recordedAt:new Date(recordedAt).toISOString(),summary:summary.trim(),sourceUrl:source};
-}
-
-const assets = {
-  '/':['index.html','text/html'], '/style.css':['style.css','text/css'],
-  '/app.js':['app.js','text/javascript'], '/intake-rules.js':['intake-rules.js','text/javascript'], '/advanced.js':['advanced.js','text/javascript'],
-  '/workbench-board.js':['workbench-board.js','text/javascript'],
-  '/planner.js':['planner.js','text/javascript'], '/reports.js':['reports.js','text/javascript'],
-  '/offline.js':['offline.js','text/javascript'], '/private.js':['private.js','text/javascript'], '/collab.js':['collab.js','text/javascript'], '/harness.js':['harness.js','text/javascript'], '/guest.js':['guest.js','text/javascript'],
-  '/collaborate.html':['collaborate.html','text/html'], '/hearing.js':['hearing.js','text/javascript']
-};
 
 export function createCollabServer({dir,ownerKey,origin,env={},fetcher=fetch,imSocket,loopbackReview=false}) {
   const base=new URL(origin);
@@ -133,7 +111,9 @@ export function createCollabServer({dir,ownerKey,origin,env={},fetcher=fetch,imS
   const desktopPersonal=env.NIUMA_DESKTOP_PERSONAL==='1'&&base.protocol!=='https:'&&['127.0.0.1','::1','localhost'].includes(base.hostname)&&
     ['127.0.0.1','::1','localhost'].includes(env.NIUMA_BIND??'127.0.0.1');
   const localHearing=desktopPersonal||hearingEnabled&&base.protocol!=='https:'&&/^[a-f0-9-]{36}$/.test(env.NIUMA_HEARING_CLEAR_PILOT??'');
-  const store=storage(dir,localHearing?captureBackgroundTasks:undefined);
+  let workbench;
+  const store=storage(dir,localHearing?captureBackgroundTasks:undefined,
+    (previous,next)=>workbench?.acceptChanges(previous,next));
   if(localHearing) {
     const previous=structuredClone(store.read());
     if(recoverWorkLogs(previous)||captureBackgroundTasks(previous)) store.write(next=>{recoverWorkLogs(next);});
@@ -163,7 +143,7 @@ export function createCollabServer({dir,ownerKey,origin,env={},fetcher=fetch,imS
     syncRemote.username||syncRemote.password||syncRemote.pathname!=='/'||syncRemote.search||syncRemote.hash||!syncLogin||syncLogin.length>254)) {
     throw Error('外出同步必须设置实际的私网 HTTPS 地址和本人 Tailscale 登录名');
   }
-  const remoteAssetNames=new Set(['/','/style.css','/intake-rules.js','/app.js','/advanced.js','/workbench-board.js','/planner.js','/reports.js','/collab.js','/harness.js','/hearing.js','/private.js','/offline.js']);
+  const remoteAssetNames=new Set(['/','/transfer.css','/transfer.js','/private-edits.js','/offline.js']);
   const remoteApiNames=new Set(['/private/access','/private/head','/private/history','/private/revision','/private/pair/redeem','/private/missing','/private/commit']);
   const isLoopback=address=>['127.0.0.1','::1','::ffff:127.0.0.1'].includes(address);
 
@@ -187,7 +167,6 @@ export function createCollabServer({dir,ownerKey,origin,env={},fetcher=fetch,imS
   });
   const harness=createHarnessGateway({env,store,ownerKey,hearingKey,reminderStatus:device=>wechatReminders.status(device)});
   const hearingView=({id,title,dueDate,assignee,notes,sourceRef,recordId,projectName,listName,status,created,updated,intakeTask})=>({id,title,dueDate,assignee,notes,sourceRef,recordId,projectName,listName,status,created,updated,...(intakeTask?{taskCreated:true}:{})});
-  const optionalHearing=(v,n)=>v===undefined||(typeof v==='string'&&v.length<=n);
   function authorizeHearing(req,feature) {
     if(!hearingEnabled) fail(404,feature+'接入未启用');
     const token=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]+)$/)?.[1];
@@ -211,6 +190,8 @@ export function createCollabServer({dir,ownerKey,origin,env={},fetcher=fetch,imS
     loginAttempts.set(key,limit);
     if(limit.count>15) fail(429,'尝试过多，请一分钟后重试');
   }
+  workbench=webWorkbench({dir,base,ownerKey,localHearing,loopbackReview,readLegacy:store.read,
+    authorizeOwner:res=>store.write(next=>issueSession(next,'owner','owner',res,secure))});
   async function serve(req,res,syncOnly=false) {
     res.setHeader('Cache-Control','no-store');
     res.setHeader('Referrer-Policy','no-referrer');
@@ -236,30 +217,7 @@ export function createCollabServer({dir,ownerKey,origin,env={},fetcher=fetch,imS
         if(req.method!=='GET'&&req.headers.origin!==routeOrigin) fail(403,'请求来源不匹配');
       }
       if(!path.startsWith('/api/collab/')) {
-        if(localHearing&&['/collaborate.html','/guest.js'].includes(path)) fail(404,'本机听记工作区暂不开放对外协作');
-        const hearingAssets=localHearing?{
-          '/hearing-workbench':assets['/'],'/hearing-app-v2.js':assets['/app.js'],'/hearing-collab-v2.js':assets['/collab.js'],
-          '/hearing-app-v3.js':assets['/app.js'],'/hearing-collab-v3.js':assets['/collab.js'],
-          '/hearing-app-v4.js':assets['/app.js'],'/hearing-collab-v4.js':assets['/collab.js'],'/hearing-view-v4.js':assets['/hearing.js'],
-          '/hearing-app-v5.js':assets['/app.js'],'/hearing-collab-v5.js':assets['/collab.js'],'/hearing-view-v5.js':assets['/hearing.js']
-        }:{};
-        const asset=Object.hasOwn(hearingAssets,path)?hearingAssets[path]:Object.hasOwn(assets,path)?assets[path]:null;
-        if(!asset||req.method!=='GET') fail(404,'页面不存在');
-        const [file,mime]=asset;
-        res.writeHead(200,{'Content-Type':mime+'; charset=utf-8'});
-        if(syncOnly&&file==='index.html') {
-          return res.end(readFileSync(relative('./dist/'+file),'utf8')
-            .replace('<title>牛马罗盘</title>','<title>牛马罗盘 · 私网同步</title>')
-            .replace('<body>','<body data-private-remote="true">'));
-        }
-        if(localHearing&&file==='index.html') {
-          const html=readFileSync(relative('./dist/'+file),'utf8')
-            .replace('<title>牛马罗盘</title>',desktopPersonal?'<title>牛马罗盘</title>':'<title>牛马罗盘 · 本机听记工作区</title>')
-            .replace('<body>',loopbackReview?'<body data-hearing-personal="true" data-workbench-review="true">':
-              desktopPersonal?'<body data-hearing-personal="true" data-niuma-desktop="true">':'<body data-hearing-personal="true">');
-          return res.end(html);
-        }
-        return res.end(readFileSync(relative('./dist/'+file)));
+        return workbench.serve(req,res,path,syncOnly);
       }
       const route=path.slice('/api/collab'.length);
       if(req.method==='GET'&&route==='/version') return respond(200,{version:releaseVersion});
@@ -320,10 +278,8 @@ export function createCollabServer({dir,ownerKey,origin,env={},fetcher=fetch,imS
         const state=store.read();
         const records=state.hearingRecords??[];
         const record=records.find(r=>r.id===body.recordId);
-        if(body.confirmed!==true||!validHearingKey(body.idempotencyKey)||
-          !okString(body.title,120)||!optionalHearing(body.assignee,80)||!optionalHearing(body.notes,1800)||
-          !optionalHearing(body.sourceRef,240)||!optionalHearing(body.projectName,80)||!optionalHearing(body.listName,80)||
-          !optionalHearing(body.recordId,36)||(body.recordId&&!record)||(dueDate!==''&&!validHearingDate(dueDate))) fail(400,'仅接受已确认且内容有效的听记待办');
+        if(!validHearingKey(body.idempotencyKey)||!okString(body.title,120)||!validHearingTask(body)||(body.recordId&&!record))
+          fail(400,'仅接受已确认且内容有效的听记待办');
         if(record?.deletedAt) fail(410,'会议纪要已删除，停止同步');
         const input={title:body.title.trim(),assignee:body.assignee?.trim()??'',notes:body.notes?.trim()??'',sourceRef:body.sourceRef?.trim()??'',dueDate};
         for(const field of ['recordId','projectName','listName']) if(body[field]?.trim()) input[field]=body[field].trim();
@@ -354,7 +310,9 @@ export function createCollabServer({dir,ownerKey,origin,env={},fetcher=fetch,imS
       if(req.method==='POST'&&route==='/hearing/records') {
         authorizeHearing(req,'会议听记');
         const body=await jsonBody(req,80000);
-        const input=readHearingRecord(body);
+        const invalid='请提供有效的听记录入键、标题、记录时间和纪要';
+        if(!validHearingKey(body.idempotencyKey))fail(400,invalid);
+        const input=hearingRecord(body,okString,{canonical:false,invalid,invalidUrl:'原始听记须使用有效的网页链接'});
         const hash=digest(JSON.stringify(input));
         const records=store.read().hearingRecords??[];
         const existing=records.find(record=>record.key===body.idempotencyKey);
@@ -929,7 +887,7 @@ export function createCollabServer({dir,ownerKey,origin,env={},fetcher=fetch,imS
   // Intended only for the dedicated loopback Serve listener, never the LAN listener.
   server.syncIngress=syncRemote?(req,res)=>serve(req,res,true):null;
   server.once('listening',()=>{void imIntake.start();weixin.start();wechatReminders.start();});
-  server.once('close',()=>{imIntake.stop();weixin.stop();wechatReminders.stop();});
+  server.once('close',()=>{workbench.close();imIntake.stop();weixin.stop();wechatReminders.stop();});
   return server;
 }
 

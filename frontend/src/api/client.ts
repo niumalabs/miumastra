@@ -1,3 +1,4 @@
+import {sendEdit} from './offline'
 import type { ProofEdit, CatalogKind, ReportKind, Task, TaskAction, TaskInput, Workspace, MeetingPage, MeetingDetail, MessagePage, MessageDetail, OperationsPage, MessageGroup, Page, Review } from './types'
 import type { CatalogEntry, ProjectInput, SavedFilter } from './types'
 
@@ -12,7 +13,9 @@ function request<T>(path: string, body?: object): Promise<T> {
   return requestWorkspaceJson<T>('/api/' + path, body)
 }
 
-const sendTaskCommand=<T= {task:Task}>(command:TaskCommand)=>requestWorkspaceJson<T>(command.path,command.body)
+const sendTaskCommand=<T= {task:Task}>(command:TaskCommand)=>sendEdit<T>(command)
+
+const sendReport = <T>({path,body}: {path:string;body:object}) => requestWorkspaceJson<T>(path,body)
 
 export const api = {
   meetings: (query:{q:string;month:string;page:string;focus?:string}) => request<MeetingPage>('meetings?'+new URLSearchParams(query)),
@@ -41,21 +44,21 @@ export const api = {
   updateTask: (task: Task, patch: TaskInput,attachments?:AttachmentDraft) => withAttachmentDraft(attachments,edit=>sendTaskCommand(taskCommands.update(task,patch,edit))),
   setTaskStep: (task: Task, stepId: string, done: boolean) => sendTaskCommand(taskCommands.checklist(task,stepId,done)),
   progress: (task: Task, text: string) => sendTaskCommand(taskCommands.progress(task,text)),
-  deletedTasks: (page:number)=>request<{items:Pick<Task,'id'|'number'|'title'|'status'|'revision'|'deletedAt'>[];page:number;pages:number;total:number}>('tasks/deleted',{page}),
+  deletedTasks: (page:number)=>request<{items:(Pick<Task,'id'|'number'|'title'|'status'|'revision'|'deletedAt'>&{deliveryProject?:string})[];page:number;pages:number;total:number}>('tasks/deleted',{page}),
   transition: (task: Pick<Task,'id'|'revision'>, action: TaskAction, result = '') => sendTaskCommand(taskCommands.transition(task,action,result)),
   saveList: (name:string,color:string,id?:string,icon?:CatalogEntry['icon']|null) => id?request<{list:CatalogEntry}>('lists/update',{id,patch:{name,color,icon}}):request<{list:CatalogEntry}>('lists/create',{name,color,icon}),
   markReminder: (id:string) => request('task-reminders/read',{id}),
   archiveList: (id:string,restore=false) => request<{list:CatalogEntry}>('lists/'+(restore?'restore':'archive'),{id}),
   createCatalog: (kind: CatalogKind, name: string) => request(kind + '/create', { name }),
-  createProject: (input: ProjectInput) => request<{ project: CatalogEntry; assigned?: number }>('projects/create', input),
-  updateProject: (id: string, patch: ProjectInput) => request<{ project: CatalogEntry; assigned?: number }>('projects/update', { id, patch }),
+  saveProject: (input:ProjectInput,id?:string) => request<{project:CatalogEntry;assigned?:number}>(
+    id?'projects/update':'projects/create', id?{id,patch:input}:input),
   saveFilter: (fields:FilterFields, previous?:SavedFilter) => request<{filter:SavedFilter}>('filters/save',filterWrite(fields,previous)),
   deleteFilter: (filter:SavedFilter) => request<{ok:boolean}>('filters/delete',{id:filter.id,expectedRevision:filter.revision}),
-  updateReportBody:(context:ReportContext,action:'refresh'|'undo')=>{const c=reportCommands.body(context,action);return requestWorkspaceJson<ReportBodyResult>(c.path,c.body)},
-  prepareReport:(context:ReportContext)=>{const c=reportCommands.prepare(context);return requestWorkspaceJson<ReportGenerationPlan>(c.path,c.body)},
-  prepareReportAssist:(context:ReportContext,mode:ReportWriteMode,start:number,end:number)=>{const c=reportCommands.assist(context,mode,start,end);return requestWorkspaceJson<ReportAssistPlan>(c.path,c.body)},
-  generateReport:(token:string)=>{const c=reportCommands.generate(token);return requestWorkspaceJson<{text:string}>(c.path,c.body)},
-  applyReport:(token:string)=>{const c=reportCommands.apply(token);return requestWorkspaceJson<ReportBodyResult>(c.path,c.body)},
+  updateReportBody:(context:ReportContext,action:'refresh'|'undo')=>sendReport<ReportBodyResult>(reportCommands.body(context,action)),
+  prepareReport:(context:ReportContext)=>sendReport<ReportGenerationPlan>(reportCommands.prepare(context)),
+  prepareReportAssist:(context:ReportContext,mode:ReportWriteMode,start:number,end:number)=>sendReport<ReportAssistPlan>(reportCommands.assist(context,mode,start,end)),
+  generateReport:(token:string)=>sendReport<{text:string}>(reportCommands.generate(token)),
+  applyReport:(token:string)=>sendReport<ReportBodyResult>(reportCommands.apply(token)),
   saveProof: (context:ReportContext,edit:ProofEdit)=> request('reports/proof',{...context,edit}),
   saveReport: (kind: ReportKind, day: string, body: string, expectedRevision: number, selection?:string[]) =>
     request('reports/save', { kind, day, body, expectedRevision, ...(selection?.length?{selection}:{}) }),

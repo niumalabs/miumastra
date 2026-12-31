@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TaskLink from './TaskLink.vue'
 import {computed,nextTick,ref,useId,watch} from 'vue'
 import {useWorkspace} from '../stores/workspace'
 import {assistant,types,type Source,type Answer} from '../api/assistant'
@@ -8,11 +9,11 @@ import AssistantReview from './AssistantReview.vue'
 import Icon from './WorkspaceIcon.vue'
 import UiButton from './UiButton.vue'
 import UiSelect from './UiSelect.vue'
-import UiDate from './UiDate.vue'
+import UiSchedulePicker from './UiSchedulePicker.vue'
 import {useConfirm} from './use-confirm'
 const props=defineProps<{projectId?:string;meetingId?:string}>()
 const store=useWorkspace(),confirm=useConfirm()
-const title=props.meetingId?'关联会议与决策':props.projectId?'客户跟进时间线':'工作助理'
+const title=props.meetingId?'关联会议与决策':props.projectId?'项目助理':'工作助理'
 const capturing=ref(false)
 const modes=['问答',...(!props.meetingId&&store.data?.projects.length?['记录与安排']:[]),'提取任务','会议决策','承诺排查','日报','周报','项目汇报','客户拜访总结'].map(value=>({label:value,value}))
 const {q,question,kind,project,range,mode,isOpen,result,page,selected,sources,review,answers,
@@ -147,7 +148,7 @@ const related=computed(()=>{
      <div>
       <div class="meta">{{r.date}}　{{types[r.kind]}}　{{r.names}} <em v-if="r.mention">仅提及</em> <small v-if="r.numbers.length&&['meeting','message'].includes(r.kind)">关联任务 {{r.numbers.map(n=>'#'+n).join('、')}}</small></div>
       <span v-if="r.group==='reconcile'">{{r.title}} · 历史记录待核对</span>
-      <RouterLink v-else :to="link(r)">{{r.title}} ›</RouterLink>
+      <TaskLink v-else :to="link(r)">{{r.title}} ›</TaskLink>
       <details v-if="r.excerpt"><summary>{{r.excerpt.slice(0,75)}}</summary><p>{{r.excerpt}}</p></details>
      </div>
      <button v-if="creatable(r)" class="minor" :disabled="busy||!!edit" @click="begin(r)">转任务</button>
@@ -161,7 +162,7 @@ const related=computed(()=>{
    <div v-for="(a,i) in answers" :key="i">
     <p>{{a.text}}</p>
     <span v-if="sourceOf(a).group==='reconcile'">[{{a.ref}}] {{a.evidence}} · 历史记录待核对</span>
-    <RouterLink v-else :to="link(sourceOf(a))">[{{a.ref}}] {{a.evidence}} ↗</RouterLink>
+    <TaskLink v-else :to="link(sourceOf(a))">[{{a.ref}}] {{a.evidence}} ↗</TaskLink>
     <button v-if="sourceOf(a).kind==='task'" class="minor" :disabled="busy||!!edit" @click="begin(sourceOf(a),a,'progress')">记录实际进展</button>
     <button v-if="a.task" class="minor" :disabled="busy||!!edit" @click="begin(creatable(sourceOf(a))?sourceOf(a):undefined,a)">＋ {{a.task}}</button>
    </div>
@@ -172,9 +173,9 @@ const related=computed(()=>{
    <template v-if="edit.operation==='create'">
     <div class="form-grid">
      <UiSelect v-model="edit.projectId" label="项目" :options="[{value:'',label:'自动匹配项目'},...projects]"/>
-     <UiDate v-model="edit.dueDate" label="截止日期"/>
+     <UiSchedulePicker kind="date" v-model="edit.dueDate" label="截止日期"/>
     </div>
-    <p v-if="related.length">相似任务 <RouterLink v-for="t in related" :key="t.id" :to="{name:'tasks',state:{homeTask:t.id}}">#{{t.number}} {{t.title}}　</RouterLink></p>
+    <p v-if="related.length">相似任务 <TaskLink v-for="t in related" :key="t.id" :to="{name:'tasks',state:{homeTask:t.id}}">#{{t.number}} {{t.title}}　</TaskLink></p>
    </template>
    <small v-if="edit.source?.kind==='message'">会保留消息原文作为任务描述。</small>
    <div class="row"><UiButton :disabled="store.busy" @click="edit=undefined">取消</UiButton><UiButton variant="primary" :disabled="!edit.title.trim()||store.busy" @click="save">确认保存</UiButton></div>

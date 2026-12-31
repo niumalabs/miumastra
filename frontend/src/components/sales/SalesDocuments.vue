@@ -4,6 +4,7 @@ import {salesApi,reference,type Clause,type Doc,type Page,type Part,type Referen
 import {attachmentDownloadPath} from '../../api/attachment-commands'
 import {useConfirm} from '../use-confirm'
 import {useWorkspace} from '../../stores/workspace'
+import WorkspaceIcon from '../WorkspaceIcon.vue'
 import UiButton from '../UiButton.vue'
 import PaginationBar from '../PaginationBar.vue'
 import {errorText} from './model'
@@ -125,9 +126,9 @@ onBeforeUnmount(()=>{controller.abort();batch?.abort()})
 <template>
   <section class="documents">
     <header class="doc-row">
-      <h2>项目资料 <small>{{files.length}}</small></h2>
+      <h2><WorkspaceIcon name="folder"/>项目资料 <small v-if="files.length">{{files.length}} 份</small></h2>
       <div class="doc-row">
-        <UiButton :disabled="busy" @click="refresh">刷新</UiButton>
+        <UiButton :disabled="busy" @click="refresh"><WorkspaceIcon name="restart"/>刷新</UiButton>
         <UiButton v-if="pending.length" variant="primary" :disabled="busy" @click="build(pending)">索引未处理附件 · {{pending.length}}</UiButton>
       </div>
     </header>
@@ -179,11 +180,25 @@ onBeforeUnmount(()=>{controller.abort();batch?.abort()})
         <p v-else>{{active.supported?'建立本机索引后，可在工作助理检索正文，并引用段落或提取投标条款。':'此文件支持下载，暂不支持正文检索。'}}</p>
       </div>
     </div>
-    <div v-else-if="!busy">
-      <p>还没有附件。为项目任务添加资料后，就可以在这里检索、引用和提取条款。</p>
-      <RouterLink :to="{name:'tasks',query:{project:projectId,create:'1'}}">新建带附件的任务 ›</RouterLink>
+    <div v-else-if="busy" role="status" class="doc-loading">正在读取项目资料…</div>
+    <section v-else-if="!error" class="doc-empty">
+      <div class="files-mark" aria-hidden="true">
+        <WorkspaceIcon name="report"/><WorkspaceIcon name="note"/><WorkspaceIcon name="folder"/>
+      </div>
+      <div>
+        <h3>还没有项目附件</h3>
+        <p>在项目任务里添加附件后，可以在这里检索正文、引用原文或提取投标条款。</p>
+        <div class="add-files">
+          <RouterLink class="ui-button ui-button--primary" :to="{name:'tasks',query:{project:projectId,create:'1'}}"><WorkspaceIcon name="plus"/>新建带附件的任务</RouterLink>
+          <RouterLink v-if="store.data?.tasks.some(t=>t.projectId===projectId&&!t.deletedAt)" class="ui-button" :to="{name:'tasks',query:{project:projectId}}">查看已有任务<WorkspaceIcon name="right"/></RouterLink>
+        </div>
+      </div>
+    </section>
+    <div class="formats">
+      <div><WorkspaceIcon name="note"/>支持格式</div>
+      <div class="kinds"><span v-for="ext in ['DOCX','XLSX','PPTX','文本型 PDF','TXT','MD','CSV']" :key="ext">{{ext}}</span></div>
+      <small>索引仅保存在本机。图片和扫描件需先识别文字。</small>
     </div>
-    <small>索引仅保存在本机。支持 DOCX、XLSX、PPTX、文本型 PDF、TXT、MD 和 CSV。图片与扫描件需先识别文字。</small>
   </section>
 </template>
 <style scoped>
@@ -195,13 +210,13 @@ onBeforeUnmount(()=>{controller.abort();batch?.abort()})
 aside{max-height:560px;overflow:auto;border-right:1px solid var(--line);padding-right:14px}
 h2{font-size:17px;margin:0}
 small,p{color:var(--muted);font-size:12px;margin:0;white-space:pre-wrap}
-button:not(.ui-button),a{font:inherit;color:var(--accent);border:0;background:none;cursor:pointer;padding:3px 0;text-decoration:none}
-button:not(.ui-button):hover,a:hover{color:var(--text)}
+button:not(.ui-button),a:not(.ui-button){font:inherit;color:var(--accent);border:0;background:none;cursor:pointer;padding:3px 0;text-decoration:none}
+button:not(.ui-button):hover,a:not(.ui-button):hover{color:var(--text)}
 aside button:not(.ui-button){display:grid;text-align:left;width:100%;padding:10px;color:var(--text);border-radius:9px;gap:4px}
 aside button[aria-pressed=true]:not(.ui-button),.modes button[aria-pressed=true]:not(.ui-button){background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--accent)}
 .modes{gap:3px}
 .modes button:not(.ui-button){padding:6px 9px;color:var(--muted);border-radius:6px}
-.results{overflow-y:auto;max-height:55vh;overscroll-behavior:contain;scrollbar-gutter:stable}
+.results{overflow-y:auto;max-height:55vh;scrollbar-gutter:stable}
 article,label{display:block;padding:12px 6px;border-top:1px solid var(--line);line-height:1.8}
 article[data-hit=true]{background:color-mix(in srgb,var(--accent) 10%,transparent);box-shadow:inset 3px 0 var(--accent);padding-inline:12px;outline-offset:-2px}
 article p{font-size:14px;color:var(--text);margin:5px 0;white-space:pre-wrap}
@@ -210,5 +225,33 @@ label{display:flex;gap:10px;cursor:pointer}label small{display:block}
 label input{flex:none;margin-top:3px}
 .mandatory,.problem{color:var(--red)}
 .scored{color:var(--amber)}
+svg{width:16px;height:16px;flex:none}
+h2,.formats>div,.add-files{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+h2 svg{color:var(--accent);width:19px;height:19px}
+h2 small{font-weight:500}
+.doc-empty,.doc-body{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:16px}
+.doc-empty{display:flex;align-items:center;gap:clamp(24px,5cqi,60px);padding:clamp(26px,5cqi,56px);
+ background:linear-gradient(110deg,color-mix(in srgb,var(--blue) 8%,var(--surface)),var(--surface) 65%)}
+.doc-empty h3{font-size:17px;margin:0 0 5px}
+.doc-empty p{font-size:13px;line-height:1.8}
+.add-files{margin-top:18px}
+.add-files a{font-size:13px;text-decoration:none}
+.add-files a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.files-mark{position:relative;flex:none;width:106px;height:92px;color:var(--blue);isolation:isolate}
+.files-mark svg{position:absolute;stroke-width:1.3px;width:52px;height:60px;top:0;left:17px;transform:rotate(-14deg);fill:var(--surface)}
+.files-mark svg:nth-child(2){left:43px;transform:rotate(12deg);color:var(--green)}
+.files-mark svg:last-child{inset:9px 0 auto;width:104px;height:92px;transform:none;stroke-width:1.1px;color:var(--accent);fill:color-mix(in srgb,var(--accent) 28%,var(--surface))}
+.formats{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;align-items:center;font-size:12px;color:var(--muted);padding:4px 2px}
+.formats small{grid-column:2}
+.formats .kinds{gap:5px}
+.kinds span{border-radius:5px;padding:2px 7px;background:var(--surface);color:var(--muted);font-size:11px}
+.doc-loading{color:var(--muted);padding:16px}
+@container(max-width:540px){
+ .doc-empty{flex-direction:column;text-align:center;gap:12px;padding:20px 14px}
+ .add-files{justify-content:center}
+ .formats{grid-template-columns:minmax(0,1fr)}
+ .formats small{grid-column:1}
+ .doc-body{padding:12px}
+}
 @container(max-width:680px){.doc-body{grid-template-columns:1fr}aside{border-right:0;padding:0;max-height:138px}}
 </style>

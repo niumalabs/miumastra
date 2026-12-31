@@ -164,3 +164,49 @@ test('旧二维码的取消请求不会中断新扫码，拒绝并发申请且�
   assert.equal(runtime.status().state,'unbound');
   assert.equal(qrCalls,2);
 });
+
+test('首选设备在微信批次中途失去同步证明时，恢复后重读整批，已入库的消息不会再建单',async t=>{
+  const {createWorkbenchWeixin}=await import('../database/workbench-weixin.mjs');
+  const {openDatabase}=await import('../database/sqlite.mjs');
+  const {createIntakeAutomation}=await import('../database/intake-automation.mjs');
+  const workspace=await mkdtemp(join(tmpdir(),'niuma-handoff-'));
+  const db=openDatabase(':memory:');
+  const now=Date.now(),clock=()=>now;
+  const bot='handoff-'+process.pid,account='owner',cursors=[];
+  const msgs=['整理投标要求','整理技术验证方案'].map((text,i)=>({
+    message_type:1,message_id:'handoff-'+i,from_user_id:account,to_user_id:bot,create_time_ms:now,
+    item_list:[{type:1,text_item:{text:'明天'+text}}]
+  }));
+  const fetcher=async(url,options)=>{
+    const route=new URL(url).pathname.split('/').at(-1);
+    if(route==='get_bot_qrcode')return Response.json({qrcode:'fixture-qr',qrcode_img_content:'https://example.invalid/qr'});
+    if(route==='get_qrcode_status')return Response.json({status:'confirmed',bot_token:'fixture',ilink_bot_id:bot,ilink_user_id:account});
+    assert.equal(route,'getupdates');
+    const cursor=JSON.parse(options.body).get_updates_buf;
+    cursors.push(cursor);
+    return Response.json({get_updates_buf:'after-batch',msgs:cursor==='after-batch'?[]:msgs});
+  };
+  const intake=createIntakeAutomation(db,{clock});
+  let primary=true,first=true;
+  const receiver={async receive(event){
+    const result=await intake.receive(event);
+    if(first){first=false;primary=false;}
+    return result;
+  }};
+  const runtime=createWorkbenchWeixin(db,{workspace,clock,fetcher,receiver,primary:()=>primary});
+  t.after(async()=>{runtime.stop();db.close();await rm(workspace,{recursive:true,force:true});});
+  const {id}=await runtime.begin({handoffConfirmed:true});
+  await runtime.poll({id});
+  const count=table=>db.prepare('SELECT count(*) n FROM '+table).get().n;
+  for(let n=0;n<50&&first;n++)await new Promise(r=>setTimeout(r,10));
+  assert.equal(count('messages'),1);
+  runtime.stop();
+  primary=true;
+  runtime.boot();
+  for(let n=0;n<50&&count('messages')<2;n++)await new Promise(r=>setTimeout(r,10));
+  assert.equal(cursors.length,2);
+  assert.equal(cursors[1],cursors[0]);
+  assert.equal(count('messages'),2);
+  assert.equal(count('tasks'),2);
+  assert.equal(count('task_sources'),2);
+});

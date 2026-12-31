@@ -1,9 +1,8 @@
+import {jsonDigest as hash} from './workspace-values.mjs';
 // Only authenticated provider clients can submit envelopes. Parsers project
 // the provider-specific identity and text; no URL, token or raw envelope escapes.
-import {createHash} from 'node:crypto';
 
 const cleanId=v=>typeof v==='string'&&v.length>0&&v.length<=240&&!/[\s\p{C}]/u.test(v);
-const hash=parts=>createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 const adapters={
   weixin:{
     capabilities:{receive:'personal-text',send:'self',commandReceipts:true},
@@ -47,6 +46,6 @@ export function createTrustedChannelIntake({binding,enabledFrom,receive,clock=Da
     const body=typeof text==='string'?text.trim():'';
     if(!cleanId(id)||!Number.isSafeInteger(at)||at<enabledFrom||at>clock()+30000||!body||body.length>4000)
       return {state:'ignored'};
-    return receive({kind:channel,scope,id:'provider:'+hash([channel,id]),body});
+    return receive({kind:channel,scope,id:'provider:'+hash([channel,id]),body,receivedAt:at});
   };
 }

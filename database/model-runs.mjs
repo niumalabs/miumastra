@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {inTransaction} from './sqlite.mjs';
 
-const features=new Set(['im','project','hearing','daily','weekly','test']);
+const features=new Set(['im','project','hearing','daily','weekly','employee','test']);
 const outcomes=new Set(['ok','cancelled','failed','limited','timeout']);
 const tokens=n=>Number.isSafeInteger(n)&&n>=0?n:null;
 

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
 import {writeFile} from 'node:fs/promises'
+import {openDatabase} from '../../database/sqlite.mjs'
 import {documents,seed} from './sales-fixtures.mjs'
 
-export async function checkSales({evaluate,command,waitFor,fill,textClick,click,waitText,formal}){
+export async function checkSales({workspaceDirectory,evaluate,command,waitFor,fill,textClick,click,waitText,formal}){
   assert.ok(formal)
   const exists=selector=>waitFor(()=>evaluate('!!document.querySelector('+JSON.stringify(selector)+')'),selector)
   const gone=selector=>waitFor(()=>evaluate('!document.querySelector('+JSON.stringify(selector)+')'),'close '+selector)
@@ -49,6 +50,16 @@ export async function checkSales({evaluate,command,waitFor,fill,textClick,click,
     await viewport(1366)
     const fixture=await evaluate('('+seed.toString()+')('+JSON.stringify(documents())+')')
     const {projectId,number,today}=fixture
+    const db=openDatabase(join(workspaceDirectory,'workspace.sqlite'))
+    try{
+      for(const second of [12,20]){
+        const id='wx-repeat-'+second
+        db.prepare("INSERT INTO messages(id,channel,source_scope,source_id,received_at,body,state) VALUES(?,'weixin','fixture',?,?,?,'imported')")
+          .run(id,id,Date.parse('2026-01-01T01:23:'+second+'Z'),'核对推理集群部署方案')
+        db.prepare("INSERT INTO task_sources(source_kind,source_scope,source_id,item_key,task_id) VALUES('weixin','fixture',?,'original',?)")
+          .run(id,fixture.taskId)
+      }
+    }finally{db.close()}
     const project='projects?project='+encodeURIComponent(projectId)+'&section='
     await reload()
     await exists('.home h2')
@@ -57,12 +68,58 @@ export async function checkSales({evaluate,command,waitFor,fill,textClick,click,
     await waitText('.visit .communication','已核对两条产线的部署条件')
     assert.equal(await evaluate('document.querySelectorAll(".hub-bar [aria-current=page]").length'),1)
     await widths('brief')
-    await click('.hub-bar .record')
+    await textClick('下一页','.visit-main .pagination-bar button')
+    const pageField='.visit-main .jump-page input'
+    const onPage=n=>waitFor(()=>evaluate("document.querySelector('.visit-main .jump-page input').defaultValue==='"+n+"'"),'brief page '+n)
+    await onPage(2)
+    await textClick('上一页','.visit-main .pagination-bar button')
+    await onPage(1)
+    await fill(pageField,6)
+    await textClick('跳转','.visit-main .pagination-bar button')
+    await onPage(6)
+    assert.equal(await evaluate("document.querySelectorAll('.visit-main .communication[aria-haspopup=dialog]').length"),2)
+    await fill(pageField,1)
+    await textClick('跳转','.visit-main .pagination-bar button')
+    await onPage(1)
+    for(const width of [390,1366]){
+      await viewport(width)
+      const selector='.visit .communication[aria-haspopup=dialog]'
+      await exists(selector)
+      const pos=await evaluate(`(()=>{
+        const row=document.querySelector('${selector}')
+        row.scrollIntoView({block:'center'})
+        document.activeElement?.blur()
+        const {x,y,width,height}=row.getBoundingClientRect()
+        return {x,y,width,height,hash:location.hash}
+      })()`)
+      await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:pos.x+12,y:pos.y+10})
+      await settle()
+      await shot('hover'+width)
+      assert.equal(await evaluate(`document.querySelector('${selector}').getBoundingClientRect().height`),pos.height)
+      await click(selector)
+      await exists('dialog[open] .task-editor')
+      assert.equal(await evaluate('location.hash'),pos.hash)
+      await waitText('.message-group summary','2 条')
+      assert.ok(await evaluate("!document.querySelector('.message-group').open"))
+      await click('.message-group summary')
+      const links=await evaluate("Array.from(document.querySelectorAll('.message-links button'),b=>b.innerText)")
+      assert.equal(links.length,2)
+      assert.match(links[0],/微信.*09:23:20/)
+      assert.match(links[1],/微信.*09:23:12/)
+      await shot('sources'+width)
+      await key('Escape',27)
+      await gone('dialog[open] .task-editor')
+      await settle()
+      assert.equal(await evaluate('location.hash'),pos.hash)
+      const after=await evaluate(`document.querySelector('${selector}').getBoundingClientRect().y`)
+      assert.ok(Math.abs(pos.y-after)<2,'关闭任务后保留原位置')
+    }
+    await click('.visit .record')
     await exists(dialog+' [data-focus]')
     assert(await evaluate('document.activeElement.hasAttribute("data-focus")'))
     await key('Escape',27)
     await gone(dialog)
-    await click('.hub-bar .record')
+    await click('.visit .record')
     await exists(dialog+' [data-focus]')
     await widths('editor')
     assert.ok(await evaluate("document.querySelector('.sales-dialog').offsetHeight<560"),'compact dialog should fit its content')
@@ -104,7 +161,7 @@ export async function checkSales({evaluate,command,waitFor,fill,textClick,click,
     await waitText('.record-info dl','售前助理')
     await waitText('.record-info dl','手动交接')
     assert.doesNotMatch(await evaluate("document.querySelector('.record-info dl').innerText"),/临时接手人|接手人|manual/)
-    await textClick('编辑','.record-info button')
+    await textClick('补充或改派','.record-info button')
     await waitText(dialog,'手动交接')
     await click(dialog+' input[value=person]')
     assert.equal(await evaluate(`document.querySelector('.sales-dialog textarea[maxlength="2500"]').value`),'')
@@ -132,7 +189,28 @@ export async function checkSales({evaluate,command,waitFor,fill,textClick,click,
     await gone(dialog)
     await act('记录接单','已核对协作原单')
     await act('登记成果','表格核对结果')
+    await act('退回补充','请补充实测依据')
+    await act('登记成果','第二版实测依据')
+    await waitText('.record-info','交付记录 · 第 2 版')
     await act('采纳成果','采纳验证记录')
+    await textClick('接力给下一位','.record-info button')
+    await waitText(dialog,'上游成果摘录')
+    await click(dialog+' input[value=agent]')
+    await waitText(dialog,'员工岗位')
+    assert.equal(await evaluate('document.querySelector(".sales-dialog textarea[aria-label=\'上游成果摘录\']").value'),'第二版实测依据')
+    await fill(dialog+' [data-focus]','汇总实测结果')
+    await click(dialog+' button[aria-haspopup="dialog"]')
+    await exists('.picker-panel [data-calendar-today]')
+    await click('.picker-panel [data-calendar-today]')
+    await gone('.picker-panel')
+    await widths('relay')
+    await click('.sales-dialog button[type=submit]')
+    await waitText('.ui-confirm','确认委派')
+    await textClick('确认','.ui-confirm button')
+    await gone(dialog)
+    await waitText('.record-info','查看上一单')
+    await click('.record-info .trace')
+    await waitText('.record-info','采纳验证记录')
     await go(project+'technical&entry='+fixture.poc)
     await waitText('.record-info','单路推理时延测试')
     await act('提交实测','样本一组')

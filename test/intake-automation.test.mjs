@@ -140,3 +140,52 @@ test('过期授权的积压消息不会占满重试批次或切到新模型',asy
   assert.equal(calls,9);
   assert.equal(db.prepare("SELECT count(*) n FROM automation_jobs WHERE state='cancelled' AND last_error_code='AUTHORIZATION_CHANGED'").get().n,9);
 });
+
+test('微信跨日安排按收件年度建一条全天任务，重放不重复，不吞掉同名的其他日期',async t=>{
+  let calls=0;
+  const {db,tasks}=setup(t);
+  const auto=createIntakeAutomation(db,{clock:()=>Date.parse('2027-01-02T12:00:00+08:00'),assist:async()=>{calls++;}});
+  const receive=(id,body)=>auto.receive({kind:'weixin',scope:'fixture',receivedAt:Date.parse('2026-12-31T09:40:00+08:00'),id,body});
+  const body='明年1月4-6公司开会';
+  const result=await receive('a',body);
+  assert.equal(result.state,'created');
+  assert.equal(result.tasks.length,1);
+  const {title,startDate,dueDate,startTime,dueTime,notes}=result.tasks[0];
+  assert.deepEqual({title,startDate,dueDate,startTime,dueTime,notes},
+    {title:'公司开会',startDate:'2027-01-04',dueDate:'2027-01-06',startTime:null,dueTime:null,notes:body});
+  await receive('a',body);
+  const other=await receive('b','2027年1月5日至6日公司开会');
+  assert.equal(other.tasks[0].startDate,'2027-01-05');
+  const cross=await receive('c','集团培训：明年1月31日～2月2日');
+  assert.equal(cross.tasks[0].dueDate,'2027-02-02');
+  assert.equal(tasks.list({includeClosed:true}).length,3);
+  assert.equal(calls,0);
+});
+
+test('日期倒置、无效、否定和未确定的跨日安排不会拆成单日截止或交给模型猜测',async t=>{
+  let calls=0;
+  const f=setup(t,async()=>{calls++;});
+  for(const body of ['明年1月6-4公司开会','明年2月28-29公司开会','明年1月4-6公司开会吗？',
+    '明年1月4-6公司开会取消','明年1月4-6可能公司开会','明年1月4-6点公司开会','明年1月4-6参加下午2点会议','转发：明年1月4-6公司开会']){
+    assert.equal((await f.receive(body,body)).state,'review',body);
+  }
+  assert.equal(calls,0);
+  assert.equal(f.tasks.list({}).length,0);
+});
+
+test('历史待确认消息按原收件日期预填起止日，查看无副作用，确认后保留原文',async t=>{
+  const {intake,tasks,db}=setup(t);
+  const auto=createIntakeAutomation(db,{clock:()=>Date.parse('2027-02-01T01:00:00Z'),enabled:()=>false});
+  const body='明年1月4-6公司开会';
+  await auto.receive({kind:'weixin',scope:'fixture',id:'pending',receivedAt:Date.parse('2026-12-31T09:40:00+08:00'),body});
+  const {id}=intake.listMessages({group:'pending'}).items[0];
+  const {suggestedTask,reviewReason,revision}=intake.getMessage(id);
+  assert.deepEqual(suggestedTask,{title:'公司开会',startDate:'2027-01-04',dueDate:'2027-01-06'});
+  assert.match(reviewReason,/2027-01-04 至 2027-01-06/);
+  assert.equal(tasks.list({}).length,0);
+  const task=intake.convertMessage({id,expectedRevision:revision,draft:suggestedTask});
+  assert.equal(task.notes,body);
+  assert.equal(task.startDate,suggestedTask.startDate);
+  assert.equal(task.dueDate,suggestedTask.dueDate);
+  assert.equal(intake.getMessage(id).suggestedTask,undefined);
+});

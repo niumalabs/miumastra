@@ -247,8 +247,8 @@ export function assertEmptyLegacyImport(db){
   if(occupied(db))throw Object.assign(Error('当前工作区已有数据，不能导入备份，以免覆盖。'),{status:409});
 }
 
-export function importLegacyIntoEmptyWorkspace({db,browser,workspace}){
-  const plan=makePlan(browser);
+export function importLegacyIntoEmptyWorkspace({db,browser,workspace,server}){
+  const plan=makePlan(browser,server);
   const files=[];
   try{
     return inTransaction(db,()=>{
@@ -266,7 +266,7 @@ export function importLegacyIntoEmptyWorkspace({db,browser,workspace}){
       if(files.length){const fd=openSync(dir,'r');try{fsyncSync(fd);}finally{closeSync(fd);}}
       // The existing bootstrap marker represents only an empty workspace.
       db.prepare("DELETE FROM audit_logs WHERE id='migration:browser-extras' AND detail_json='{}'").run();
-      applyPlan(db,plan,browser,undefined);
+      applyPlan(db,plan,browser,server);
       return plan.result;
     });
   }catch(error){

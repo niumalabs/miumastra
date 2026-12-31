@@ -78,10 +78,19 @@ export function createSalesService(db,services){
   return {records,sources,...brief,matchReceipt,clauses,importClauses,saveWeek};
 }
 
-export function registerSalesRoutes(routes,{sales,documents},sessions){
+export function registerSalesRoutes(routes,{sales,documents},sessions,employees){
   const commands={
-    workspace:sales.workspace,focus:sales.focus,weekly:sales.weekly,suggest:sales.records.suggest,history:sales.records.history,
-    write:sales.records.write,sources:sales.sources.lookup,'match-receipt':sales.matchReceipt,
+    workspace:input=>{
+      const view=sales.workspace(input);
+      for(const r of view.items)if(r.kind==='assignment')r.execution=employees?.state(r);
+      return view;
+    },focus:sales.focus,weekly:sales.weekly,suggest:sales.records.suggest,history:sales.records.history,
+    purge:sales.records.purge,
+    write:input=>{
+      const result=sales.records.write(input);
+      if(input.action==='delete'&&!result.replayed)employees?.cancel(input.id,input.expectedVersion);
+      return result;
+    },'brief-page':sales.briefPage,sources:sales.sources.lookup,'match-receipt':sales.matchReceipt,
     'documents/list':documents.list,'documents/read':documents.read,'documents/index':documents.index,'documents/remove':documents.remove,
     'documents/clauses':sales.clauses,'documents/import':sales.importClauses
   };

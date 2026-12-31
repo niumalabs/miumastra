@@ -108,7 +108,14 @@ const intakeRules=(()=>{
     const suffix=remaining?"\n另有 "+remaining+" 项，请在罗盘查看。":"";
     return (body+heading+list+suffix).length<=max?body+heading+list+suffix:body;
   }
-  return {taskReference,reportTaskRefs,appendReportTaskRefs,projectAssignmentIndex,findProjectMatches,matchTaskProject,isPrivateWorkspaceTask,matchTaskList,hearingAssignment,imAssignment};
+  // Advance only on actual work, never on a plan or a question.
+  function wechatProgressShowsWork(value) {
+    if(typeof value!=="string") return false;
+    const actual=/已(?:经)?\s*(?:开始|启动|跟进|推进|联系|沟通|对接|约|发|提交|同步|确认|核对|验证|测试|完成|处理|排查|收到|回复|安排|整理|更新)|(?:开始|启动|跟进|联系|沟通|对接|确认|核对|验证|测试|发给|发出|提交|回复|处理|讨论|查看|看到|交流)(?:过|完|了)|(?:看到|收到|拿到)(?:了)?(?:对方|客户|前端|研发|产品|通知|回复|反馈|结果|排期|要到)|(?:客户|对方|产品|研发|前端)(?:已)?(?:反馈|回复|确认|给出|告知)/u;
+    const planned=/计划|打算|准备|预计|拟于|尚未|还没|没有|未开始|未跟进|未沟通|未发送|未确认|待开始|后再|之后再|再跟进|将(?:要|于|跟进|沟通|联系|提交|发)|如果|假如|确认是否|是否已|[？?]/u;
+    return value.split(/[，,。；;\n]/u).some(clause=>actual.test(clause)&&!planned.test(clause));
+  }
+  return {wechatProgressShowsWork,taskReference,reportTaskRefs,appendReportTaskRefs,projectAssignmentIndex,findProjectMatches,matchTaskProject,isPrivateWorkspaceTask,matchTaskList,hearingAssignment,imAssignment};
 })();
 
 if(typeof module==="object") module.exports=intakeRules;

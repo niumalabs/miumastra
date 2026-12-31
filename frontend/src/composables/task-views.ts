@@ -1,10 +1,16 @@
+import {isOpenStatus} from '../../../database/task-contract.mjs'
 import type { Task } from '../api/types'
 import { taskInWorkspaceScope, type ScopeList } from './task-scope.ts'
 
 export type TaskView = 'today' | 'inbox' | 'quadrants' | 'upcoming'
-export const taskIsOpen = (task: Task) => task.status !== 'done' && task.status !== 'closed'
+export const taskIsOpen = (task: Task) => isOpenStatus(task.status)
 
 /** Convert only display fields; the original entity is still used for writes. */
+export function matchesTaskQuery(task:Pick<Task,'title'|'number'>,query:string){
+  const term=query.trim().toLowerCase()
+  if(/^#\d+$/.test(term))return task.number===Number(term.slice(1))
+  return task.title.toLowerCase().includes(term)||String(task.number).includes(term)
+}
 export function taskViewFields(task:Task) {
   return {id:task.id,title:task.title,stage:task.status,milestone:task.milestone,priority:task.priority,notes:task.notes,tags:task.tags,steps:task.steps,startTime:task.startTime,attachments:task.attachments,list:task.listId,projectId:task.projectId,done:task.status==='done',
     closedAt:task.status==='closed'?task.closedAt||1:null,deletedAt:task.deletedAt,startDate:task.startDate,

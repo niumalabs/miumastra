@@ -62,11 +62,13 @@ export function parseWechatTaskCommand(text) {
 }
 export const wechatTaskBinding=state=>state.weixin?.token?digest(JSON.stringify([state.weixin.bot,state.weixin.user,state.weixin.token])):'';
 const forwardMark=/^(?:转发:|#转发(?:\s+|:))\s*/;
-const dates=/(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|(?:\d{4}\s*年\s*)?\d{1,2}\s*月\s*\d{1,2}(?:\s*[日号])?|今天|明天|后天|(?:下|本|这)?(?:周|星期)\s*[一二三四五六日天1-7](?!\d)|(?:下|本|这)(?:周|星期)(?:末)?(?!\s*\d)|周末)/g;
+const calendarDate=/(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|(?:(?:\d{4}\s*|今|明|后)年\s*)?\d{1,2}\s*月\s*\d{1,2}(?:\s*[日号])?)/;
+const relativeDay=/(?:今天|明天|后天|(?:下|本|这)?(?:周|星期)\s*[一二三四五六日天1-7](?!\d)|(?:下|本|这)(?:周|星期)(?:末)?(?!\s*\d)|周末)/;
+const dates=new RegExp(calendarDate.source+'|'+relativeDay.source,'g');
 const cutoffSuffix=/^\s*(?:之前|以前|以内|前|内)(?!后)/;
 const cutoffSuffixAtEnd=/\s*(?:之前|以前|以内|前|内)$/;
 const wholeWeek=/^(?:(?:本|这|下)(?:周|星期)(?:末)?|周末)$/;
-const timeOfDay=/^\s*(?:(上午|早上|中午|下午|晚上)\s*)?(\d{1,2})(?::(\d{2})|\s*[点时](?:\s*(半|(\d{1,2})(?:\s*分)?))?)?/;
+const timeOfDay=/^\s*(?:(上午|早上|中午|下午|晚上)\s*)?(\d{1,2})(?::(\d{2})|\s*[点时](?:钟|\s*(半|(\d{1,2})(?:\s*分)?))?)?/;
 
 function resolveDay(value,reference) {
   const parts=Object.fromEntries(calendar.formatToParts(reference).map(p=>[p.type,p.value]));
@@ -82,24 +84,59 @@ function resolveDay(value,reference) {
     return dayText(day);
   }
   const numbers=value.match(/\d+/g).map(Number);
-  const [year,month,date]=numbers.length===3?numbers:[Number(parts.year),...numbers];
+  const offsetYear=value.startsWith('明年')?1:value.startsWith('后年')?2:0;
+  const [year,month,date]=numbers.length===3?numbers:[Number(parts.year)+offsetYear,...numbers];
   const result=[year,String(month).padStart(2,'0'),String(date).padStart(2,'0')].join('-');
   return validDay(result)?result:'';
 }
 
+// A deferral must survive whitespace introduced by dictation. Keep ordinary
+// nouns such as “识别” and “区别” distinct from a negative instruction.
+export function deferredWork(text){
+  const compact=text.normalize('NFKC').replace(/[\s，,。!、·]/gu,'');
+  if(/先别|暂时别|先不|暂时不|暂且不|不需要|无需|不必|不再|不用|不要|不去|不开会|不处理|先停|稍后再|晚点再|暂缓|先放一放|等.{0,16}(?:确认|批准|同意|通知).{0,4}(?:再|后)|等我确认|待确认后|不执行|别执行|别做|别派工|仅记录|只记录/u.test(compact))return true;
+  return [...compact.matchAll(/不|(?<!识|区|类|分|性|级|特|差|个|判|鉴)别/gu)].some(m=>taskAction.test(compact.slice(m.index+1)));
+}
+const uncertainTask=/(?:可能|或许|还没定|没定下来|不确定|尚未确定|还没确认|尚未确认|暂定|待通知|待确认|等通知|再说|未定|改期|改到|改为|推迟到|待定|的话|视情况|条件允许|已完成|已提交|已发送|已结束|已处理|已取消|已经|完成了|提交了|发送了|好了|取消|暂不|是否|能否|如果|或是|或者|开会不[。!]*$)/;
+// Expand colloquial prefixes only next to an explicit clock. Keep the original message as evidence.
+const shortDay=/(?:今早|明早|今晚|明晚)(?=\s*[零〇一二两三四五六七八九十\d]{1,3}\s*[点时:])/;
+function expandDay(text){
+  return text.replace(shortDay,word=>({今早:'今天早上',明早:'明天早上',今晚:'今天晚上',明晚:'明天晚上'})[word]);
+}
+const clockWords=/(?<![\d.])(?:(?:上午|早上|中午|下午|晚上)\s*)?(?:\d{1,2}|[零〇一二两三四五六七八九十]{1,3})\s*(?::\d{2}|[点时](?!间|候|长|区|差|钟内|钟后|钟前|点|儿)(?:钟|半|(?:\d{1,2}|[零〇一二两三四五六七八九十]{1,3})分?)?)/g;
+function normalizeClock(clock){
+  return clock.replace(/[零〇一二两三四五六七八九十]+/g,word=>{
+    const digit=c=>'零一二三四五六七八九'.indexOf(c.replace('两','二').replace('〇','零'));
+    if(word.length===1&&word!=='十')return String(digit(word));
+    if(/^[零〇][一二三四五六七八九]$/.test(word))return String(digit(word[1]));
+    if(!/^[一二三四五]?十[一二三四五六七八九]?$/.test(word))return word;
+    const [a,b]=word.split('十');
+    return String((a?digit(a):1)*10+(b?digit(b):0));
+  });
+}
 function resolveTime(value) {
+  const literal=value.match(new RegExp('^\\s*'+clockWords.source))?.[0];
+  if(literal&&/[零〇一二两三四五六七八九十]/.test(literal)){
+    const normalized=normalizeClock(literal);
+    if(!/[零〇一二两三四五六七八九十]/.test(normalized)){
+      const parsed=resolveTime(normalized);
+      return {length:literal.length,time:parsed.length===normalized.length?parsed.time:''};
+    }
+    return {length:literal.length,time:''};
+  }
   const match=value.match(timeOfDay);
   if(!match||!/[点时:]/.test(match[0])) return {length:0,time:''};
   let hour=Number(match[2]);
   if(['中午','下午','晚上'].includes(match[1])&&hour<12) hour+=12;
   if(['上午','早上'].includes(match[1])&&hour===12) hour=0;
+  if(match[1]&&(Number(match[2])===0||Number(match[2])>12))return {length:match[0].length,time:''};
   const minute=match[3]??(match[4]==='半'?'30':match[5]??'00');
   const time=String(hour).padStart(2,'0')+':'+String(minute).padStart(2,'0');
   return {length:match[0].length,time:validTime(time)?time:''};
 }
 
 export function parseImMessage(text,{forwarded=false,reference=new Date()}={}) {
-  const original=text.normalize('NFKC').trim().replace(marks,'').trim();
+  const original=expandDay(text.normalize('NFKC').trim().replace(marks,'').trim());
   const needsReview=forwarded||forwardMark.test(original);
   const clean=original.replace(forwardMark,'').trim();
   const first=clean.split(/\r?\n/).find(line=>line.trim())?.trim()??'';
@@ -130,7 +167,7 @@ export function parseImMessage(text,{forwarded=false,reference=new Date()}={}) {
     remindAt:reminder&&clock.time?date+'T'+clock.time:'',review:needsReview};
 }
 
-const taskAction=/^(?:核对|跟进|确认|提交|发送|发给|整理|准备|补充|更新|完成|安排|参加|预约|联系|沟通|检查|复核|测试|修复|修改|撰写|编写|起草|编制|制作|部署|安装|上传|下载|交付|交|回复|提醒|给[^，。！？\s]{1,20}(?:发|发送|打电话))\s*(\S[\s\S]*)$/;
+const taskAction=/^(?:核对|跟进|确认|提交|发送|发给|整理|准备|补充|更新|完成|安排|参加|预约|联系|沟通|检查|复核|测试|修复|修改|写(?=一[份篇封个]\S)|撰写|编写|起草|编制|制作|部署|安装|上传|下载|交付|交|回复|提醒|给[^，。！？\s]{1,20}(?:发|发送|打电话))\s*(\S[\s\S]*)$/;
 
 // An unambiguous dated customer appointment may start with the organization, not the verb.
 const shortScheduledAction=/^(?:开会|参会|值班|出差|面试|考试|提交|汇报|对接|复盘)(?:[\s：:]*[^，。！？]*)?$/u;
@@ -141,7 +178,7 @@ const isScheduledMedia=value=>scheduledMedia.test(value)&&/(?:视频|照片|合�
 const personalAppointment=/^(?:体检|吃烧烤|吃饭|聚餐|聚会)$/u;
 const vaguePeriodHead=/^(早上|上午|中午|下午|晚上|凌晨|傍晚|清晨)\s*/;
 const actionReminderHead=/^(?:别忘了|记得|需要|要去)\s*/;
-const datedCustomerName='(?:与|和|跟)?(?:川航|[\\p{Script=Han}A-Za-z0-9·（）()]{1,22}(?:航空|银行|集团|公司|大学|学院|医院|研究院|研究所|客户|团队))';
+const datedCustomerName='(?:与|和|跟)?(?:川航|[\\p{Script=Han}A-Za-z0-9·（）()]{1,22}(?:航空|银行|集团|公司|大学|学院|医院|研究院|研究所|客户|团队)(?:[\\p{Script=Han}]{2,6}(?:总部|分部|分行|分院|分校))?)';
 const customerOnly=new RegExp('^'+datedCustomerName+'$','u');
 const datedCustomerAction=new RegExp('^'+datedCustomerName+'[\\s，、:：]*(?:交流|沟通|对接|开会|汇报|讨论|联调|评审|拜访)\\s*[^，。！？\\s][^，。！？]*$','u');
 // A customer/project label followed by a concrete instruction is a single task.
@@ -164,12 +201,45 @@ function isProjectFollowup(candidate) {
   return projectFollowup.test(candidate)&&!/(?:^|[\s:：])(?:我|你|他|她|我们|他们|如果|关于|据说|昨天|前天|上周)(?=\S)|(?:说|反馈称|表示|建议|计划|刚刚|正在|正在进行|已|过了|做过|需要吗|什么时候|怎么样|进展如何|供参考|纪要|记录|通知|周报)/u.test(candidate);
 }
 
+// Keep both endpoints together. A malformed range must never become a single
+// deadline via the model's single-date fallback.
+const rangeEnd=/(?:\d{1,2}(?:\s*[日号])?)/;
+const dateSpan=new RegExp('('+calendarDate.source+')'+String.raw`\s*[-~–—至到]\s*(`+calendarDate.source+'|'+rangeEnd.source+')');
+const meetingTitle=/^(?:公司|部门|团队|集团|全员|全公司)?(?:开会|参会|出差|值班|培训|团建|年会|例会|会议)$/u;
+export function scheduledSpan(text,reference=new Date()){
+  if(!Number.isFinite(reference.getTime()))return;
+  const clean=text.normalize('NFKC').trim().replace(marks,'').trim();
+  const match=clean.match(dateSpan);
+  if(!match||clean.length>120||deferredWork(clean)||uncertainTask.test(clean)||
+     /[\r\n?;@]|转发|提醒|推迟|改期|预计|可能|听说|据说|尚未|不去|不开|不参加|无需|建议|考虑|改成|昨天|上周|待通知|暂定/.test(clean))return;
+  const before=clean.slice(0,match.index).trim();
+  const after=clean.slice(match.index+match[0].length).replace(/^[\s,:]+/,'').replace(/[。!]+$/,'').trim();
+  if(before&&after)return;
+  const title=(after||before).replace(/[,:\s]+$/,'');
+  if([...title.matchAll(clockWords)].length||[...title.matchAll(dates)].length)return;
+  if(!meetingTitle.test(title)&&!(/^(参加|安排|组织|去|到|前往)/.test(title)&&
+    /(?:会议|年会|培训|开会|参会|出差|值班|团建|联调|测试|评审)$/.test(title)&&/^[\p{L}\d· ]{3,50}$/u.test(title)))return;
+  const startDate=resolveDay(match[1],reference);
+  if(!startDate)return;
+  const [year,month]=startDate.split('-');
+  const end=match[2];
+  const explicitYear=/年|[-/]/.test(end);
+  const dueDate=resolveDay(explicitYear?end:year+'年'+(end.includes('月')?'':month+'月')+end,reference);
+  if(!dueDate||dueDate<startDate)return;
+  return {title,startDate,dueDate};
+}
+
 export function classifyMessage(text,options) {
   const draft=parseImMessage(text,options);
-  const clean=text.normalize('NFKC').trim();
+  const clean=expandDay(text.normalize('NFKC').trim());
   const explicit=/^(?:#待办(?:\s|:)|(?:请帮我|帮我|请|帮忙)?(?:记个待办|建个任务|新建任务|记录任务))/.test(clean);
-  if(draft.review||/[吗么呢][。!！]*$/.test(clean)||/[?？]|https?:\/\/|[；;]|(?:已完成|已提交|已发送|已经|完成了|提交了|发送了|好了|不用|不要|取消|暂不|是否|能否|如果|有空|尽快|稍后|待定|左右|之后|或是|或者|另外|然后|以及)/.test(clean)) {
+  if([...clean.matchAll(clockWords)].length>1||deferredWork(clean)||uncertainTask.test(clean)||draft.review||/[吗么呢][。!！]*$/.test(clean)||/^@|[?？]|https?:\/\/|[；;]|(?:有空|尽快|稍后|左右|之后|另外|然后|以及)/.test(clean)) {
     return {draft,eligible:false};
+  }
+  if(dateSpan.test(clean)){
+    const span=scheduledSpan(clean,options?.reference);
+    if(!span)return {draft,eligible:false};
+    return {draft:{...draft,title:span.title,startDate:span.startDate,date:span.dueDate},eligible:true};
   }
   let datedAppointment=false;
   let candidate=draft.title
@@ -180,7 +250,7 @@ export function classifyMessage(text,options) {
     // A date before an action specifies when it should be done.
     const leading=mentionedDate[0];
     const taskText=clean.replace(marks,'').replace(/^(?:请帮我|请|帮我|我需要|我要)?\s*在?\s*/,'').trim();
-    const date=resolveDay(leading[0],options.reference);
+    const date=resolveDay(leading[0],options?.reference);
     const pos=taskText.indexOf(leading[0]);
     const party=pos>0?taskText.slice(0,pos).trim().replace(/[，、:：]+$/,'').trim():'';
     if(mentionedDate.length!==1||!date||pos<0||party&&!customerOnly.test(party)) return {draft,eligible:false};
@@ -194,7 +264,7 @@ export function classifyMessage(text,options) {
     if(party) candidate=party+"："+candidate;
     const media=!party&&!wholeWeek.test(leading[0])&&isScheduledMedia(candidate);
     datedAppointment=media||datedCustomerAction.test(candidate)||!party&&
-      (shortScheduledAction.test(candidate)||!wholeWeek.test(leading[0])&&personalAppointment.test(candidate));
+      (shortScheduledAction.test(candidate)||!wholeWeek.test(leading[0])&&(personalAppointment.test(candidate)||meetingTitle.test(candidate)));
     if(!taskAction.test(candidate)&&!datedAppointment) return {draft,eligible:false};
     Object.assign(draft,media?{title:candidate,startDate:date,startTime:clock.time,...(period?{period}:{})}:
       {title:candidate,date,time:clock.time,...(period?{period}:{})});
@@ -243,7 +313,7 @@ export function verifyImSuggestion(text,created,output) {
   const date=groundedDay?resolveDay(dayWord,ref):'';
   const period=literal(output.period,8);
   const fuzzyPeriod=/^(?:早上|上午|中午|下午|晚上|凌晨|傍晚|清晨)$/.test(period)?period:'';
-  const clocks=[...original.matchAll(/(?:上午|早上|中午|下午|晚上)?\s*\d{1,2}(?::\d{2}|[点时](?:半|\d{1,2}分?)?)/g)].map(match=>match[0].trim());
+  const clocks=[...original.matchAll(clockWords)].map(match=>match[0].trim());
   const timeEvidence=literal(output.timeEvidence,20);
   const time=date&&clocks.length===1&&clocks[0]===timeEvidence?resolveTime(timeEvidence).time:'';
   const reminder=/提醒(?:我|一下)?/.test(original);
@@ -253,9 +323,11 @@ export function verifyImSuggestion(text,created,output) {
 // Shared automatic admission gate: a model cannot supply a new action, date or
 // a completion that is not grounded in the incoming message.
 export function verifyAutomaticImSuggestion(text,created,output) {
-  if(!aiCandidate(text)||output?.intent!=='task'||output?.confidence!=='high'||
-    /(?:还没定|没定下来|不确定|可能要|有可能|待定|尚未确定|的话|视情况|条件允许)|[吗么呢][。!！]*$/.test(text.trim()))return null;
+  if(!aiCandidate(text)||uncertainTask.test(text)||shortDay.test(text.normalize('NFKC'))||output?.intent!=='task'||output?.confidence!=='high'||
+    /[吗么呢][。!！]*$/.test(text.trim()))return null;
   const draft=verifyImSuggestion(text,created,output);
+  const clocks=[...text.normalize('NFKC').matchAll(clockWords)];
+  if(clocks.length>1||clocks.length===1&&!draft?.time&&!draft?.remindAt)return null;
   const mentionsDay=[...text.normalize('NFKC').matchAll(dates)].length>0;
   return draft&&(!mentionsDay||draft.date||draft.remindAt)?draft:null;
 }
@@ -286,8 +358,9 @@ const malformed=value=>typeof value!=='string'||value.length>256||!value.trim();
 
 export function aiCandidate(text) {
   const value=text.normalize('NFKC').trim();
-  return value.length>=4&&value.length<=1500&&!/[\r\n；;？?]|https?:\/\//i.test(value)&&
-    !/^(?:#转发|转发[:：])|(?:不要|不用|取消|暂不|已完成|已经|完成了|如果|是否|或者)/.test(value)&&
+  return value.length>=4&&value.length<=1500&&!dateSpan.test(value)&&!deferredWork(value)&&
+    !/(?:取消|暂不|已完成|已经|完成了|如果|是否|或者)/.test(value)&&
+    !/^(?:@|#转发|转发:)|[\r\n;?]|https?:\/\//i.test(value)&&
     (taskAction.test(value)||[...value.matchAll(dates)].length>0||/(?:记得|别忘|提醒|请帮|帮我|需要|得把|要把|开会|对接|跟进|沟通|安排|提交|发给|完成|弄一下|看一下|碰一下|跟一下|过一遍)/.test(value));
 }
 
@@ -309,23 +382,40 @@ function insert(state,{key,source,text,draft,created,taskText,aiPending=false,st
 // together with the complete message, and only accept clear, independent activities.
 function workLogIdentity(draft) {
   return JSON.stringify([draft.title.normalize('NFKC').replace(/\s+/gu,'').trim(),draft.date,draft.time,
-    draft.remindAt,draft.completedDate??'']);
+    draft.remindAt,draft.completedDate??'',draft.startDate,draft.startTime]);
 }
-export function datedWorkLog(text,reference) {
+const workDay=new RegExp('^(前天|昨天|'+relativeDay.source+'|'+calendarDate.source+')'+String.raw`\s*(.+)$`,'u');
+// Split only before another action, day or time. Preserve commas inside a description.
+function workItems(text){
+  const items=[];
+  let start=0;
+  for(const separator of text.matchAll(/[,;。!\n]+/gu)){
+    const next=separator.index+separator[0].length,tail=text.slice(next).trimStart();
+    if(!workDay.test(tail)&&!vaguePeriodHead.test(tail)&&!resolveTime(tail).length&&!taskAction.test(tail))continue;
+    const clause=text.slice(start,separator.index).trim();
+    if(clause.match(dates)?.[0]===clause)continue;
+    items.push(clause);
+    start=next;
+  }
+  items.push(text.slice(start).trim());
+  return items;
+}
+export function datedWorkLog(text,reference,items) {
   if(typeof text!=='string'||!Number.isFinite(reference.getTime())||
-    /[?？]|https?:\/\/|^(?:#转发|转发[:：])|(?:不要|不用|取消|计划|考虑|待定|如果|是否|或者)/.test(text)) return null;
+    deferredWork(text)||/[?？]|https?:\/\/|^(?:#转发|转发[:：])|(?:取消|计划|考虑|待定|如果|是否|或者)/.test(text)) return null;
   const normalized=text.normalize('NFKC').trim();
   // An explicit date or a new concrete action starts another item. A following
   // action without its own date inherits the previous item's day.
-  const fragments=normalized.split(/[,，;；。！\n]+(?=\s*(?:前天|昨天|今天|明天|后天|核对|跟进|确认|提交|发送|发给|整理|准备|补充|更新|完成|安排|参加|预约|联系|沟通|检查|复核|测试|修复|修改|撰写|编写|起草|编制|制作|部署|安装|上传|下载|交付|回复))/u);
-  if(fragments.length<2||fragments.length>12||!/^(?:前天|昨天|今天|明天|后天)/u.test(normalized)) return null;
+  // Preserve the original item boundaries when recovering legacy Web imports.
+  const fragments=items??normalized.split(/[,，;；。！\n]+(?=\s*(?:前天|昨天|今天|明天|后天|核对|跟进|确认|提交|发送|发给|整理|准备|补充|更新|完成|安排|参加|预约|联系|沟通|检查|复核|测试|修复|修改|写(?=一[份篇封个]\S)|撰写|编写|起草|编制|制作|部署|安装|上传|下载|交付|回复))/u);
+  if(fragments.length<2||fragments.length>12||!items&&!/^(?:前天|昨天|今天|明天|后天)/u.test(normalized)) return null;
   const drafts=[],seen=new Set();
   let label='';
   for(const [index,fragment] of fragments.entries()) {
     const clause=fragment.trim().replace(/[。！!]+$/u,'');
-    const match=clause.match(/^(前天|昨天|今天|明天|后天)\s*(.+)$/u);
+    const match=clause.match(items?workDay:/^(前天|昨天|今天|明天|后天)\s*(.+)$/u);
     if(match) label=match[1];
-    if(!label) return null;
+    if(!label&&(!items||!taskAction.test(clause)||resolveTime(clause).length)) return null;
     const content=match?match[2]:clause;
     let draft;
     if(label==='昨天'||label==='前天') {
@@ -740,4 +830,33 @@ export function createImIntake({store,env,fetcher,Socket=globalThis.WebSocket,ai
     removeArchived,syncCompleted,taskSource,
     acknowledge:(body)=>update(body.id,'imported')
   };
+}
+
+// Decide from text and the stored arrival time only. A rejected compound
+// message stays in review and cannot be split by the model fallback.
+export function planIncomingMessage(body,reference){
+  // Dated compound work logs use the stable parser; all items must pass.
+  if(/^[@＠]/u.test(body.trim())||deferredWork(body))return {state:'review'};
+  const normalized=body.replace(/^昨日(?:进展)?[：:]?/u,'昨天').replace(/([，,；;。\n])\s*今日(?:计划)?[：:]?/gu,'$1今天');
+  const progress=normalized.match(/^昨天([^，,；;。\n]{2,100})[：:]([^，,；;。\n]{1,160})[，,；;。\n]\s*今天(.+)$/u);
+  if(progress){
+    const plan=classifyMessage('今天'+progress[3],{reference});
+    if(!plan.eligible)return {state:'review'};
+    const yesterday=dayText(new Date(Date.parse(resolveDay('今天',reference))-86400000));
+    return {parts:[{draft:{title:progress[1].trim(),progressDate:yesterday,progressText:progress[2].trim()},itemKey:'original'},
+      {draft:plan.draft,itemKey:'worklog:1'}]};
+  }
+  const items=workItems(normalized.normalize('NFKC').trim());
+  const compound=items.length>1&&datedWorkLog(normalized,reference,items);
+  if(compound?.length)return {parts:compound.map(({draft,index,taskText})=>({
+    draft:{...draft,progressText:taskText},itemKey:index===0?'original':'worklog:'+index
+  }))};
+  if(items.length>1)return {state:'review'};
+  const rule=classifyMessage(body,{reference});
+  if(rule.eligible)return {parts:[{draft:rule.draft,itemKey:'original'}]};
+  if(!aiCandidate(body)||uncertainTask.test(body))return {state:'review'};
+  const text=body.normalize('NFKC'),days=[...text.matchAll(dates)],clocks=[...text.matchAll(clockWords)];
+  if(days.length>1||clocks.length>1||days.some(m=>!resolveDay(m[0],reference))||
+    clocks.some(m=>!resolveTime(m[0]).time))return {state:'review'};
+  return {state:'assist'};
 }

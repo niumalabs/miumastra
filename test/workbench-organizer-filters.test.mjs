@@ -1,5 +1,6 @@
+import {historicalClient} from '../frontend/checks/legacy-client.mjs'
 import {createWorkspaceRefreshQueue,subscribeWorkspaceEvents} from '../frontend/src/api/workspace-live.ts';
-import {projectClassicWorkspace,classicLegacyPreferences} from '../frontend/src/workbench/workspace-projection.ts';
+import {projectClassicWorkspace,classicLegacyPreferences} from '../frontend/checks/legacy-adapters.ts';
 import {requestWorkspaceJson} from '../frontend/src/api/transport.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -83,7 +84,7 @@ test('原界面同一 SQLite 快照读取模板、灵感、筛选器、任务活
    fetch:(url,opts)=>fetch(url,{...opts,headers:{...opts?.headers,cookie,...(opts?.method==='POST'?{origin}:{})}}),
    render(){},toast(){},view:'today',dialog:{open:false}};
  ctx.NiumaBoardUI={createWorkspaceRefreshQueue,subscribeWorkspaceEvents,projectClassicWorkspace,classicLegacyPreferences,requestWorkspaceJson:(path,body)=>requestWorkspaceJson(path,body,{origin:ctx.location.origin,fetchImpl:ctx.fetch})};
- runInNewContext(readFileSync(new URL('../dist/workbench-sqlite.js',import.meta.url),'utf8')+'\nglobalThis.refresh=refreshWorkbenchSqlite;globalThis.mutate=runWorkbenchSqliteMutation;',ctx);
+ runInNewContext(historicalClient('workbench-sqlite.js')+'\nglobalThis.refresh=refreshWorkbenchSqlite;globalThis.mutate=runWorkbenchSqliteMutation;',ctx);
  assert.equal(await ctx.refresh(),true);
  assert.equal(ctx.data.taskTemplates[0].id,template.id);
  assert.equal(ctx.data.notes[0].taskId,task.id);

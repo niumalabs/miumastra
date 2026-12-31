@@ -1,5 +1,4 @@
-// The validated classic meeting image layout is carried into the independent Vue preview.
-// The input is now a server meeting detail, with task status and date read from SQLite.
+// Both shells pass the task status and date from their own data source.
 const hearingDateFormat=new Intl.DateTimeFormat("zh-CN",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Shanghai"});
 const hearingWordSegmenter=typeof Intl.Segmenter==="function"?new Intl.Segmenter("zh",{granularity:"word"}):null;
 const hearingActionTitle=/后续|行动项|待办|下一步|跟进事项|待确认事项/;
@@ -36,7 +35,7 @@ export function hearingSections(summary) {
   return sections;
 }
 
-function hearingImagePoint(value) {
+export function hearingImagePoint(value) {
   const labeled=value.match(/^\*\*([^*：:\n]{1,28})[：:]\*\*\s*(\S.*)$/u)
     ??value.match(/^\*\*([^*：:\n]{1,28})\*\*\s*[：:]\s*(\S.*)$/u)
     ??value.match(/^([^*：:\n，。！？；、]{1,28})[：:]\s*(\S.*)$/u);
@@ -45,18 +44,13 @@ function hearingImagePoint(value) {
   return {title:labeled[1].trim(),detail:labeled[2]};
 }
 
-function hearingImageContent(row) {
-  const excerpts=hearingSections(row.summary).flatMap(section=>section.lines.filter(line=>!hearingListeningNote.test(line))
-    .map(line=>({title:section.title||"会议纪要",text:line.match(hearingBullet)?.[1]??line,action:hearingActionTitle.test(section.title)})));
+function hearingImageContent({excerpts,tasks}) {
   const conclusionTitle=/结论|共识|决议|摘要/,pendingTitle=/风险|待确认|待决/;
   const conclusions=excerpts.filter(item=>conclusionTitle.test(item.title)&&!pendingTitle.test(item.title));
   const intro=excerpts.find(item=>/^(会议纪要|会议概况|会议要点)$/.test(item.title)&&!hearingImagePoint(item.text).title);
   const lead=(conclusions.length?conclusions.slice(0,2):intro?[intro]:[]).map(item=>item.text);
   const normalize=value=>String(value??"").normalize("NFKC").replace(/^\s*[【\[]跟进引导[】\]]\s*/,"").replace(/\s+/g,"").replace(/[。.!！?？]+$/,"").toLowerCase();
   const seen=new Set(lead.map(normalize));
-  const tasks=row.tasks.filter(task=>task.deletedAt===null).map(task=>({
-    title:task.title,date:task.dueDate,status:task.status==='done'?'已完成':task.status==='closed'?'已关闭':'待完成'
-  }));
   const taskTitles=new Set(tasks.map(task=>normalize(task.title)));
   const followups=[],pending=[],topics=new Map();
   for(const item of excerpts) {
@@ -75,6 +69,15 @@ function hearingImageContent(row) {
 }
 
 export function renderMeetingImage(row) {
+  const excerpts=hearingSections(row.summary).flatMap(section=>section.lines.filter(line=>!hearingListeningNote.test(line))
+    .map(line=>({title:section.title||"会议纪要",text:line.match(hearingBullet)?.[1]??line,action:hearingActionTitle.test(section.title)})));
+  const tasks=row.tasks.filter(task=>task.deletedAt===null).map(task=>({
+    title:task.title,date:task.dueDate,status:task.status==='done'?'已完成':task.status==='closed'?'已关闭':'待完成'
+  }));
+  return renderMeetingCard(row,{excerpts,tasks});
+}
+
+export function renderMeetingCard(row,content) {
   const canvas=document.createElement("canvas"), context=canvas.getContext("2d");
   if(!context) return null;
   const colors={
@@ -188,7 +191,7 @@ export function renderMeetingImage(row) {
     glyph(type,x+inset,y+inset,22,ink);
   }
 
-  const {lead,leadTitle,tasks,followups,pending,topics}=hearingImageContent(row);
+  const {lead,leadTitle,tasks,followups,pending,topics}=hearingImageContent(content);
   const taskDetail=task=>[task.assignee&&"负责人 "+task.assignee,task.date&&"截止 "+task.date].filter(Boolean).join(" · ");
   const openStatuses=new Set(["待完成","待创建","待同步"]);
   const open=tasks.filter(task=>openStatuses.has(task.status));

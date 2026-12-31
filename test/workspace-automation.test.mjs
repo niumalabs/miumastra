@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openDatabase} from '../database/sqlite.mjs';
 import {createWorkspaceServices} from '../database/workspace-services.mjs';
-import {createWorkspaceRunner} from '../database/workspace-runner.mjs';
+import {createWorkspaceRunner,scheduledLane} from '../database/workspace-runner.mjs';
 import {createWorkspaceAi} from '../database/workspace-ai.mjs';
 import {createWorkbenchReportAutomation} from '../database/workbench-report-automation.mjs';
 import {createWorkbenchModelSettings} from '../database/workbench-model-settings.mjs';
@@ -28,7 +28,7 @@ function setup(t){
       const body=JSON.parse(options.body),system=body.messages[0].content;
       const input=JSON.parse(body.messages.at(-1).content);
       calls.push(input);
-      const output=input.sources&&input.mode?[{ref:'1',evidence:'演示',text:'准备演示'}]:input.lists?{listId:'client',confidence:'high',evidence:'示例公司总部'}:
+      const output=input.sources&&input.mode?[{ref:'1',evidence:'演示',text:'准备演示'}]:input.lists?{listId:'client',confidence:'high',evidence:JSON.stringify(input).includes('示例能源集团')?'示例能源集团':'示例公司总部'}:
         system.includes('共同原文')?{assignments:[{taskId:input.tasks[0].id,projectId:input.projects[0].id,
         confidence:'high',evidence:'专用迁移交付材料'}]}:
         system.includes('待办提取器')?{intent:'task',confidence:'high',action:input.text.endsWith('交流样例平台')?'交流样例平台':input.text,timeEvidence:'下午4点'}:
@@ -416,5 +416,82 @@ test('assistant uses the confirmed daily gateway for all modes with a mocked pro
     const result=await askAssistant(models,{mode,target,question:'如何准备',items:['演示']},65432,AbortSignal.timeout(5000));
     assert.equal(result[0].evidence,'演示');
     assert.equal(calls.at(-1).mode,mode);
+  }
+});
+
+test('微信首条 · 跨天唤醒按发送时间计算，中文时刻和地区总部，重投不重复建单',async t=>{
+  const f=setup(t);
+  f.catalog.createList({id:'client',name:'客户项目'});
+  f.authorize('smart');
+  const sent=Date.parse('2026-12-19T14:12:00+08:00');
+  const receive=createTrustedChannelIntake({binding:{channel:'weixin',account:'owner',bot:'bot'},enabledFrom:sent-1,clock:f.clock,receive:f.ai.receive});
+  const text='示例能源集团有限公司西南总部 今天下午四点半交流样例平台';
+  const event={message_id:'sleep',from_user_id:'owner',to_user_id:'bot',message_type:1,create_time_ms:sent,item_list:[{type:1,text_item:{text}}]};
+  await receive(event);
+  await f.ai.tick();
+  const first=f.tasks.list()[0];
+  assert.equal(first.listId,'client');
+  assert.equal(first.title,'示例能源集团有限公司西南总部：交流样例平台');
+  assert.ok(!first.projectId);
+  await receive(event);
+  await f.ai.tick();
+  const [task]=f.tasks.list();
+  assert.equal(f.tasks.list().length,1);
+  assert.equal(task.dueDate,'2026-12-19');
+  assert.equal(task.dueTime,'16:30');
+  assert.equal(task.listId,'client');
+  assert.equal(f.calls.length,1);
+  assert.equal(f.db.prepare('SELECT received_at FROM messages').get().received_at,sent);
+});
+test('微信 · 相同短标题不同客户禁止静默合并，冲突项目不得自动绑定',async t=>{
+  const f=setup(t);
+  f.authorize('im');
+  const send=(id,client)=>f.ai.receive({kind:'weixin',scope:'verified-provider:test',id,body:client+' 今天下午4点交流样例平台'});
+  await send('a','示例公司总部');
+  assert.equal((await send('b','另家公司总部')).state,'review');
+  assert.equal(f.db.prepare('SELECT count(*) AS n FROM task_sources').get().n,1);
+  const p=f.catalog.createProject({name:'乙方科技'});
+  f.catalog.createProject({name:'示例公司总部'});
+  const task=f.tasks.list()[0];
+  const applied=await f.board.directAssignment(task.id,'p',async()=>({confidence:'high',evidence:'交流样例平台',projectId:p.id}),()=>true);
+  assert.equal(applied,false);
+  assert.equal(f.tasks.get(task.id).projectId,null);
+});
+test('微信 · 口语时间、多个时刻、取消、改期和遗漏时刻的模型结果',async()=>{
+  const {classifyMessage,verifyAutomaticImSuggestion}=await import('../im-intake.mjs');
+  const reference=new Date('2026-12-31T15:59:00Z');
+  for(const [text,clock] of [['明天上午十点十五分检查客户方案','10:15'],['明天下午两点半提交标书','14:30'],['明天 上午九点提交标书','09:00']]){
+    const parsed=classifyMessage(text,{reference});
+    assert.equal(parsed.eligible,true,text);
+    assert.equal(parsed.draft.date,'2027-01-01');
+    assert.equal(parsed.draft.time,clock);
+  }
+  const output={intent:'task',confidence:'high',action:'提交标书',timeEvidence:'下午四点'};
+  for(const text of ['明天下午四点提交标书，已结束','明天下午四点提交标书取消','明天下午四点提交标书已经完成','明天下午四点提交标书的资料已发送','明天下午四点提交标书或许有变化','明天下午四点改到五点提交标书','明天下午四点或五点提交标书','明天下午四点提交标书吗','不确定明天下午四点提交标书']){
+    assert.equal(classifyMessage(text,{reference}).eligible,false,text);
+    assert.equal(verifyAutomaticImSuggestion(text,reference,output),null,text);
+  }
+  for(const [message,time] of [['明早十点钟提交测试报告','10:00'],['今晚8点给王工发方案','20:00'],['明天下午两点十五分跟进客户','14:15'],['明天下午４：３０提交方案','16:30']]){
+    const result=classifyMessage(message,{reference});
+    assert.equal(result.eligible,true,message);
+    assert.equal(result.draft.time,time,message);
+  }
+  assert.equal(verifyAutomaticImSuggestion('明天下午四点提交标书',reference,{...output,timeEvidence:''}),null);
+  assert.equal(verifyAutomaticImSuggestion('明天下午四点提交标书',reference,output).time,'16:00');
+});
+
+test('managed and standalone delivery skip overlapping ticks and drain before closing',async()=>{
+  for(const managed of [true,false]){
+    let calls=0;
+    const {promise,resolve}=Promise.withResolvers();
+    const lane=scheduledLane(async()=>{calls++;return promise;},()=>resolve('stopped'));
+    assert.equal(await lane.tick(),undefined);
+    lane.start({managed});
+    const first=lane.tick();
+    assert.equal(await lane.tick(),undefined);
+    await lane.stop();
+    assert.equal(await first,'stopped');
+    assert.equal(await lane.tick(),undefined);
+    assert.equal(calls,1);
   }
 });

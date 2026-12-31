@@ -1,3 +1,4 @@
+import {beijingDay} from './workspace-values.mjs';
 import {createWorkspaceRunner} from './workspace-runner.mjs';
 import {createChannelRehearsalFixture} from './channel-rehearsal-fixture.mjs';
 import {spawn} from 'node:child_process';
@@ -35,17 +36,21 @@ export function createPreviewServer(options={}){
   const {workbenchDirectory,frontendDirectory,notificationSimulation,reportFixturePolish,
     reportDeliverySimulation,projectFixtureAssist,hearingFixtureAssist,imFixture,imFixtureAssist,
     hearingFixture,hearingImportToken,channelRehearsalFixture}=config;
-  if(reportFixturePolish!==undefined&&(!workbenchDirectory||!notificationSimulation||typeof reportFixturePolish!=='function')) throw Error('模型联调仅允许在原界面模拟工作区使用');
+  if(reportFixturePolish!==undefined&&(!workbenchDirectory||!notificationSimulation||typeof reportFixturePolish!=='function')) throw Error('模型联调仅允许在独立模拟工作区使用');
   if(reportDeliverySimulation&&(!notificationSimulation||!reportFixturePolish||!workbenchDirectory))throw Error('报告送达仅允许在明确启用模型的合成工作区运行');
   if([projectFixtureAssist,hearingFixtureAssist].some(assist=>assist!==undefined&&(!(workbenchDirectory||frontendDirectory)||!notificationSimulation||typeof assist!=='function')))throw Error('模型联调仅允许在合成工作区使用');
   if((imFixture||imFixtureAssist!==undefined)&&(!workbenchDirectory||!notificationSimulation||!imFixture))throw Error('消息接收模拟仅允许在合成工作区使用');
   if(hearingFixture&&(!workbenchDirectory||hearingImportToken===undefined)||workbenchDirectory&&!hearingFixture&&hearingImportToken!==undefined) throw Error('原界面听记测试需要显式启用并设置独立凭据');
-  if(channelRehearsalFixture&&(!workbenchDirectory||!notificationSimulation))throw Error('渠道演练只允许原界面独立模拟工作区');
-  return createWorkspaceHttpServer(config,previewServices);
+  if(channelRehearsalFixture&&(!workbenchDirectory||!notificationSimulation))throw Error('渠道演练只允许独立模拟工作区');
+  if(workbenchDirectory&&frontendDirectory)throw Error('前端模式不能叠加');
+  // The legacy option now controls only compatibility fixtures, never static assets.
+  const {workbenchDirectory:fixture,...rest}=config;
+  return createWorkspaceHttpServer({...rest,fixtureMode:!!fixture,
+    frontendDirectory:fixture?fileURLToPath(new URL('../frontend/build/',import.meta.url)):frontendDirectory},previewServices);
 }
 
 function previewServices(options,{reports},routes){
-  const {db,key,clock,workbenchDirectory,frontendDirectory,notificationSimulation,reportFixturePolish,
+  const {db,key,clock,fixtureMode,frontendDirectory,notificationSimulation,reportFixturePolish,
     reportDeliverySimulation,reportDeliverySettings,projectFixtureAssist,hearingFixtureAssist,
     imFixture,imFixtureAssist,hearingFixture,hearingImportToken,channelRehearsalFixture}=options;
   const channelRehearsal=channelRehearsalFixture?createChannelRehearsalFixture(db,{clock}):null;
@@ -53,8 +58,8 @@ function previewServices(options,{reports},routes){
   const imAutomation=imFixture?createIntakeAutomation(db,{clock,assist:imFixtureAssist}):null;
   const hearingTarget=()=>hearingFixtureAssist?{label:'本机模拟模型',target:'fixture-hearing',host:'本机模拟'}:null;
   const hearingSummary=hearingFixtureAssist?createHearingSummaryService(db,{clock,assist:hearingFixtureAssist}):null;
-  const reportSettings=(workbenchDirectory||frontendDirectory)?(reportDeliverySettings??createReportDeliverySettings(db,{clock,templates:reportFixturePolish?.templates})):null;
-  const reportCandidates=workbenchDirectory&&notificationSimulation?createReportCandidateWorker(db,{clock,polish:reportFixturePolish,templateFor:reportSettings.templateFor}):null;
+  const reportSettings=frontendDirectory?(reportDeliverySettings??createReportDeliverySettings(db,{clock,templates:reportFixturePolish?.templates})):null;
+  const reportCandidates=fixtureMode&&notificationSimulation?createReportCandidateWorker(db,{clock,polish:reportFixturePolish,templateFor:reportSettings.templateFor}):null;
   if(channelRehearsal)routes.set('/api/fixture/channel-rehearsal',async({req,searchParams,send})=>{
     if(req.method!=='POST'||searchParams.size)fail(400,'渠道演练必须明确提交合成场景');
     return send(200,await channelRehearsal(await readBody(req,1024)));
@@ -81,20 +86,20 @@ function previewServices(options,{reports},routes){
 }
 
 function cli() {
-  const {values}=parseArgs({options:{demo:{type:'boolean'},workspace:{type:'string'},port:{type:'string',default:'64130'},ui:{type:'string',default:'classic'},open:{type:'boolean'},'simulate-notifications':{type:'boolean'},'fixture-im-import':{type:'boolean'},'fixture-channel-rehearsal':{type:'boolean'},'simulate-report-delivery':{type:'boolean'},'simulate-daily-report':{type:'boolean'},'fixture-hearing-import':{type:'boolean'},'fixture-report-model':{type:'string'},'fixture-report-format':{type:'string'},'fixture-report-config':{type:'string'},help:{type:'boolean'}}});
-  if(values.help) {console.log('用法：node database/preview-server.mjs (--demo | --workspace <迁移结果目录>) [--port 64130] [--ui classic|vue|workbench] [--simulate-notifications｜--fixture-hearing-import，各仅限 demo workbench] [--fixture-im-import] [--fixture-channel-rehearsal] [--simulate-report-delivery [--simulate-daily-report]] [--fixture-report-model http://127.0.0.1:<port>/v1 --fixture-report-format openai|anthropic | --fixture-report-config <合成配置JSON>]');return;}
+  const {values}=parseArgs({options:{demo:{type:'boolean'},workspace:{type:'string'},port:{type:'string',default:'64130'},ui:{type:'string',default:'vue'},open:{type:'boolean'},'simulate-notifications':{type:'boolean'},'fixture-im-import':{type:'boolean'},'fixture-channel-rehearsal':{type:'boolean'},'simulate-report-delivery':{type:'boolean'},'simulate-daily-report':{type:'boolean'},'fixture-hearing-import':{type:'boolean'},'fixture-report-model':{type:'string'},'fixture-report-format':{type:'string'},'fixture-report-config':{type:'string'},help:{type:'boolean'}}});
+  if(values.help) {console.log('用法：node database/preview-server.mjs (--demo | --workspace <迁移结果目录>) [--port 64130] [--ui vue|workbench] [--simulate-notifications｜--fixture-hearing-import，各仅限 demo workbench] [--fixture-im-import] [--fixture-channel-rehearsal] [--simulate-report-delivery [--simulate-daily-report]] [--fixture-report-model http://127.0.0.1:<port>/v1 --fixture-report-format openai|anthropic | --fixture-report-config <合成配置JSON>]');return;}
   if(Boolean(values.demo)===Boolean(values.workspace)) throw Error('必须且只能选择 --demo 或 --workspace <迁移结果目录>');
   const simulation=values['simulate-notifications']===true;
-  if(simulation&&(!values.demo||values.ui!=='workbench'))throw Error('模拟调度只允许在合成数据的原界面联调版中运行');
+  if(simulation&&(!values.demo||values.ui!=='workbench'))throw Error('模拟调度只允许在合成数据的Vue 联调版中运行');
   const hearingFixture=values['fixture-hearing-import']===true;
-  if(hearingFixture&&(!values.demo||values.ui!=='workbench'))throw Error('听记模拟仅允许在合成数据的原界面联调版中运行');
+  if(hearingFixture&&(!values.demo||values.ui!=='workbench'))throw Error('听记模拟仅允许在合成数据的Vue 联调版中运行');
   const hearingImportToken=hearingFixture?process.env.NIUMA_WORKBENCH_FIXTURE_HEARING_TOKEN:values.ui==='workbench'?undefined:process.env.NIUMA_PREVIEW_HEARING_TOKEN;
   const generated=process.env.NIUMA_PREVIEW_KEY===undefined;
   const key=generated?randomBytes(9).toString('base64url'):process.env.NIUMA_PREVIEW_KEY;
   if(key.length<12||key.length>256) throw Error('请设置 12–256 字符的 NIUMA_PREVIEW_KEY');
   if(!['classic','vue','workbench'].includes(values.ui)) throw Error('请选择 classic、vue 或 workbench 预览界面');
-  const workbenchDirectory=values.ui==='workbench'?fileURLToPath(new URL('../dist/',import.meta.url)):undefined;
-  const frontendDirectory=values.ui==='vue'?fileURLToPath(new URL('../frontend/build/',import.meta.url)):undefined;
+  const workbenchDirectory=values.ui==='workbench'?fileURLToPath(new URL('../frontend/build/',import.meta.url)):undefined;
+  const frontendDirectory=values.ui!=='workbench'?fileURLToPath(new URL('../frontend/build/',import.meta.url)):undefined;
   const port=Number(values.port);
   if(!Number.isInteger(port)||port<1024||port>65535||[64034,64035,4177].includes(port)) throw Error('请选择独立的非既有罗盘端口');
   const fixture=values['fixture-report-model'];
@@ -137,7 +142,7 @@ function cli() {
     if(values.demo) {
       const catalog=createCatalogService(db), tasks=createTaskService(db);
       const project=catalog.createProject({name:'示例客户交付'}),list=catalog.createList({name:'客户项目'});
-      const date=new Date(Date.now()+28800000).toISOString().slice(0,10);
+      const date=beijingDay(Date.now());
       tasks.create({title:'核对迁移预演清单',projectId:project.id,listId:list.id,dueDate:date,notes:'这是一条合成示例，不属于真实工作区。'});
       db.prepare('INSERT INTO meetings(id,source_key,title,recorded_at,summary) VALUES(?,?,?,?,?)').run('demo-meeting','demo-meeting-key','示例客户交付 · 迁移沟通',new Date().toISOString(),'会议结论：梳理测试环境迁移范围。\n\n待办事项：核对迁移清单并明确交付时间。');
       if(simulation) {

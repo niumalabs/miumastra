@@ -61,3 +61,10 @@ test("微信原句拆分后两项均由后台归为客户项目",()=>{
     ["准备示例甲云平台迁移汇报材料","project",""],
   ]);
 });
+
+test("微信进展只把实际行动计为开始工作",()=>{
+  for(const text of [null,"预计明天跟进","是否已经联系客户？","还没收到回复","准备确认是否已开始"])
+    assert.equal(rules.wechatProgressShowsWork(text),false,text);
+  for(const text of ["客户已回复","已经提交方案，明天再跟进","计划下周测试；已收到研发反馈"])
+    assert.equal(rules.wechatProgressShowsWork(text),true,text);
+});

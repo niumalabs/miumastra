@@ -13,6 +13,10 @@ const unique={
 const refs={task_id:'tasks',report_id:'reports',category_id:'idea_categories',job_id:'automation_jobs'};
 const hash=row=>digest(JSON.stringify(row));
 const token=(table,ids)=>JSON.stringify([table,...ids]);
+function purgedOrder(row){
+  return row?.entity_type==='sales'&&row.operation==='sales_record_v1'&&row.id==='sales:'+row.entity_id&&
+    JSON.parse(row.detail_json).purged===true;
+}
 // Merged tasks or messages can have different local IDs on each Mac.
 // Only translate structural references, never re-write prose, evidence or revision stamps.
 function alignSalesReferences(table,row,alias){
@@ -144,6 +148,14 @@ export function cloudMerge(db,group,side){
         const row=input&&Object.fromEntries(meta.cols.map(k=>[k,k==='id'?ids[0]:refs[k]?alias(refs[k],input[k]):input[k]]));
         alignSalesReferences(table,row,alias);
         const local=meta.select.get(...ids)??null;
+        // A permanent deletion must win even over an offline restore on the preferred Mac.
+        // Do not retain a second copy of the deleted content in the conflict list.
+        const purge=table==='audit_logs'&&purgedOrder(row);
+        if(table==='audit_logs'){
+          if(purgedOrder(local)&&!purge)continue;
+          if(purge)db.prepare("DELETE FROM audit_logs WHERE entity_type='sales' AND entity_id=? AND operation='sales_event_v1'").run(row.entity_id);
+          if(row?.entity_type==='sales'&&row.operation==='sales_event_v1'&&purgedOrder(meta.select.get('sales:'+row.entity_id)))continue;
+        }
         if(table==='task_numbers'){
           if(local||!row)continue;
           if(db.prepare('SELECT 1 FROM task_numbers WHERE number=?').get(row.number)){
@@ -152,7 +164,14 @@ export function cloudMerge(db,group,side){
         }
         const prev=s.index[key];
         if(table==='notifications'&&['sent','unknown'].includes(local?.state)&&!['sent','unknown'].includes(row?.state))continue;
-        if(prev?.own>packet.ack&&hash(local)!==hash(row)){
+        // The standby can receive the identical WeChat envelope during takeover.
+        // An unprocessed copy must not invalidate a verified import or create
+        // a conflict which blocks the preferred Mac from returning its result.
+        const duplicateInbox=prev?.own>packet.ack&&table==='messages'&&row?.channel==='weixin'&&row.deleted_at===null&&
+          row.source_scope.startsWith('verified-provider:')&&local&&
+          [local.state,row.state].sort().join(',')==='imported,review'&&hash({...local,state:row.state})===hash(row);
+        if(duplicateInbox&&local.state==='imported')continue;
+        if(!duplicateInbox&&!purge&&prev?.own>packet.ack&&hash(local)!==hash(row)){
           const seeded=x=>table==='idea_categories'&&x?.revision===1&&['idea','need','case','trend','memo'].includes(x.id);
           if(!seeded(local)&&!seeded(row)){
             remember(table,local,row);

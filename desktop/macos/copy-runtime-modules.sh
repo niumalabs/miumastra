@@ -5,7 +5,7 @@ project="$(cd "$(dirname "$0")/../.." && pwd)"
 modules=()
 for file in "$project"/database/*.mjs; do
   case "${file##*/}" in
-    preview-server.mjs|*-fixture.mjs) continue ;;
+    preview-server.mjs|web-workbench.mjs|*-fixture.mjs) continue ;;
   esac
   modules+=("$file")
 done

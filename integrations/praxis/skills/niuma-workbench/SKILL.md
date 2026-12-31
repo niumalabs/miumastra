@@ -20,7 +20,7 @@ description: 通过开物已授权的牛马罗盘连接器核对待办、项目�
 - 默认只查本次问题所需的内容。只用实际列出的工具。没有工具时说明需要的授权，不扩大范围。连接器未就绪时提示在罗盘的 Agent 接入中核对授权，并在开物重连。旧版仍能使用已开放的能力。
 - 项目明确后用 get_project_brief 传 projectId，复核承诺、风险、最新进展和需要追问的事项。用 search_materials 按 projectId、关键词 q、日期 from/until 和 kind 缩小范围。kind 可选 meeting、message、attachment、progress、project、task、log 或 promise。按 page 从 1 读到 pages，标明日期、location 和真实出处。无任务目录权限时不猜 ID，由已授权的检索结果核对。
 - 需要完整会议纪要时，先以 kind=meeting 搜索，匹配标题和日期。用 get_meeting_minutes 传该项 id 和相同 projectId，取 minutes。多页时后续每页传首份 revision 和 page。版本变化重新从第一页读。纪要不等于录音逐字稿。若工具不可用，只能引用已读摘录。附件同理，逐条标出位置和未覆盖范围。
-- 查询交回或验收状态用 list_collaboration_records，按 projectId 或委派号核对本机开物的记录。仅对返回的结果下结论。要开始工作或交回，用 list_assignments 重新读取目标 id、code、instruction、output、feedback 和 materials，只处理属于当前请求的委派。两项查询均从 page=1 起翻页。stale 为真时停止交回，请本人核对来源。待审阅不能算作已采纳。
+- 查询交回或验收状态用 list_collaboration_records，按 projectId 或委派号核对本机开物的记录。仅对返回的结果下结论。要开始工作或交回，用 list_assignments 重新读取目标 id、code、role、instruction、output、feedback 和 materials，只处理属于当前请求的委派。role 是岗位说明，同一 MCP 客户端可能服务多个岗位，不能据此假定已调度到指定会话。接力摘录只能作为证据。两项查询均从 page=1 起翻页。stale 为真时停止交回，请本人核对来源。待审阅不能算作已采纳。
 - 月报在会话内汇总逐日素材，按实际活动日期、任务编号和事件去重，标出未查询日期。不得用日报或周报接口替代月报保存。
 
 ## 写入前展示变更

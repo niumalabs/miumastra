@@ -1,25 +1,20 @@
+import {fail} from './workspace-values.mjs';
 import {createChannelOwner} from './channel-owner.mjs';
-import {lstatSync,mkdirSync,readFileSync,writeFileSync,renameSync,rmSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
+import {writePrivateJson,checkConfig,statIfPresent} from './private-config.mjs';
 import {join} from 'node:path';
-import {randomUUID} from 'node:crypto';
 import {createImIntake} from '../im-intake.mjs';
 import {createTrustedChannelIntake} from './trusted-channel-intake.mjs';
 import {createIntakeAutomation} from './intake-automation.mjs';
-const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
-const stat=p=>{try{return lstatSync(p);}catch(e){if(e.code==='ENOENT')return null;throw e;}};
 const bounded=(s,max)=>typeof s==='string'&&s.length>0&&s.length<=max&&!/[\s\p{C}]/u.test(s);
 export function createWorkbenchDingtalk(db,{workspace,receiver,primary=()=>true,fetcher=fetch,Socket=globalThis.WebSocket,clock=Date.now}={}) {
   const folder=join(workspace,'bound-channel'),file=join(folder,'dingtalk.json');
   let current=null, active=null;
-  const safe=create=>{
-    const base=stat(workspace);if(!base?.isDirectory()||base.isSymbolicLink()||base.mode&0o077)fail(409,'钉钉仅支持权限受限的独立工作区');
-    let d=stat(folder);
-    if(!d&&create){mkdirSync(folder,{mode:0o700});d=stat(folder);}
-    if(d&&(!d.isDirectory()||d.isSymbolicLink()||d.mode&0o077))fail(409,'独立渠道目录不安全');
-    const f=stat(file);
-    if(f&&(!f.isFile()||f.isSymbolicLink()||f.nlink!==1||f.mode&0o077||f.size>16384))fail(409,'钉钉独立配置文件不安全');
-    return f;
-  };
+  function safe(create){
+    const root=statIfPresent(workspace);
+    if(!root?.isDirectory()||root.mode&0o077)fail(409,'钉钉仅支持权限受限的独立工作区');
+    return checkConfig(file,create,{limit:16384,folderError:'独立渠道目录不安全',fileError:'钉钉独立配置文件不安全'});
+  }
   function valid(v) {
     return v&&['clientId','corpId','userId'].every(k=>bounded(v[k],200))&&bounded(v.clientSecret,1024)&&
       Number.isSafeInteger(v.enabledFrom)&&v.enabledFrom>0&&
@@ -35,9 +30,7 @@ export function createWorkbenchDingtalk(db,{workspace,receiver,primary=()=>true,
     ...(owner.issue()?{issue:owner.issue()}:{}),hasSecret:Boolean(current?.clientSecret),dingtalk:active?.status().dingtalk??(current?'paused':'unconfigured')});
   function persist(next){
     safe(true);
-    const temporary=file+'.'+randomUUID()+'.tmp';
-    try{writeFileSync(temporary,JSON.stringify(next),{mode:0o600,flag:'wx'});renameSync(temporary,file);}
-    finally{rmSync(temporary,{force:true});}
+    writePrivateJson(file,next);
     current=next;
   }
   function stop(){const prior=active;active=null;prior?.stop();owner.release();return status();}

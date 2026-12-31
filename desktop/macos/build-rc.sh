@@ -83,17 +83,12 @@ if [[ -n "$local_port" ]]; then
   install -m 755 "$desktop/开物连接.zsh" "$workbench/开物连接.zsh"
   mkdir -p "$workbench/integrations/deepseek-harness"
   install -m 644 "$project"/integrations/deepseek-harness/{server,workspace-bridge}.mjs "$workbench/integrations/deepseek-harness/"
-  # Only the server-side classification rules and icon are needed by the local release.
-  install -m 644 "$project/dist/intake-rules.js" "$project/dist/compass-mark.svg" "$workbench/dist"
-  [[ -f "$project/frontend/build/index.html" ]] || { echo '请先构建 Vue 正式入口' >&2; exit 2; }
-else
-  install -m 644 "$project"/dist/* "$workbench/dist"
 fi
-if [[ -f "$project/frontend/build/index.html" ]]; then
-  mkdir -p "$workbench/frontend/build/assets"
-  install -m 644 "$project/frontend/build/index.html" "$workbench/frontend/build/"
-  install -m 644 "$project"/frontend/build/assets/* "$workbench/frontend/build/assets/"
-fi
+[[ -f "$project/frontend/build/index.html" ]] || { echo '请先构建 Vue 工作台' >&2; exit 2; }
+install -m 644 "$project/dist/intake-rules.js" "$project/dist/compass-mark.svg" "$workbench/dist"
+mkdir -p "$workbench/frontend/build/assets"
+install -m 644 "$project/frontend/build/index.html" "$workbench/frontend/build/"
+install -m 644 "$project"/frontend/build/assets/* "$workbench/frontend/build/assets/"
 install -m 644 "$project/vendor/LICENSE-Vue.txt" "$bundle/Resources/Vue-LICENSE.txt"
 install -m 644 "$project/vendor/LICENSE-PDFjs.txt" "$bundle/Resources/PDFjs-LICENSE.txt"
 install -m 644 "$project/vendor/LICENSE-CMaps.txt" "$bundle/Resources/CMaps-LICENSE.txt"

@@ -1,4 +1,4 @@
-// One transport for both the original SQLite workbench and the routed Vue app.
+// One transport for all workspace clients.
 // Only same-origin /api/ requests are allowed; credentials cannot follow redirects.
 export class ApiError extends Error {
   readonly status: number
