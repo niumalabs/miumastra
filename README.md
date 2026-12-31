@@ -2,6 +2,8 @@
 
 牛马罗盘是本地优先的**个人智能工作台**。从一条微信、钉钉消息或会议听记开始，追踪任务与项目进度，把需要协助的工作交出去，核对成果，再用有出处的记录整理汇报。
 
+[源码仓库](https://github.com/niumalabs/miumastra) · 默认分支 `main`
+
 ## 从这里开始
 
 **macOS 标准版 · Apple Silicon**　打开「应用程序 → 牛马罗盘本地版」，从菜单栏进入工作台。在「个人设置 → 关于牛马罗盘」核对版本。当前仓库对应本机候选 **2.1.10（20110），未公开发布**。[版本依据](database/desktop-local-release.mjs) · [更新记录](CHANGELOG.md)
@@ -141,7 +143,7 @@ bash desktop/macos/build-acceptance.sh releases /path/to/NODE_RUNTIME
 
 ### 体验 v1.3.0 Preview
 
-在 [refactor/v1.3.0 历史预览分支](https://github.com/rockpanda/niuma/tree/refactor/v1.3.0) 的仓库根目录使用 Node.js 24 或更新版本：
+在 [refactor/v1.3.0 历史预览分支](https://github.com/niumalabs/miumastra/tree/refactor/v1.3.0) 的仓库根目录使用 Node.js 24 或更新版本：
 
 ```sh
 bash preview/启动预览.command

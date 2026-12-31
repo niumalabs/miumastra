@@ -1,6 +1,6 @@
 # 牛马罗盘工程化路线
 
-v1.2.3 是历史稳定基线。v1.3.0 独立预览的第一轮集成验收见[历史分支工程路线](https://github.com/rockpanda/niuma/blob/refactor/v1.3.0/docs/ENGINEERING-ROADMAP.md)，当前开发约定见[协作指南](../AGENTS.md)。
+v1.2.3 是历史稳定基线。v1.3.0 独立预览的第一轮集成验收见[历史分支工程路线](https://github.com/niumalabs/miumastra/blob/refactor/v1.3.0/docs/ENGINEERING-ROADMAP.md)，当前开发约定见[协作指南](../AGENTS.md)。
 
 ## 目标与版本计划
 

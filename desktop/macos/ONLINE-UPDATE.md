@@ -1,6 +1,8 @@
 # 发布标准版与旧终端版的服务更新
 
-稳定渠道使用 GitHub 仓库 `rockpanda/niuma`。客户端只读取最新正式发行的 `niuma-stable.json`，按已签名版本号下载同一标签下的 Apple Silicon 原生 ZIP。标签采用 `1.8.15` 形式。预览版不得设为 latest。
+源码和版本标签在 [niumalabs/miumastra](https://github.com/niumalabs/miumastra) 维护。客户端的稳定更新渠道仍指向 `rockpanda/niuma` 的 GitHub Releases。执行发行操作时需显式核对目标仓库，避免误用源码仓库的默认远端。
+
+客户端只读取最新正式发行的 `niuma-stable.json`，按已签名版本号下载同一标签下的 Apple Silicon 原生 ZIP。标签采用 `1.8.15` 形式。预览版不得设为 latest。
 
 ## 日常开发和正式发布
 
