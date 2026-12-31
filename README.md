@@ -2,7 +2,7 @@
 
 牛马罗盘是本地优先的**个人智能工作台**。从一条微信、钉钉消息或会议听记开始，追踪任务与项目进度，把需要协助的工作交出去，核对成果，再用有出处的记录整理汇报。
 
-[源码仓库](https://github.com/niumalabs/miumastra) · 默认分支 `main`
+[源码仓库](https://github.com/niumalabs/miumastra) · 默认分支 `main` · [版本发布与客户端更新](https://github.com/niumalabs/miumastra/releases)
 
 ## 从这里开始
 
@@ -172,7 +172,7 @@ v1.4 第九至十二批候选：完成听记证据问询、AI 项目归类、清
 
 ## v1.2.3 历史版下载与安装
 
-[下载 macOS 通用版](https://github.com/rockpanda/niuma/releases/latest) · 支持 Apple 芯片和 Intel，要求 macOS 13.5 或更新版本。
+请在[发布页](https://github.com/niumalabs/miumastra/releases)核对是否提供该历史版本。macOS 通用版支持 Apple 芯片和 Intel，要求 macOS 13.5 或更新版本。
 
 1. 在发布页下载名称以 `macOS-Universal.zip` 结尾的安装包，不要下载自动生成的 Source code。
 2. 解压，把「牛马罗盘.app」拖到「应用程序」，双击启动。工作台会在浏览器打开，不需要安装 Node.js，也不需要打开终端。
